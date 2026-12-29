@@ -289,7 +289,7 @@ The one **Feature** per repo that tells a person the base is red. Nightjar makes
 _Avoid_: alert, base-red issue, base report
 
 **Proof run**:
-The test files a **Ticket** added or changed, run on the base commit without the Ticket's change, to see that they fail there. Each comes out **Proven**, **Not proven** or **Not run**. It stops no build and changes no **Signal**.
+The test files a **Ticket** or a **Review round** added or changed, run on the base commit without that change, to see that they fail there. Each comes out **Proven**, **Not proven** or **Not run**. A Review round's result replaces the earlier one for its file, and no **Proof round** follows it. It stops no build and changes no **Signal**.
 _Avoid_: baseline test, mutation test, test validation
 
 **Proof round**:
@@ -325,8 +325,12 @@ A **Session** that fixes the failed **Pull checks** on Nightjar's own draft pull
 _Avoid_: CI fix, autofix, red fix
 
 **Conflict fix**:
-A **Session** that resolves the merge conflicts between Nightjar's own draft pull request and its base, landed as one merge commit. A branch that is only behind its base gets a **Base merge** instead (ADR 0011).
+A **Session** that resolves the merge conflicts between Nightjar's own draft pull request and its base, landed as one merge commit. In each repo one runs at a time, on the draft whose turn it is in the **Merge order**, and none while a clean pull request is there to merge (ADR 0079). A branch that is only behind its base gets a **Base merge** instead (ADR 0011).
 _Avoid_: rebase, sync, update branch, merge fix
+
+**Merge order**:
+The order in which Nightjar suggests a repo's open Nightjar pull requests are merged, worked out from test merges. It also says whose turn a **Conflict fix** is. It is a suggestion: Nightjar merges none of them (ADR 0079).
+_Avoid_: merge queue, merge train, merge plan
 
 **Conflict work**:
 What a pull request's **Conflict fixes** came to: how many ran, what they cost in total, and how many gave up. A Conflict fix that paused and went on later is one, and its cost includes the fix rounds of its check. A **Base merge** is no part of it.
@@ -381,7 +385,7 @@ An issue the last **Review** of a build raised that no **Review round** or **Fee
 _Avoid_: finding, leftover, remaining issue, still-open item
 
 **Advisory issue**:
-A new issue a **Review** after a **Review round** raised on lines the round did not change. It is shown as **Also noticed**, holds no verdict back, is given to no round, and is no **Open issue** (ADR 0078).
+A new issue a **Review** after a **Review round** raised on lines the round did not change. It is shown as **Also noticed**, holds no verdict back, is given to no round, and is no **Open issue** (ADR 1376).
 _Avoid_: nit, note, non-blocking finding
 
 **Tripwire**:
@@ -496,9 +500,9 @@ _Avoid_: guide page, doc page, post
 The Articles that each teach one idea a user must hold, in the order a reader needs them: the home of what an idea is and why it exists.
 _Avoid_: concepts, explanation, overview
 
-**Handbook**:
-The **Articles** as `nightjar ui` shows them, read from the copy installed with Nightjar (ADR 0045).
-_Avoid_: help center, docs page, manual
+**Docs**:
+The **Articles** as `nightjar ui` shows them at `/docs`, read from the copy installed with Nightjar, so they match the version that runs (ADR 0045). The docs site is the same Articles on the web, from the newest `main`. The code and older ADRs call the Docs the Handbook.
+_Avoid_: Handbook, help center, manual
 
 **How this works**:
 The box a page's **?** button opens: what that page is for, read from the **Articles** and never written apart from them (ADR 0045).

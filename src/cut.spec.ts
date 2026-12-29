@@ -31,7 +31,7 @@ describe('the note of a cut Session', () => {
 			ticket: null,
 			review: {
 				round: 2,
-				issues: [],
+				issues: [{ file: 'b.ts', problem: 'Twice.', fix: 'agent', why: 'One copy is left.' }],
 				declined: [],
 				advisory: [{ file: 'a.ts', problem: 'A typo.', fix: 'agent', axis: 'spec' }],
 				whole: ['standards']

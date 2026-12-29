@@ -21,7 +21,9 @@ const Issue = z.object({
 			})
 		)
 		.readonly()
-		.optional()
+		.optional(),
+	// why the Review before the round called it still there, so the resumed round is told too
+	why: z.string().optional()
 });
 
 const CutSchema = z.object({

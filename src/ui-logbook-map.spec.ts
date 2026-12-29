@@ -1,3 +1,4 @@
+import { answerKey } from './step-state.js';
 import { describe, expect, it } from 'vitest';
 import type { FoldedBuild, LatestBuild } from './builds.js';
 import type { LoggedSession, LogbookItem, LogbookView, ReviewAxisRun } from './logbook-reader.js';
@@ -18,6 +19,7 @@ import {
 	settleHtml,
 	staleLine,
 	standingOf,
+	withAnswers,
 	withMerge,
 	yoursHtml,
 	type GoAction
@@ -218,6 +220,23 @@ describe('a Ticket that needed a Quick round', () => {
 		const card = runCard(partsOf(proved, null), () => html``);
 		expect(card).toContain('1 Proof round');
 		expect(card).not.toContain('2 Proof rounds');
+	});
+
+	it('keeps a Review round’s Proof run in the Review, adding no part for the Feature it may name', () => {
+		const reviewed = book(
+			decision({ kind: 'ticketBuilt', commit: 'abc', ticket: '1' }),
+			decision({
+				kind: 'proof',
+				round: 1,
+				base: 'abc',
+				proven: 1,
+				notProven: 0,
+				notRun: 0,
+				files: [{ file: 'src/a.spec.ts', verdict: 'proven' }],
+				ticket: '9'
+			})
+		);
+		expect(shape(reviewed).map((p) => p.name)).toEqual(['Ticket #1', 'Review']);
 	});
 
 	it('shows a running Proof round in its Ticket', () => {
@@ -1244,15 +1263,37 @@ describe('the Review as one part with its rounds', () => {
 			expect(reviewSaid(first)).not.toContain('your move');
 			const draft = parts.find((p) => p.kind === 'pull');
 			expect(draft?.said).not.toContain('your move');
-			expect(draft?.also).toBeUndefined();
+			expect(draft?.left).toBeUndefined();
 		}
 		// with the run itself the last, its Review handed back is still the person's move
 		const still = partsOf(book(...run1), null, 2);
 		expect(still.find((p) => p.kind === 'review')?.state).toBe('handed');
 		expect(still.find((p) => p.kind === 'pull')).toMatchObject({
 			said: 'opened: your move',
-			also: '1 issue Still open'
+			left: { questions: 1, issues: 0 }
 		});
+	});
+
+	it('counts the questions and the Open issues left on the draft as the Summary does, less the ones answered', () => {
+		const settle = issue('Pick a cache size.', 'person');
+		const parts = partsOf(
+			book(
+				started(),
+				...built(),
+				pass([issue('It escapes twice.')], [settle, issue('Name it.', 'person')]),
+				opened(),
+				decision({ kind: 'handed', to: 'human', why: 'its Review asks', cause: 'review' })
+			),
+			null,
+			2
+		);
+		const said = (answered: number) =>
+			String(runCard(withAnswers(parts, answered), () => html``)).replace(/<[^>]+>/g, '');
+		expect(said(0)).toContain('2 questions, 1 Open issue');
+		expect(said(1)).toContain('1 question, 1 Open issue');
+		const none = withAnswers(parts, 2);
+		expect(none.find((p) => p.kind === 'pull')?.left).toEqual({ questions: 0, issues: 1 });
+		expect(said(2)).not.toContain('question');
 	});
 
 	it('says a merge or a close ended the Review, and leaves it with no one', () => {
@@ -1288,7 +1329,7 @@ describe('the Review as one part with its rounds', () => {
 					to: 'human',
 					why: 'its Review left issues for a person to settle',
 					cause: 'review',
-					// a hand-back that recorded no Open issues counts none Still open on its draft
+					// a hand-back that recorded no Open issues counts none on its draft
 					...(open
 						? {
 								open: [
@@ -1318,7 +1359,7 @@ describe('the Review as one part with its rounds', () => {
 			expect(reviewSaid(review)).not.toContain('your move');
 			const draft = after.find((p) => p.kind === 'pull');
 			expect(draft).toMatchObject({ state: 'done', said: 'opened' });
-			expect(draft?.also).toBeUndefined();
+			expect(draft?.left).toBeUndefined();
 			expect(after.at(-1)?.kind).toBe('merged');
 			// the drawn map says it too
 			expect(runCard(after, () => html``)).not.toContain('your move');
@@ -1548,7 +1589,8 @@ describe('the run card', () => {
 			decision({ kind: 'ticketBuilt', commit: 'abc', ticket: '1' })
 		);
 		const passed = partsOf(rerun, null);
-		expect(passed[0]?.then).toBe('then passed');
+		// what recovered stands as done, as on the Summary
+		expect(passed[0]).toMatchObject({ state: 'done', past: false, then: 'then passed' });
 		expect(passed[1]?.then).toBeNull();
 		const card = runCard(passed, entries);
 		// the box says it on a line of its own, the row and the panel in one
@@ -1788,6 +1830,25 @@ describe('the run card', () => {
 		});
 	});
 
+	it('lists the person’s merge conflict after the steps and before the Go', () => {
+		const to = { href: 'https://example.test/pull/9/conflicts', words: 'Resolve on GitHub' };
+		const handed = { open: [{ axis: 'spec', text: 'Keep it?', fix: 'person' }] } as const;
+		const steps = [
+			{ cause: 'tripwire', tripwires: [{ file: 'package.json', content: null }] },
+			{ cause: 'note' }
+		] as const;
+		for (const last of [
+			{ ...latest('handedBack'), handed },
+			{ ...latest('handedBack'), handBackSteps: steps }
+		]) {
+			const drawn = settleHtml(last, {}, null, to);
+			const heads = [...drawn.matchAll(/<h3 [^>]*>(.*?)<\/h3>/g)].map((m) => m[1]);
+			expect(heads.slice(-2)).toEqual(['Then the conflict', 'Then the Go']);
+			expect(drawn).toContain(`href="${to.href}"`);
+			expect(settleHtml(last)).not.toContain('Then the conflict');
+		}
+	});
+
 	describe('a Feature whose pull request merged', () => {
 		const merged = { url: 'https://example.test/pull/9', at: '2026-01-02T09:00:00.000Z' };
 
@@ -1965,9 +2026,11 @@ describe('the run card', () => {
 			it('draws each Choice as a radio, none picked, with a note and one Send for them all, posting to the issue’s question', () => {
 				const line = drawn(choosing({ question: 'comment:12' }));
 				expect(line).toContain(
-					'<form class="lb-answer" data-reply="/features/9/reply?question=comment%3A12"><fieldset><legend class="sr">Your Choice</legend><ol class="lb-picks"><li><label><input type="radio" name="pick" value="A"> <b>A</b>'
+					'<form class="lb-answer" data-reply="/features/9/reply?question=comment%3A12"><fieldset><legend class="sr">Your Choice</legend><ol class="lb-picks"><li><label><input type="radio" name="pick" value="A" data-rec> <b>A</b>'
 				);
 				expect(line).not.toContain('checked');
+				// one question alone gets no shortcut to its recommended Choice
+				expect(line).not.toContain('data-pick-recommended');
 				expect(line).toContain(
 					'<textarea name="note" rows="2" maxlength="2000" placeholder="Why, or what the next build should know"></textarea>'
 				);
@@ -2023,13 +2086,14 @@ describe('the run card', () => {
 					open: [issue(1, 'comment:1'), issue(2, 'comment:2'), issue(3, 'comment:3')]
 				};
 				const shown = drawn(three);
-				expect(shown).toContain('Send posts every pick at once as your reply');
+				expect(shown).toContain('Send posts every answer at once as your reply');
 				expect(shown).not.toContain('data-key="lb-later"');
+				expect(shown).toContain('data-pick-recommended>Pick the recommended ones</button>');
 				const some = settle(three, {
 					post,
 					sent: sent('comment:2')
 				});
-				expect(some).toContain('1 of 3 sent.');
+				expect(some).toContain('1 of 3 answered.');
 				// the first one still to pick is the open one, the sent one is not
 				expect(some).toContain('data-key="lb-yours-1" open>');
 				expect(some).toContain(
@@ -2048,11 +2112,29 @@ describe('the run card', () => {
 				expect(allSent).toContain(
 					'<li data-state="words"><details name="lb-yours" data-key="lb-yours-2" open>'
 				);
+				expect(allSent).toContain('1 of 2 answered.');
+				expect(allSent).toContain('data-pick-first>Write your answer first.');
 				const mixed: HandedReview = { open: [issue(1, 'comment:1'), issue(2)] };
 				const both = drawn(mixed);
 				expect(both).toContain('<span class="lb-st" data-st>To pick</span>');
 				expect(both).toContain('<span class="lb-st" data-st>Reply with A or B</span>');
 				expect(both).toContain('Send posts it as your reply');
+			});
+
+			it('draws a box for the answer to an issue with no Choices, and its words once sent', () => {
+				const issue: OpenIssue = { text: 'Say why.', fix: 'person' };
+				const line = drawn({ open: [issue] });
+				expect(line).toContain(' data-words><label class="lb-note-field"><span>Your answer</span>');
+				expect(line).not.toContain('<fieldset>');
+				expect(line).toContain('<span class="lb-st" data-st>To answer</span>');
+				const at = '2026-01-01T00:00:00Z';
+				const reply = { said: 'It is the law.', letter: '', note: 'It is the law.', at };
+				const after = settle(
+					{ open: [issue] },
+					{ post, sent: new Map([[answerKey(issue), reply]]) }
+				);
+				expect(after).toContain('<span class="lb-st" data-st>Sent</span>');
+				expect(after).toContain('data-was="It is the law.">It is the law.</textarea>');
 			});
 
 			it('links a Decision’s reply to the pull request, to write it there by hand', () => {
@@ -2061,9 +2143,9 @@ describe('the run card', () => {
 				);
 			});
 
-			it('draws no form for an issue with no Choices or no recorded question, nor on a page that posts none', () => {
+			it('draws no form for Choices with no recorded question, nor on a page that posts none', () => {
 				expect(drawn(choosing())).not.toContain('<form');
-				expect(drawn(handed)).not.toContain('<form');
+				expect(settle(handed)).not.toContain('<form');
 				expect(settle(choosing({ question: 'comment:12' }))).not.toContain('<form');
 			});
 		});

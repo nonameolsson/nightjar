@@ -9,6 +9,9 @@ const tabButtons = () =>
 const tabPanel = (tab: HTMLElement) =>
 	document.getElementById(tab.getAttribute('aria-controls') ?? '');
 
+// the link the person followed to a name on this page: the browser takes the focus off it before the address changes
+let tabLink: Element | null = null;
+
 // draws the tab of this name open and the rest closed; false, and nothing changed, where the page has no such tab
 function tabMark(name: string | null): boolean {
 	const tabs = tabButtons();
@@ -51,19 +54,23 @@ function tabPick(tab: HTMLElement) {
 
 // opens the tab the address names, or the one that holds the element it names, and brings that element into view. An address that names nothing on the page leaves the tab as it is.
 function tabFollow() {
+	const from = tabLink ?? document.activeElement;
+	tabLink = null;
 	const id = decodeURIComponent(location.hash.slice(1));
 	if (id === '' || tabShow(id)) return;
 	const named = document.getElementById(id);
 	const panel = named?.closest<HTMLElement>('[role="tabpanel"]');
 	const tab = tabButtons().find((t) => t.getAttribute('aria-controls') === panel?.id);
 	if (!named || !tab) return;
-	const from = document.activeElement;
+	const toRed = id === 'red-check';
 	const inMap = tab.dataset.tab === 'map';
 	tabShow(tab.dataset.tab ?? null);
 	if (inMap) mapReveal();
+	// the red check the status box leads to shows its output at once
+	if (toRed) named.querySelector('details')?.setAttribute('open', '');
 	named.scrollIntoView({ block: inMap ? 'nearest' : 'start' });
-	// a link followed out of the tab it was in takes the focus along, as it would be left on nothing
-	if (!from?.closest('[role="tabpanel"][hidden]')) return;
+	// a link followed out of the tab it was in takes the focus along, as it would be left on nothing, and so does the status box's to the red check
+	if (!toRed && !from?.closest('[role="tabpanel"][hidden]')) return;
 	// a part's detail on the map takes no focus of its own
 	if (named.tabIndex < 0) named.tabIndex = -1;
 	named.focus({ preventScroll: true });
@@ -125,6 +132,7 @@ document.addEventListener('focusin', (e) => {
 
 document.addEventListener('click', (e) => {
 	if (!(e.target instanceof Element)) return;
+	tabLink = e.target.closest('a[href^="#"]');
 	const tab = e.target.closest<HTMLElement>('.lb-tabs [role="tab"]');
 	if (tab) {
 		tabPick(tab);

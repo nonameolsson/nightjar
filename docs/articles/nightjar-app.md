@@ -6,7 +6,8 @@ Without the App, Nightjar uses your own `gh` login, so GitHub sees its comments 
 
 A **Nightjar App** fixes that. It is a GitHub App that you or your organization own, and Nightjar uses it instead of your login. [`nightjar app`](reference/cli.md#nightjar-app) makes one for you ([Set it up on your laptop](#set-it-up-on-your-laptop)).
 
-You don't have to use the App. It works on GitHub only, not on Azure DevOps.
+> [!NOTE]
+> You don't have to use the App. It works on GitHub only, not on Azure DevOps.
 
 ## What changes on GitHub
 
@@ -30,7 +31,7 @@ You don't have to use the App. It works on GitHub only, not on Azure DevOps.
 
    To use another port, add `--port`.
 2. Open the page and choose **Create the App on GitHub**.
-3. On GitHub, change the App's name if you like, then choose **Create GitHub App**. The name must be unique on GitHub.
+3. On GitHub, pick the App's name, then choose **Create GitHub App**. Nightjar's comments appear under this name, and it must be unique on GitHub.
 4. GitHub sends you back to the page, and Nightjar saves the App's private key in your Nightjar config folder, where only you can read it. It also adds the App to `~/.config/nightjar/config.json`:
 
    ```json not factory.json: your own settings, config.json
@@ -41,8 +42,9 @@ You don't have to use the App. It works on GitHub only, not on Azure DevOps.
    ```
 
 5. Open the install link that the page shows. Pick your account, then the repos that Nightjar builds in.
-6. If `config.json` has no `assignee`, add your GitHub login there. [`nightjar app`](reference/cli.md#nightjar-app) tells you when it is missing.
-7. Run [`nightjar doctor`](reference/cli.md#nightjar-doctor) to check it all ([What doctor checks](#what-doctor-checks)).
+6. Give the App [Nightjar's logo](#give-it-nightjars-logo), if you like. The page has it ready to download.
+7. If `config.json` has no `assignee`, add your GitHub login there. [`nightjar app`](reference/cli.md#nightjar-app) tells you when it is missing.
+8. Run [`nightjar doctor`](reference/cli.md#nightjar-doctor) to check it all ([What doctor checks](#what-doctor-checks)).
 
 The App can read and write issues, pull requests and your code (GitHub calls it contents). It can read checks, commit statuses, Actions and metadata. It uses no webhook.
 
@@ -104,6 +106,29 @@ gh api '/users/<slug>[bot]' --jq .id
 ### One owner per run
 
 A run on the server builds one person's Features: those of the `assignee` in `config.json`. It leaves everyone else's alone. Building many people's Features from one server is planned in [#376](https://github.com/nonameolsson/nightjar/issues/376).
+
+## Change how it looks on GitHub
+
+Your App's settings are on GitHub, under **Settings → Developer settings → GitHub Apps**. For an organization's App, start from the organization's own **Settings**. Choose **Edit** next to the App.
+
+### Give it Nightjar's logo
+
+Without a logo, GitHub shows the owner's picture beside the App's comments, so they are easy to mistake for the owner's own. [`nightjar app`](reference/cli.md#nightjar-app) can't set the logo for you, because GitHub only takes it by hand.
+
+1. Save [Nightjar's logo](https://nonameolsson.github.io/nightjar/nightjar-logo.png) to your computer, or use a picture of your own.
+2. In the App's settings, find **Display information** and choose **Upload a logo**.
+3. Choose **Set new avatar**.
+
+### Rename it
+
+Stop Nightjar before you rename the App. Nightjar reads the App's name when it starts, and uses it to recognize its own comments. If it keeps running, it can take them for a person's.
+
+1. Stop every run, and [`nightjar ui`](reference/cli.md#nightjar-ui) if it is open.
+2. In the App's settings, change **GitHub App name** and choose **Save changes**.
+3. If your server's commits [show the bot as the author](#the-servers-commits), change `<slug>` in `user.email` there.
+4. Start Nightjar again.
+
+You don't have to change `config.json`. It holds the App's ID, which stays the same.
 
 ## How the push signs in
 

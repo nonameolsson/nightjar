@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import {
 	appendFileSync,
 	mkdirSync,
@@ -20,7 +21,7 @@ import { escape } from './html.js';
 import { fileSpend, record } from './ledger.js';
 import { readLogbook, readSession } from './logbook-reader.js';
 import { fileLogbook, type Decision, type Place } from './logbook.js';
-import { recordSent } from './ui-reply.js';
+import { recordSent, type SentReply } from './ui-reply.js';
 import { copyCommand } from './session-copy.js';
 import type { SessionWhere } from './session-where.js';
 import { folderFor, worktreesFor } from './worktree.js';
@@ -35,6 +36,8 @@ import { noteStepsOf } from './step-ticks.js';
 import { readFactory } from './status-reader.js';
 import {
 	changelogPage,
+	gitTestMerges,
+	logbookMain,
 	logbookPage,
 	logbookSection,
 	renderPanels,
@@ -523,8 +526,8 @@ describe('nightjar ui page', () => {
 		expect(page).toContain('waits for #3');
 		// the newest 20 session lines, not the first five
 		expect(page).toContain('line 25');
-		expect(page).toContain('line 6\n');
-		expect(page).not.toContain('line 5\n');
+		expect(page).toContain('>line 6</span>');
+		expect(page).not.toContain('>line 5</span>');
 	});
 
 	it('shows a Feedback round while it runs, and what it has cost so far', async () => {
@@ -827,19 +830,6 @@ describe('nightjar ui reads the Tracker', () => {
 	const board = (html: string) => atTable(html)[0] ?? '';
 	const mat = (html: string, state: string) =>
 		board(html).split(`<section class="mat" data-state="${state}"`)[1]?.split('<section')[0] ?? '';
-
-	it('names the repo of a Queued Feature that lives outside the Home repo after its title, and no repo for one of the Home repo', async () => {
-		const tracker = fakeTracker().add({
-			id: 'o/other#7',
-			title: 'Billing export',
-			assignees: ['ann'],
-			signals: ['go']
-		});
-		await openOn(readsOf(tracker));
-		const queue = mat(await read(), 'queue');
-		expect(queue).toContain('<small class="listrepo" title="o/other">o/other</small>');
-		expect(queue.match(/class="listrepo"/g)).toHaveLength(1);
-	});
 
 	it('shows the Queue and Waiting on you while nightjar is off, and when it read them', async () => {
 		const tracker = fakeTracker();
@@ -1977,7 +1967,7 @@ describe('nightjar ui board', () => {
 		);
 		// a failed build with no Next step and no Cause recorded, as an older run's: unknown, then its cause's first line, the whole log folded, and the plain sentence as its move
 		expect(under('Broke')).toMatch(
-			/^<p class="causelabel">Cause unknown<\/p><p class="cause">check red<\/p><details class="raw" data-key="why-5"><summary>Full reason<\/summary><p>check red\n FAIL src\/a\.spec\.ts\n Tests 1 failed<\/p><\/details><p class="plain">Look into why the last build failed, then give the Go again\.<\/p>/
+			/^<p class="causelabel">Cause unknown<\/p><p class="cause">check red<\/p><details class="raw" data-key="why-5"><summary>Full reason<\/summary><pre class="log-box">check red\n<span class="tx-err".*> FAIL src\/a\.spec\.ts<\/span>\n<span class="tx-err".*> Tests 1 failed<\/span><\/pre><\/details><p class="plain">Look into why the last build failed, then give the Go again\.<\/p>/
 		);
 		// the drawer keeps all the card leaves out: each step by its number, the whole reason under the first, the Go last
 		const drawer =
@@ -2655,7 +2645,7 @@ describe('nightjar ui board', () => {
 
 	it('serves the Handbook: an Article with its own sidebar, its way back only to a page of its own, a 404 for one it lacks', async () => {
 		await open();
-		const got = await fetch(`http://127.0.0.1:${String(ui?.port)}/handbook/ui?from=%2F%23board`);
+		const got = await fetch(`http://127.0.0.1:${String(ui?.port)}/docs/ui?from=%2F%23board`);
 		const page = await got.text();
 		expect(got.status).toBe(200);
 		expect(got.headers.get('content-security-policy')).toContain("default-src 'none'");
@@ -2670,14 +2660,21 @@ describe('nightjar ui board', () => {
 		expect(page).toContain('class="term" aria-describedby="def-term-');
 		expect(page).toContain("closest('a.term')");
 		// the index is the Handbook, as its sidebar link names it, whatever the docs site calls its front page
-		const index = (await get('/handbook')).text;
-		expect(index).toContain('<h1 id="the-nightjar-guide">Handbook</h1>');
-		expect(index).toContain('<title>nightjar: Handbook</title>');
-		expect((await get('/handbook/ui?from=https://evil.example')).text).toContain(
+		const index = (await get('/docs')).text;
+		expect(index).toContain('<h1 id="the-nightjar-guide">Docs</h1>');
+		expect(index).toContain('<title>nightjar: Docs</title>');
+		expect((await get('/docs/ui?from=https://evil.example')).text).toContain(
 			'<a class="hb-back" href="/"><span><span class="hb-back-to">Back to </span>Today</span></a>'
 		);
-		expect((await get('/handbook/gone')).status).toBe(404);
-		expect((await get('/handbook/..%2Fpackage')).status).toBe(404);
+		// an address kept from when the page called it the Handbook
+		const old = await fetch(`http://127.0.0.1:${String(ui?.port)}/handbook/ui?from=%2F%23board`, {
+			redirect: 'manual'
+		});
+		expect(old.status).toBe(301);
+		expect(old.headers.get('location')).toBe('/docs/ui?from=%2F%23board');
+		expect((await get('/handbook')).status).toBe(200);
+		expect((await get('/docs/gone')).status).toBe(404);
+		expect((await get('/docs/..%2Fpackage')).status).toBe(404);
 	});
 
 	it('can be installed as an app: each page links the manifest, which it serves with its icons', async () => {
@@ -2771,7 +2768,7 @@ describe('nightjar ui board', () => {
 		expect(panel.indexOf('Second')).toBeLessThan(panel.indexOf('Third'));
 		expect(panel).toContain('waits for #2');
 		expect(panel).toContain('$1.18');
-		expect(panel).toContain('<pre>');
+		expect(panel).toContain('<pre class="log-tail">');
 		expect(panel).toContain('tail line &#60;one&#62;');
 	});
 
@@ -4093,7 +4090,9 @@ describe('nightjar ui audit fixes', () => {
 		const live = { textContent: '' };
 		const shown: Record<string, string> = {};
 		const panels = { dataset: shown, innerHTML: '' };
-		const row = (id: string, title: string) => ({ dataset: { state: 'waiting', id, title } });
+		const row = (id: string, title: string) => ({
+			dataset: { state: 'waiting', id, named: `#${id}`, title }
+		});
 		const webhooks = row('3', 'Webhooks');
 		const audit = row('4', 'Audit log');
 		// the Table's rows in Waiting on you; a move anywhere else takes a row out of it
@@ -6133,7 +6132,7 @@ describe('nightjar ui Session page', () => {
 			expect(first).toContain(`TS2322: ${escape('<T>')} is not assignable`);
 			expect(first).not.toContain('<T>');
 			expect(first).toContain('Check red <small>fix round 1 of 3</small>');
-			expect(first).toContain('FAIL src/a.spec.ts\n  expected 1, got 2');
+			expect(first).toContain('FAIL src/a.spec.ts</span>\n  expected 1, got 2');
 			expect(first).toContain('Flake re-run');
 			expect(first).toContain(`<code>a ${escape('>')} flaky one</code>`);
 			expect(first).not.toContain('the other Ticket’s report');
@@ -7861,7 +7860,7 @@ describe('nightjar ui Logbook page', () => {
 		seed();
 		const page = drawn();
 		expect(page).toContain(
-			'Ticket #266: Check red, so fix round 1 of 3</p><details data-key="i3"><summary>Gate report <small>2 lines</small></summary><pre>lint: 1 problem\nsrc/x.ts:1 &#60;unused&#62;</pre></details>'
+			'Ticket #266: Check red, so fix round 1 of 3</p><details data-key="i3"><summary>Gate report <small>2 lines</small></summary><pre class="log-box">lint: 1 problem\nsrc/x.ts:1 &#60;unused&#62;</pre></details>'
 		);
 		expect(page).toContain(
 			'<summary>1 issue <small>1 line</small></summary><pre>src/x.ts:3 no test</pre>'
@@ -8344,6 +8343,27 @@ describe('nightjar ui Logbook page', () => {
 		);
 	});
 
+	it('says how to start Nightjar where the Go is on and it is off, but not on another repo’s page, whose files cannot tell', () => {
+		note(1, { kind: 'buildStarted', by: 'go', branch: 'factory/261', workflow: null });
+		note(2, { kind: 'handed', to: 'human', why: 'the check failed', cause: 'check' });
+		const box = (links: Links) =>
+			String(
+				logbookMain(
+					readLogbook(root, '261'),
+					readFactory(root, { alive: () => false }),
+					links,
+					undefined,
+					undefined,
+					[],
+					undefined,
+					true
+				)
+			).split('<div class="lb-body">')[0];
+		expect(box(NO_LINKS)).toContain('data-copy="nightjar --watch"');
+		expect(box(NO_LINKS)).not.toContain('Nothing waits on you');
+		expect(box({ ...NO_LINKS, otherRun: true })).toContain('Nothing waits on you');
+	});
+
 	it('shows the note alone, and no empty tabs, for a Feature with nothing recorded', () => {
 		const page = drawn('275');
 		const main = page.slice(page.indexOf('<main'), page.indexOf('</main>'));
@@ -8611,6 +8631,36 @@ describe('nightjar ui Logbook page', () => {
 		expect(again.open).toBe(true);
 		expect(other.open).toBe(false);
 		expect(focused).toBe(true);
+	});
+
+	it('reads a Logbook that two folders of one repo hold from the one written last', async () => {
+		const repos = (
+			[
+				['checkout', 60],
+				['clone', 10],
+				['older', 90]
+			] as const
+		).map(([folder, minutes]) => {
+			const own = join(root, folder);
+			fileLogbook(own).write({
+				at: new Date(at.getTime() - minutes * 60_000).toISOString(),
+				feature: '77',
+				kind: 'paused',
+				why: `held in ${folder}`
+			});
+			return { name: 'o/web', root: own };
+		});
+		ui = await startUi({
+			root,
+			port: 0,
+			now: () => at,
+			alive: () => alive,
+			env: {},
+			repos: () => repos
+		});
+		const { text } = await get('/features/77?repo=o%2Fweb');
+		expect(text).toContain('held in clone');
+		expect(text).not.toContain('held in checkout');
 	});
 
 	it('reads only a Feature id, and only through its Logbook file', async () => {
@@ -10286,7 +10336,8 @@ describe('the Feature page’s write to the Status note', () => {
 			replies: () =>
 				Promise.resolve({
 					questions: () => Promise.resolve([{ id: 'comment:1', problem: 'Pick.', choices }]),
-					answer: () => Promise.resolve()
+					answer: () => Promise.resolve(),
+					comment: () => Promise.resolve()
 				})
 		});
 		const answer = await fetch(
@@ -10346,7 +10397,8 @@ describe('the Feature page’s replies sent together', () => {
 					answer: (_pull, question) => {
 						posted.push(question);
 						return Promise.resolve();
-					}
+					},
+					comment: () => Promise.resolve()
 				})
 		});
 		const press = (n: string) =>
@@ -10359,6 +10411,59 @@ describe('the Feature page’s replies sent together', () => {
 		expect(answers.map((a) => a.status)).toEqual([200, 200, 200]);
 		expect(posted.sort()).toEqual(['comment:1', 'comment:2', 'comment:3']);
 		expect(reads).toBe(1);
+	});
+});
+
+// what is left on the draft pull request, on the map as on the Summary
+describe('the Feature page’s count of what a hand-back left', () => {
+	it('takes a question answered from the page off the map’s draft pull request', () => {
+		const book = fileLogbook(root);
+		const when = at.toISOString();
+		const write = (entry: Decision) => book.write({ at: when, feature: '8', ...entry });
+		const ask = (n: number) => ({
+			text: `Pick size ${String(n)}.`,
+			fix: 'person' as const,
+			question: `comment:${String(n)}`
+		});
+		write({ kind: 'buildStarted', by: 'go', branch: 'factory/8', workflow: null });
+		write({
+			kind: 'review',
+			axis: 'spec',
+			verdict: 'changes',
+			summary: null,
+			issues: [1, 2].map((n) => ({
+				file: 'src/a.ts',
+				problem: `Pick size ${String(n)}.`,
+				fix: 'person' as const,
+				axis: 'spec' as const
+			}))
+		});
+		write({ kind: 'pullOpened', url: 'https://github.com/o/app/pull/31', created: true });
+		write({
+			kind: 'handed',
+			to: 'human',
+			why: 'its Review left issues for a person to settle',
+			cause: 'review',
+			open: [ask(1), ask(2)]
+		});
+		const map = (sent: ReadonlyMap<string, SentReply>) =>
+			/<svg class="wm-svg"[^]*?<\/svg>/.exec(
+				logbookMain(
+					readLogbook(root, '8'),
+					readFactory(root, { alive: () => true }),
+					undefined,
+					undefined,
+					undefined,
+					['giveGo'],
+					undefined,
+					false,
+					true,
+					sent
+				)
+			)?.[0];
+		expect(map(new Map())).toContain('>2 questions ');
+		const answered = { said: 'A', letter: 'A', note: '', at: when };
+		expect(map(new Map([['comment:1', answered]]))).toContain('>1 question ');
 	});
 });
 
@@ -10490,5 +10595,126 @@ describe('the Conflict work of a pull request', () => {
 		expect(got.overview).toContain('<span class="pf cf">');
 		expect(got.page).not.toContain('Conflict work');
 		expect(got.logbook).not.toContain('Conflict work');
+	});
+});
+
+// These draw the page in this process, so none opens a port
+describe('a conflict in the drawer, by the Merge order', () => {
+	type Merges = NonNullable<PullsView['cache']>['merges'];
+	const url = (id: number) => `https://code.example/pull/${String(id)}`;
+	const HANDED = 99;
+	const CLEAN = 100;
+	const CONFLICTING = 101;
+	const tested: Merges = {
+		kind: 'merges',
+		tips: { base: 'base', branches: {} },
+		pulls: [
+			{ number: HANDED, branch: 'factory/9', conflicts: [] },
+			{ number: CLEAN, branch: 'factory/7', conflicts: [] },
+			{ number: CONFLICTING, branch: 'factory/8', conflicts: ['src/a.ts'] }
+		],
+		clashes: [],
+		unread: []
+	};
+	// #7's pull request is clean, #8's conflicts, and #9's is clean and the oldest, but its Feature was handed back
+	const drawerOf8 = async (merges: Merges) => {
+		const tracker = new FakeTracker('ann', () => at);
+		tracker
+			.add({ id: '7', title: 'Seven', assignees: ['ann'] })
+			.add({ id: '8', title: 'Eight', assignees: ['ann'] })
+			.add({ id: '9', title: 'Nine', assignees: ['ann'], signals: ['human'] });
+		const pull = (id: number, feature: string, conflict: boolean) => ({
+			url: url(id),
+			id,
+			feature,
+			mine: true as const,
+			draft: true,
+			conflict
+		});
+		const page = renderPanels(
+			root,
+			readFactory(root, { alive: () => true, now: () => at }),
+			NO_LINKS,
+			{ last: await readUpcoming({ tracker, person: 'ann' }, () => at), fault: null },
+			false,
+			undefined,
+			{
+				known: { reader: 'full', fault: null },
+				now: at,
+				cache: {
+					readAt: at.toISOString(),
+					open: [pull(HANDED, '9', false), pull(CLEAN, '7', false), pull(CONFLICTING, '8', true)],
+					unsettled: [],
+					settled: {},
+					merges
+				}
+			}
+		);
+		return (
+			page
+				.split('<div class="drawers" hidden>')[1]
+				?.split('<div data-drawer="8">')[1]
+				?.split('<div data-drawer=')[0] ?? ''
+		);
+	};
+
+	it('is no step of the person’s while it waits its turn, and names the clean one in line, not that of a Feature handed back', async () => {
+		const drawer = await drawerOf8(tested);
+		expect(drawer).toContain('Waits its turn');
+		expect(drawer).toContain(`Conflict waits its turn: merge pull request #${String(CLEAN)} first`);
+		expect(drawer).not.toContain('class="move asks"');
+	});
+
+	it('is the person’s move while git could not answer', async () => {
+		const drawer = await drawerOf8({ kind: 'fault', reason: 'no git', at: at.toISOString() });
+		expect(drawer).toContain('class="move asks"');
+		expect(drawer).not.toContain('aits its turn');
+	});
+});
+
+describe('gitTestMerges', () => {
+	it('compares with the branch origin’s HEAD names, which it reads once', async () => {
+		const env = {
+			...process.env,
+			GIT_CONFIG_GLOBAL: '/dev/null',
+			GIT_CONFIG_NOSYSTEM: '1',
+			GIT_AUTHOR_NAME: 'Test',
+			GIT_AUTHOR_EMAIL: 'test@example.com',
+			GIT_COMMITTER_NAME: 'Test',
+			GIT_COMMITTER_EMAIL: 'test@example.com'
+		};
+		const git = (cwd: string, ...args: string[]) =>
+			execFileSync('git', args, { cwd, env, stdio: 'pipe' });
+		const origin = join(root, 'origin.git');
+		const author = join(root, 'author');
+		const app = join(root, 'app');
+		git(root, 'init', '-q', '--bare', '-b', 'trunk', origin);
+		git(root, 'clone', '-q', origin, author);
+		const push = (branch: string, text: string) => {
+			git(author, 'checkout', '-q', '-B', branch);
+			writeFileSync(join(author, 'f.txt'), text);
+			git(author, 'add', '-A');
+			git(author, 'commit', '-q', '-m', branch);
+			git(author, 'push', '-q', 'origin', branch);
+		};
+		push('trunk', 'start\n');
+		push('one', 'one\n');
+		git(author, 'checkout', '-q', 'trunk');
+		push('two', 'two\n');
+		git(root, 'clone', '-q', origin, app);
+		const pulls = [
+			{ number: 1, branch: 'one' },
+			{ number: 2, branch: 'two' }
+		];
+
+		const ask = gitTestMerges(app, env);
+		const first = await ask(pulls, undefined);
+		expect(first).toMatchObject({
+			kind: 'merges',
+			clashes: [{ pulls: [1, 2], files: ['f.txt'] }]
+		});
+		// with no HEAD left to read, a second reading would name `main`, which this origin lacks
+		git(app, 'remote', 'set-head', 'origin', '--delete');
+		expect(await ask(pulls, undefined)).toEqual(first);
 	});
 });

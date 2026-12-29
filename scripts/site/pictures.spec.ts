@@ -15,6 +15,7 @@ import {
 	byScenario,
 	pictureFiles
 } from './pictures.js';
+import { DRAWINGS, DRAWINGS_URL } from '../../src/handbook/pictures.js';
 
 const PACKAGE = join(import.meta.dirname, '..', '..');
 const TSX = join(PACKAGE, 'node_modules', '.bin', 'tsx');
@@ -69,6 +70,10 @@ describe('the pictures list', () => {
 			'today',
 			'board',
 			'drawer',
+			'table',
+			'to-settle',
+			'factory',
+			'settings',
 			'summary',
 			'summary-phone',
 			'review-round',
@@ -82,7 +87,7 @@ describe('the pictures list', () => {
 		expect(scenarios).toContain('building');
 		for (const p of PICTURES) {
 			expect(scenarios).toContain(p.scenario);
-			expect(p.route).toMatch(/^\/(#[a-z]+|features\/\d+(#[a-z]+)?)$/);
+			expect(p.route).toMatch(/^\/(#[a-z]+|factory|settings|features\/\d+(#[a-z]+)?)$/);
 			expect(p.name).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
 			expect(p.name.endsWith('-dark')).toBe(false);
 		}
@@ -206,12 +211,20 @@ describe('the pictures list', () => {
 		const groups = byScenario();
 		expect([...groups.keys()]).toEqual([
 			'building',
+			'causes',
+			'steps',
+			'wall',
 			'many-builds',
 			'review-round',
 			'conflict-fix',
 			'fleet'
 		]);
-		expect(groups.get('building')?.map((p) => p.name)).toEqual(['today', 'board', 'drawer']);
+		expect(groups.get('building')?.map((p) => p.name)).toEqual([
+			'today',
+			'board',
+			'drawer',
+			'settings'
+		]);
 	});
 
 	it('writes a light and a dark file for each', () => {
@@ -226,5 +239,22 @@ describe('docs/articles', () => {
 			.map((f) => readFileSync(`docs/articles/${f}`, 'utf8'))
 			.join('\n');
 		for (const p of PICTURES) expect(articles).toContain(`](${PICTURES_URL}${p.name}.png)`);
+	});
+
+	it('shows every listed drawing, whose file has the listed size and loads nothing', () => {
+		const articles = readdirSync('docs/articles', { recursive: true, encoding: 'utf8' })
+			.filter((f) => f.endsWith('.md'))
+			.map((f) => readFileSync(`docs/articles/${f}`, 'utf8'))
+			.join('\n');
+		expect(readdirSync('website/drawings')).toEqual(DRAWINGS.map((d) => `${d.drawing}.svg`));
+		for (const { drawing, viewport } of DRAWINGS) {
+			expect(articles).toContain(`](${DRAWINGS_URL}${drawing}.svg)`);
+			const svg = readFileSync(`website/drawings/${drawing}.svg`, 'utf8');
+			expect(svg).toContain(
+				`width="${String(viewport.width)}" height="${String(viewport.height)}"`
+			);
+			expect(svg).toContain('prefers-color-scheme: dark');
+			expect(svg).not.toMatch(/(?:href=|url\()["']?(?:https?:|\.)/);
+		}
 	});
 });

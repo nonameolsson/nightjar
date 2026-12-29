@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { FakeTracker } from '../src/fakes/tracker.js';
 import { FakeCodeHost } from '../src/fakes/code-host.js';
+import { FakeTestMerges } from '../src/fakes/test-merges.js';
 import { featureMarker } from '../src/build.js';
 import { branchFor, ticketCommitMessage } from '../src/worktree.js';
 import { fileSpend, record } from '../src/ledger.js';
@@ -46,6 +47,7 @@ import { ownerSweep } from '../src/github/fake-owner-sweep.js';
 import { sweepsFrom, sweepsReader } from '../src/ui-sweeps.js';
 import { detailFrom, listsFrom, openPageTracker, remoteFrom } from '../src/ui-tracker.js';
 import { FINISHED, RUNNING, streamJson } from './ui-dev-stream.js';
+import { MOCK_GATE_REPORT, MOCK_HOOK_REASON } from './ui-dev-logs.js';
 import { uiDevClock } from './ui-dev-clock.js';
 import { mockSettings, type MockSettings } from './ui-dev-settings.js';
 import {
@@ -85,6 +87,7 @@ const SCENARIOS = [
 	'measures',
 	'causes',
 	'blocked',
+	'merge-order',
 	'survey',
 	'not-building',
 	'settings-open',
@@ -1586,14 +1589,16 @@ if (scenario === 'causes') {
 		'The check fails after #5131: the same failure twice in a row ended the fix rounds after 2 of 3.',
 		['Fix the failing check on the branch.', 'Then give the Go again.']
 	);
-	await handBack(
-		'514',
-		'Webhook log',
-		'needsInfo',
-		'machine',
-		'git commit failed: error: 1Password: agent returned an error',
-		['Fix what failed on this machine.', 'Then give the Go again.']
-	);
+	// its Status note could not be written, so its reason is the run's own, which holds the whole log
+	tracker.add({ id: '514', title: 'Webhook log', assignees: ['ann'], signals: ['needsInfo'] });
+	file.happened({
+		kind: 'needs-info',
+		feature: '514',
+		ticket: null,
+		why: MOCK_HOOK_REASON,
+		next: ['Fix what failed on this machine.', 'Then give the Go again.'],
+		cause: 'machine'
+	});
 	await handBack(
 		'515',
 		'Audit export',
@@ -1856,7 +1861,7 @@ if (
 	building(20, { kind: 'ticketStarted', ticket: '1' });
 	building(15, {
 		kind: 'checkRed',
-		report: 'src/models.ts:30:5 error  view.owner is possibly undefined\n1 problem',
+		report: MOCK_GATE_REPORT,
 		round: 1,
 		rounds: 3,
 		ticket: '1',
@@ -2057,6 +2062,7 @@ if (
 	scenario === 'preflight-stopped' ||
 	scenario === 'causes' ||
 	scenario === 'blocked' ||
+	scenario === 'merge-order' ||
 	scenario === 'survey'
 ) {
 	file.doing({ kind: 'idle', nextPollAt: new Date(now.getTime() + 120_000).toISOString() });
@@ -2615,6 +2621,25 @@ if (scenario === 'blocked') {
 	await pull('471', 'Saved views', 340, 90, { head: branchFor('471', 'Saved views') });
 	await pull('560', 'Rename views', 341, 50);
 }
+// what git's test merges would say of the mock pull requests, as the mock repos have no branches to merge: #269's draft conflicts with main, in this file
+const testMerges = new FakeTestMerges();
+testMerges.conflicts.set(303, ['src/alerts/send.ts']);
+// `merge-order`: five pull requests in line for the Board's Merge order. #271's can go in any order, #570's and #571's clash with each other in three files, and #269's and #572's conflict with main, and with each other. #264's and #275's are open too and not in line, as one was handed back and the other has the Go.
+if (scenario === 'merge-order') {
+	for (const [id, title, number, minutes] of [
+		['570', 'Reports by month', 350, 90],
+		['571', 'Reports by team', 351, 70],
+		['572', 'Alert sounds', 352, 50]
+	] as const) {
+		tracker.add({ id, title, assignees: ['ann'] });
+		await pull(id, title, number, minutes, id === '572' ? { conflict: true } : {});
+	}
+	testMerges.conflicts.set(352, ['package.json', 'src/alerts/send.ts', 'src/settings/index.ts']);
+	testMerges.clashes.push([350, 351], [303, 352]);
+	testMerges.clashFiles
+		.set('350-351', ['docs/architecture.md', 'src/reports/list.ts', 'src/reports/query.ts'])
+		.set('303-352', ['src/alerts/rules.ts']);
+}
 // `wall`: its open drafts, and the Features merged over the last days, each with the Logbook line that names its pull request
 if (scenario === 'wall') {
 	const drafted = async (
@@ -2833,6 +2858,7 @@ const ui = await startUi({
 	port: get === undefined ? Number(process.env.PORT ?? UI_PORT) : 0,
 	// the Code host, read-only, as `nightjar ui` opens it from factory.json's codeHost
 	codeHost: () => Promise.resolve(codeHost),
+	testMergesIn: () => testMerges.of,
 	// Settings draws Repo settings as its form. Only the `settings-*` scenarios give the mock repo an origin: in the others a save says git's fault and opens nothing.
 	repoSettings: () => Promise.resolve(settings?.host ?? codeHost),
 	tracker: listsFrom(page),
@@ -2873,6 +2899,10 @@ const ui = await startUi({
 						answer: (_pull: unknown, _question: string, body: string) =>
 							slowly(1000).then(() => {
 								console.log(`posted on the pull request: ${body}`);
+							}),
+						comment: (_pull: unknown, body: string) =>
+							slowly(1000).then(() => {
+								console.log(`commented on the pull request: ${body}`);
 							})
 					})
 			}

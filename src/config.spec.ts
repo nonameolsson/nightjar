@@ -1138,6 +1138,12 @@ describe('the published JSON Schema', () => {
 		);
 		expect(committed).toBe(configJsonSchemaText());
 	});
+
+	it('says of `tests` that a Review round’s test files are run on the base too', () => {
+		expect(configJsonSchemaText()).toContain(
+			'the test files a Review round added or changed, before the next Review'
+		);
+	});
 });
 
 describe('workflows', () => {

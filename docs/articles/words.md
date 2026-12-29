@@ -4,7 +4,7 @@ Nightjar uses a few words in an exact sense. You will see them in the terminal, 
 
 If you are new, start with [What Nightjar solves](learn/what-nightjar-solves.md). The full list of words is in [GLOSSARY.md](../../GLOSSARY.md).
 
-On the docs site and in the Handbook of [`nightjar ui`](reference/cli.md#nightjar-ui), a word has a dotted underline the first time a section uses it:
+On the web and in the docs of [`nightjar ui`](reference/cli.md#nightjar-ui), a word has a dotted underline the first time a section uses it:
 
 - **To see what it means**, point at it, focus it or tap it.
 - **To read its entry here**, follow it. Your browser's Back button returns you to where you were reading.
@@ -80,7 +80,8 @@ The entries follow the order of the Learn Articles, so a word sits with the Arti
 - **Pull checks**: the checks your Code host runs on the draft pull request, apart from your repo's check. See [Talk back on the draft](learn/talk-back.md#pull-checks-your-ci-on-the-draft).
 - **Pull-check fix**: a Session that fixes failed Pull checks on Nightjar's own draft, under [`--watch`](reference/cli.md#nightjar-build), where you turn it on. See [Talk back on the draft](learn/talk-back.md#a-pull-check-fix-nightjar-mends-its-own-red-draft).
 - **Conflict fix**: a Session that resolves merge conflicts between Nightjar's own draft and its base, under [`--watch`](reference/cli.md#nightjar-build), where you turn it on. See [Talk back on the draft](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in).
-- **Conflict work**: what a pull request's Conflict fixes came to: how many ran, what they cost, and how many gave up. See [Conflict work](ui.md#conflict-work).
+- **Merge order**: the order in which Nightjar suggests you merge its open pull requests in a repo, which also says which draft gets the next Conflict fix. See [Talk back on the draft](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in), and [where the Board shows it](ui.md#the-merge-order).
+- **Conflict work**: what a pull request's Conflict fixes came to: how many ran, what they cost, and how many gave up. See [Conflict work](feature-page.md#conflict-work).
 - **Merged**: a Feature whose pull request a person merged, so its work is on the base and nothing waits on anyone. See [Talk back on the draft](learn/talk-back.md#merged-the-wait-is-over).
 
 ## The Review
@@ -97,7 +98,7 @@ The entries follow the order of the Learn Articles, so a word sits with the Arti
 - **Base run**: your check, run once on the code the Feature started from, to tell the Feature's failing tests from ones that already failed. See [Is the check telling the truth?](learn/trusting-the-check.md#a-base-run-was-it-red-before).
 - **Base failure**: a test that fails on the code the Feature started from, in a file the Feature did not change. A check whose only failures are Base failures still passes. See [Is the check telling the truth?](learn/trusting-the-check.md#base-failures-red-on-the-base-too).
 - **report Feature**: the one Feature per repo that tells you the base is red, made by Nightjar with no Go and rewritten as the failures change. See [Is the check telling the truth?](learn/trusting-the-check.md#the-report-feature-a-red-base-told-once).
-- **Proof run**: a Ticket's new tests, run on the code before the change, to show they fail without it. See [Is the check telling the truth?](learn/trusting-the-check.md#a-proof-run-does-the-new-test-fail-without-the-change).
+- **Proof run**: a Ticket's or a Review round's new tests, run on the code before the change, to show they fail without it. See [Is the check telling the truth?](learn/trusting-the-check.md#a-proof-run-does-the-new-test-fail-without-the-change).
 - **Verifier**: a Session that never saw the build and writes a spec for each acceptance criterion, which Nightjar runs on the base and on the branch and then throws away. See [Verifier](verifier.md).
 - **property test**: a test that takes something that must hold for every input your code can get, and tries to break it with many made-up ones. See [Ready-made Workflows](shipped-workflows.md#properties-what-must-hold-for-every-input).
 - **Tripwire**: a change no Ticket asked for to a file that judges your branch, such as your test config, CI or lint rules. Nightjar's own code spots it, and the Feature waits for you. See [Is the check telling the truth?](learn/trusting-the-check.md#a-tripwire-the-branch-changed-what-judges-it).

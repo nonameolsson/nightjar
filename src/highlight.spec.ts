@@ -18,6 +18,22 @@ describe('highlight', () => {
 		);
 	});
 
+	it('tells a JSON key from a value, only where it is told the text is JSON', () => {
+		expect(highlight('"a": "b"', { keys: true })).toBe(
+			`${span('key', '&#34;a&#34;')}: ${span('string', '&#34;b&#34;')}`
+		);
+		expect(highlight('"a": "b"')).toBe(
+			`${span('string', '&#34;a&#34;')}: ${span('string', '&#34;b&#34;')}`
+		);
+	});
+
+	it('marks a flag, only where it is asked to', () => {
+		expect(highlight('run --from x-y -n', { flags: true })).toBe(
+			`run ${span('flag', '--from')} x-y ${span('flag', '-n')}`
+		);
+		expect(highlight('run --from x-y -n')).toBe('run --from x-y -n');
+	});
+
 	it('keeps an escaped quote inside the string', () => {
 		expect(highlight('"a \\" b" x')).toBe(`${span('string', '&#34;a \\&#34; b&#34;')} x`);
 	});

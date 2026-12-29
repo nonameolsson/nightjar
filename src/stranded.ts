@@ -4,7 +4,7 @@ import type { LogbookEntry } from './logbook.js';
 import type { Spent } from './ledger.js';
 import type { Signal } from './signals.js';
 import { STOPPED_BY_A_PERSON } from './standing.js';
-import type { NoteState } from './status-note.js';
+import { noChangeClause, type NoteState } from './status-note.js';
 
 // A Feature's latest Build on this machine, when its run never let the Feature go.
 export interface UnendedBuild {
@@ -164,7 +164,9 @@ function entryReason(e: LogbookEntry, feedback: boolean): string | null {
 		case 'baseRun':
 			return `the check ran on the base commit${onTicket(e)}`;
 		case 'proof':
-			return `the Proof run ran a Ticket's tests on the base commit${onTicket(e)}`;
+			return e.round === undefined
+				? `the Proof run ran a Ticket's tests on the base commit${onTicket(e)}`
+				: `the Proof run ran a Review round's tests on the base commit${onTicket(e)}`;
 		case 'stepVerdict':
 			return `the Step ${e.step} of the Workflow ${e.workflow} ${VERDICT[e.verdict]}${because(e.why)}`;
 		case 'preflight':
@@ -226,7 +228,7 @@ function feedbackReason(e: Extract<LogbookEntry, { kind: 'feedbackRound' }>): st
 		case 'thrownAway':
 			return `the Feedback round was thrown away${because(e.why)}`;
 		case 'answered':
-			return `the Feedback round answered ${count(e.answered.length, 'reply', 'replies')}`;
+			return `the Feedback round answered ${count(e.answered.length, 'reply', 'replies')}${noChangeClause(e.answered.length, e.noChange?.length ?? 0)}`;
 	}
 }
 

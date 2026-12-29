@@ -10,7 +10,9 @@ So Nightjar never takes the agent's word. It walls the agent in, runs your own c
 
 A **Build** is one go at one Feature: the work that starts when Nightjar takes the Go. It ends with a draft pull request, or with the Feature handed back to you. Each Go starts a new Build, which goes on from the branch the last one left.
 
-Here is a Build, from start to finish. You can also [follow one through the factory](https://nonameolsson.github.io/nightjar/inside/), step by step, and look at a map of the parts that do the work.
+![The steps of one build. You give the Go, and Nightjar copies your repo. For each Ticket, the agent writes the code and Nightjar runs your check: red goes back to the agent to fix, green becomes a commit. Then the Review reads it all, Nightjar opens a draft pull request, and you read it and merge it.](https://nonameolsson.github.io/nightjar/drawings/one-build.svg)
+
+Yellow is you, blue is Nightjar and pink is the agent. Here is the same Build in words. You can also [follow one through the factory](https://nonameolsson.github.io/nightjar/inside/), step by step, and look at a map of the parts that do the work.
 
 1. Nightjar makes the Feature its own copy of your repo, a worktree on the Feature's branch, under `~/.nightjar/worktrees/`. Your checkout is never touched.
 2. It runs `factory.json`'s [`setup`](../reference/factory-json.md#setup) there, to install what the build needs.
@@ -37,6 +39,8 @@ Every Session runs in Claude Code's **sandbox**. There the agent can change the 
 No key in `factory.json` loosens this, not even a list of domains. The one exception is localhost: a [Workflow](shape-the-build.md) with [`localNetwork`](../reference/factory-json.md#workflowsnamelocalnetwork) lets its Steps reach your app there, and nothing else.
 
 Inside the sandbox, the agent may run only the commands `factory.json`'s [`allowedCommands`](../reference/factory-json.md#allowedcommands) lists, such as `npm test`. That is enough to test its own work. Any other command is refused.
+
+A Session is shown up to 100,000 characters of a command's output, with Claude Code 2.1.261 or later. Claude Code saves a longer output to a file in its own folder, `~/.claude`. A Session cannot open it: your login and other Sessions' records are there too. The agent is told to run a narrower command instead.
 
 With no network, the agent cannot install anything: `npm install` fails. So Nightjar runs [`setup`](../reference/factory-json.md#setup) for it, outside the sandbox, before the first Session. Put your installs there, such as `npm ci`.
 
@@ -182,12 +186,12 @@ Under the list, the note says how to give the Go.
 
 Nightjar ticks a step (☑) once it learns that you did it:
 
-- A Review step, once each of your issues has a pick.
+- A Review step, once each of your issues has a pick, or an answer you sent from the page.
 - A Tripwire step, once each file has your Keep or Undo.
 
 The page ticks as you press. [`--watch`](../reference/cli.md#nightjar-build) ticks a pick you made on the pull request. Once every step is ticked, the headline says **Ready for the Go**.
 
-Any other step stays open until the next Build, and so does a Review issue with no Choices. The boxes are Nightjar's to tick, so you cannot click them.
+Any other step stays open until the next Build. So does a Review issue with no Choices, unless you answer it on the page. The boxes are Nightjar's to tick, so you cannot click them.
 
 A Go given while a step is still open starts no build ([A Go while a step is still open](../the-go.md#a-go-while-a-step-is-still-open)). Nightjar then also ticks a step whose file you changed on the branch, or named in the Feature or a Ticket.
 

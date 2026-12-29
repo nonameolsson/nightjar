@@ -16,7 +16,7 @@ The box on top says how the Feature stands, why, and what your next move is. It 
 
 The box calls a draft ready only once the page has read the pull request from the Code host. Until then it says the state is not read yet. A pull request closed without merging says so, and there is nothing to review.
 
-When the Pull checks on the open draft are red, [the failed ones](ui.md#failed-pull-checks) are listed under the box.
+When the Pull checks on the open draft are red, [the failed ones](feature-page.md#failed-pull-checks) are listed under the box.
 
 Then come the tabs:
 
@@ -34,7 +34,7 @@ Then come the tabs:
 
 The address names the open tab, such as `#entries`, so a reload or a link you send opens the same one. A link to a Build, a part or a round opens the tab that holds it. With the keyboard, Tab to the row, then use the arrow keys, Home and End.
 
-When a Conflict fix ran on the Feature's pull request, a line under the title says its [Conflict work](ui.md#conflict-work).
+When a Conflict fix ran on the Feature's pull request, a line under the title says its [Conflict work](feature-page.md#conflict-work).
 
 ## What the Summary says
 
@@ -85,6 +85,8 @@ Here the draft conflicts with its base branch, and a Conflict fix is running:
 ![The map of a Feature's build in nightjar ui while a Conflict fix runs on its pull request](https://nonameolsson.github.io/nightjar/pictures/conflict-fix.png)
 
 Once every Ticket is built, they fold into one box: "3 of 3 built". Click a Ticket's line in it to read its entries.
+
+After a hand-back, the map opens with your part in view. The draft pull request says how many questions and Open issues are left. A setup that failed and then passed is green, and its words say both.
 
 ## How the Review reads on the map
 
@@ -163,7 +165,7 @@ Ticket #43: Moved from the login work to the login default: the login work is pa
 
 The reason is one of these:
 
-- a limit the login is paused on: Claude's usage limit, your [Usage reserve](learn/spending-and-waiting.md#the-usage-reserve-room-you-keep-for-yourself) or [paid overage](limits.md#paid-overage-past-your-plan);
+- a limit the login is paused on: Claude's usage limit, your [Usage reserve](learn/spending-and-waiting.md#the-usage-reserve-room-you-keep-for-yourself) or [paid overage](learn/spending-and-waiting.md#paid-overage-past-your-plan);
 - the login is signed out: it was when the run started, or it failed to authenticate since;
 - a login earlier in your list is free again.
 
@@ -221,6 +223,8 @@ Click a Session in the Logbook to open its page, `/sessions/<id>`. It shows the 
 - **Context**, above the timeline, shows the prompt the Session was given and the tools it was allowed. Read it to tell a bad instruction from a bad tool call.
 - **Results**, under the timeline, shows what the check said of the Session's work.
 
+  Lines that look like errors are marked, and stack frames and passed tests are dimmed. The marks are a guess, so read the lines around them too.
+
 Click a line, or press Enter on it, to read it whole in the pane: an edit as its diff, a command with its output. **Copy as text** copies it for an issue. Known secrets are hidden on the page and in the copy.
 
 ### The timeline and the pane
@@ -251,19 +255,35 @@ A command that writes its output to a file, such as `npm test > out.log`, is ref
 
 ## When a build hands a Feature back, and when it merges
 
+A Feature that Nightjar has not built on this machine has the box too. It says where the Feature stands, such as **Yours to start** or **In the Queue**, and what you do next.
+
 When a build hands the Feature back, the box on top of the Logbook says what to do, and its button is your first move. When the Review still asks for changes after its Review rounds, the box says one of these:
 
 - **Ready for the Go**: nothing needs an answer from you, so press **Give the Go**. The new build [starts with the issues the Review left](learn/the-review.md#when-rounds-run-out), then the Review runs again.
 - **Waiting on you**, with a question: press **Answer the question**, pick a Choice on the **To settle** tab and press **Send**. Nightjar posts it as your reply on the pull request ([Pick a Choice](pull-request.md#pick-a-choice)).
 
+  Some questions have no Choices. Write your answer in the box instead, and Nightjar posts it as a comment under the question.
+
+  **Pick the recommended ones** picks the recommended Choice of every question you have not picked on. It sends nothing until you press **Send**.
+
   The box then moves on to the Go. With a [`--watch`](reference/cli.md#nightjar-build) run on, a round starts by itself once every issue of yours has a pick.
 - **Waiting on you**, with a conflict: Nightjar leaves this merge conflict to you. Press **Resolve on GitHub**, then give the Go.
 
-With [`conflicts.enabled`](reference/factory-json.md#conflictsenabled), a conflict can wait. If the next build leaves nothing for you, a [Conflict fix](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in) resolves it. Nightjar still leaves it to you [once a person has engaged with the pull request](learn/talk-back.md#until-you-step-in).
+  When you have questions to answer too, **To settle** lists the conflict after them.
+
+With [`conflicts.enabled`](reference/factory-json.md#conflictsenabled), a conflict can wait. If the next build leaves nothing for you, a [Conflict fix](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in) resolves it at its turn. Nightjar still leaves it to you [once a person has engaged with the pull request](learn/talk-back.md#until-you-step-in).
+
+When the repo's check still failed, press **See what failed** to read its last recorded output. The box names the branch that holds the work, with a button to copy it. Fix the check, then give the Go.
+
+When the Go is on but Nightjar is off, the box gives you the command that starts it.
+
+An answer you have not sent stays when you reload the page. If you press **Give the Go** before you send it, the button says so and asks again.
+
+**Take it back** is in the box after you give the Go from this page, until a build starts. It takes the Go off again.
 
 Two folds at the end of the box hold the rest. One lists the issues a Session can fix. **Other ways to finish it** has **Fix it by hand** and **Accept**.
 
-When the build left you more than one move, such as a Review question and a Tripwire, **To settle** lists them as numbered steps, with the Go last ([A Feature's page: its steps](ui.md#a-features-page-its-steps)).
+When the build left you more than one move, such as a Review question and a Tripwire, **To settle** lists them as numbered steps, with the Go last ([A Feature's page: its steps](feature-page.md#settle-its-steps)).
 
 Once the pull request merges, the Logbook leads with **Merged** and asks nothing of you. An earlier hand-back is history, told in the **Summary**.
 

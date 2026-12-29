@@ -1,5 +1,6 @@
 // The Session page's context and results: above the Transcript what the Session was given (its prompt, folded, and the tools it was allowed), and under it a tab with what the check said of its work, as the Logbook holds it (src/session-context.ts). Both come in the view a running Session's page draws again on each push, so the fold is keyed (`data-key`) to stay open.
 import { escape, html, joinHtml, type Html } from './html.js';
+import { failureLog } from './ui-log.js';
 import type { CheckResult, SessionContext } from './session-context.js';
 
 const lineCount = (text: string) => {
@@ -32,9 +33,9 @@ const roundText = (round: number, rounds: number) => html`${round} of ${rounds}`
 function resultItem(result: CheckResult, i: number): Html {
 	const id = html` id="result-${i + 1}"`;
 	if (result.kind === 'check')
-		return html`<li data-result="check"${id}><h3>Check red <small>fix round ${roundText(result.round, result.rounds)}</small></h3><p class="meta">The gate report the fix round was handed.</p><pre class="tx-term">${escape(result.report)}</pre></li>`;
+		return html`<li data-result="check"${id}><h3>Check red <small>fix round ${roundText(result.round, result.rounds)}</small></h3><p class="meta">The gate report the fix round was handed.</p>${failureLog(result.report)}</li>`;
 	if (result.kind === 'quick')
-		return html`<li data-result="quick"${id}><h3>Quick command failed <small>Quick round ${roundText(result.round, result.rounds)}</small></h3><p class="meta">${code(result.command)}</p><pre class="tx-term">${escape(result.report)}</pre></li>`;
+		return html`<li data-result="quick"${id}><h3>Quick command failed <small>Quick round ${roundText(result.round, result.rounds)}</small></h3><p class="meta">${code(result.command)}</p>${failureLog(result.report)}</li>`;
 	return html`<li data-result="flaky"${id}><h3>Flake re-run <small>green</small></h3><p class="meta">The check failed only on tests outside the Feature’s change, and passed on a re-run of the same commit. No fix round was spent. The flaky tests:</p><ul>${result.tests.map((t) => html`<li>${code(t)}</li>`)}</ul></li>`;
 }
 

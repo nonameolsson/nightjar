@@ -21,6 +21,7 @@ import {
 } from './passages.js';
 import { FAILURE_WORDS } from './failures.js';
 import { markdown, plainText } from './markdown.js';
+import { failedLines } from './ui-log.js';
 import { KIND_TEXT } from './view-text.js';
 
 const count = (n: number, one: string, many: string) => `${String(n)} ${n === 1 ? one : many}`;
@@ -360,22 +361,9 @@ function readLines(text: string): Html[] {
 	});
 }
 
-// A line of a failed Tool call's output that looks like an error: `error`, `fail` or `failed` as a whole word in any case, or the start of a stack trace (a first word `at`, or `Traceback`). It is a guess about output from any toolchain, it marks and decides nothing, and the build loop never reads it.
-const ERROR_WORD = /\b(?:error|fail|failed)\b/i;
-const STACK_START = /^\s*(?:at\s|Traceback)/;
-export const looksLikeError = (line: string) => ERROR_WORD.test(line) || STACK_START.test(line);
-
-const ERROR_SAID = 'looks like an error';
-
-// A line that looks like an error: the fault mark (a shape) with the fault hue, and the words for a screen reader and on hover.
-const errorLine = (line: string) =>
-	html`<span class="tx-err" title="${ERROR_SAID}"><i class="tx-fail" aria-hidden="true"></i><span class="sr">${ERROR_SAID}: </span>${escape(line)}</span>`;
-
-// An output as its lines, plain; on a Tool call that failed, the lines that look like an error are marked, and on one that did not, none is.
+// An output as its lines, plain; on a Tool call that failed, as a failure's log (src/ui-log.ts), and on one that did not, no line is marked.
 function outputLines(call: ToolCall, text: string): Html[] {
-	return text
-		.split('\n')
-		.map((line) => (call.failed && looksLikeError(line) ? errorLine(line) : escape(line)));
+	return call.failed ? failedLines(text) : text.split('\n').map((line) => escape(line));
 }
 
 // An output longer than this many lines offers a jump to its end; the pane scrolls where it is taller than the page.

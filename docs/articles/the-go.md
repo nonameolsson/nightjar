@@ -28,7 +28,8 @@ On Azure DevOps Boards a Feature is a work item and its Tickets are its child wo
 4. For a model or effort of its own, add the same `**Model:**` and `**Effort:**` lines as [on GitHub](#on-github).
 5. Assign the Feature to yourself and add the Go tag. A tag appears the first time you use it, so there is nothing to create.
 
-**Before you remove a Ticket**, take the ready tag and its Predecessor links off it. Azure DevOps gives a **Removed** work item no Closed Date, so Nightjar still counts it as open: it builds one that is ready, and keeps what it blocks waiting.
+> [!WARNING]
+> **Before you remove a Ticket**, take the ready tag and its Predecessor links off it. Azure DevOps gives a **Removed** work item no Closed Date, so Nightjar still counts it as open: it builds one that is ready, and keeps what it blocks waiting.
 
 ## A lone issue
 
@@ -58,11 +59,13 @@ A [Source](sources.md) can give the Go to each Feature it makes, in its owner's 
 
 ## While it works, and when it hands back
 
-While Nightjar builds, it marks the work [`agent-working`](reference/signals.md#agent-working). When it cannot go on, it hands the Ticket back to you with a comment that ends in a **Next step** ([Signals and the Go](learn/signals-and-the-go.md#needs-info-and-needs-a-person-nightjar-hands-it-back)). To hand it back:
+While Nightjar builds, it marks the work [`agent-working`](reference/signals.md#agent-working). When it cannot go on, it hands the Ticket back to you with a comment that ends in a **Next step** ([Signals and the Go](learn/signals-and-the-go.md#needs-info-and-needs-a-person-nightjar-hands-it-back)). To hand it back, do what the Next step asks. Then change the labels, on the Ticket first:
 
-1. Answer in a comment on the Ticket.
-2. Swap the Ticket's [`needs-info`](reference/signals.md#needs-info) (or [`ready-for-human`](reference/signals.md#ready-for-human)) for [`ready-for-agent`](reference/signals.md#ready-for-agent).
-3. Take [`needs-info`](reference/signals.md#needs-info) off the Feature, and give it the Go.
+| What came back | Labels on the Ticket | Labels on the Feature |
+| --- | --- | --- |
+| A question about a Ticket: answer it in a comment there | Take [`needs-info`](reference/signals.md#needs-info) or [`ready-for-human`](reference/signals.md#ready-for-human) off, and put [`ready-for-agent`](reference/signals.md#ready-for-agent) on | Take [`needs-info`](reference/signals.md#needs-info) off, and put [`factory-go`](reference/signals.md#factory-go) on |
+| [A Ticket that fails the contract](#a-ticket-whose-body-fails-the-contract): fix its body | Leave them | Take [`needs-info`](reference/signals.md#needs-info) off, and put [`factory-go`](reference/signals.md#factory-go) on |
+| [Steps on the draft](#when-a-build-leaves-you-more-than-one-move), such as a Review question or a Tripwire: do them | Leave them | Take [`needs-info`](reference/signals.md#needs-info) or [`ready-for-human`](reference/signals.md#ready-for-human) off, and put [`factory-go`](reference/signals.md#factory-go) on |
 
 The next run goes on from the same branch and pull request. [Signals through a build](../ticket-contract.md#signals-through-a-build) has when each Signal goes on and off.
 
@@ -90,7 +93,7 @@ A build can end with more than one thing for you to do, such as a Review questio
 2. Holds for safety: a Tripwire, or a secret found.
 3. Everything else to read or fix.
 
-You find the steps on the Feature's page in [`nightjar ui`](reference/cli.md#nightjar-ui) ([A Feature with more than one step](ui.md#a-feature-with-more-than-one-step)) and in the Status note, which ticks each one as you do it ([example](learn/one-build.md#when-it-asks-you-more-than-one-thing)). Give the Go when they are done.
+You find the steps on the Feature's page in [`nightjar ui`](reference/cli.md#nightjar-ui) ([A Feature with more than one step](feature-page.md#a-feature-with-more-than-one-step)) and in the Status note, which ticks each one as you do it ([example](learn/one-build.md#when-it-asks-you-more-than-one-thing)). Give the Go when they are done.
 
 The box on top of the Feature's page names the first step still open, then what comes after it. The steps are in its **To settle** tab.
 

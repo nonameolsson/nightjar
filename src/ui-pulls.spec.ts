@@ -1,5 +1,5 @@
 // What the page reads of the Code host for Pull request and Merged, and what it says for it, over a fake Code host and a fake Tracker; only the last spec starts a server, as the Measures' do.
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -7,6 +7,7 @@ import { ownLogin } from './fakes/login.js';
 import { featureMarker, markConflictsHandedOver } from './build.js';
 import type { OpenPull, Pull } from './code-host.js';
 import { FakeCodeHost } from './fakes/code-host.js';
+import { FakeTestMerges } from './fakes/test-merges.js';
 import { GitHubCodeHost, type GitRunner } from './github/code-host.js';
 import { failed } from './github/fake-gh.js';
 import { FakeGitHub } from './github/fake-github.js';
@@ -14,6 +15,8 @@ import { FakeTracker } from './fakes/tracker.js';
 import { fileSpend, ledgerPath } from './ledger.js';
 import { fileLogbook } from './logbook.js';
 import { publishMark } from './publish.js';
+import type { TestMergesOf } from './queue.js';
+import type { TestMergeAnswer } from './test-merges.js';
 import { readFactory } from './status-reader.js';
 import { StatusFile } from './status.js';
 import { renderPanels, startUi, type Ui } from './ui.js';
@@ -84,15 +87,17 @@ async function drafted(host: FakeCodeHost, feature: string, logged = false): Pro
 // The Features the person has on their Tracker lists, unless a look says otherwise: the specs' own, 1 to 29
 const MINE = Array.from({ length: 29 }, (_, i) => String(i + 1));
 
-// One look of the watch at `now`, as the page makes one a minute; `onLists` are the Features on the person's Tracker lists
+// One look of the watch at `now`, as the page makes one a minute; `onLists` are the Features on the person's Tracker lists, and `testMerges` stands in for git
 async function look(
 	host: CodeHostReader | undefined,
 	now = at,
-	onLists: readonly string[] = MINE
+	onLists: readonly string[] = MINE,
+	testMerges?: TestMergesOf
 ): Promise<PullsKnown> {
 	const watch = watchPulls({
 		root,
 		codeHost: () => Promise.resolve(host),
+		...(testMerges === undefined ? {} : { testMerges }),
 		onLists: () => new Set(onLists),
 		changed: () => {},
 		every: () => () => {},
@@ -780,6 +785,142 @@ describe('Merged and a pull request closed unmerged, from asking the Code host o
 	});
 });
 
+describe('the test merges kept beside the open pull requests', () => {
+	const kept = () => readPulls(pullsPath(root));
+	const lookMerging = (host: CodeHostReader, testMerges: TestMergesOf, now = at) =>
+		look(host, now, MINE, testMerges);
+
+	it('keeps which two open pull requests clash, and in which files', async () => {
+		const host = new FakeCodeHost();
+		const one = await drafted(host, '1');
+		const two = await drafted(host, '2');
+		const git = new FakeTestMerges();
+		git.clashes.push([one.id, two.id]);
+		await lookMerging(host, git.of);
+		expect(git.asked.map((a) => a.numbers)).toEqual([[one.id, two.id]]);
+		expect(kept()?.merges).toMatchObject({
+			kind: 'merges',
+			pulls: [
+				{ number: one.id, branch: 'factory/1-x', conflicts: [] },
+				{ number: two.id, branch: 'factory/2-x', conflicts: [] }
+			],
+			clashes: [{ pulls: [one.id, two.id], files: [`${String(one.id)}-${String(two.id)}.txt`] }]
+		});
+	});
+
+	it('keeps none, and runs no git, with none or one open', async () => {
+		const host = new FakeCodeHost();
+		const git = new FakeTestMerges();
+		await lookMerging(host, git.of);
+		expect(kept()?.open).toEqual([]);
+		expect(kept()?.merges).toBeUndefined();
+		const one = await drafted(host, '1');
+		await lookMerging(host, git.of);
+		expect(kept()?.open).toHaveLength(1);
+		expect(kept()?.merges).toBeUndefined();
+		expect(git.asked).toEqual([]);
+		// two were open, and one of them merged
+		const two = await drafted(host, '2');
+		await lookMerging(host, git.of);
+		expect(kept()?.merges?.kind).toBe('merges');
+		host.merge(two, ago(0));
+		await lookMerging(host, git.of);
+		expect(kept()?.open.map((p) => p.url)).toEqual([one.url]);
+		expect(kept()?.merges).toBeUndefined();
+		expect(git.asked).toHaveLength(1);
+	});
+
+	it('gives the last answer back, whole, and keeps it when git hands it back as no tip moved', async () => {
+		const host = new FakeCodeHost();
+		await drafted(host, '1');
+		await drafted(host, '2');
+		const answer: TestMergeAnswer = {
+			kind: 'merges',
+			tips: { base: 'b1', branches: { 'factory/1-x': 't1' } },
+			pulls: [{ number: 1, branch: 'factory/1-x', conflicts: ['a.txt'] }],
+			clashes: [{ pulls: [1, 2], files: ['shared.txt'] }],
+			unread: [2]
+		};
+		const given: (TestMergeAnswer | undefined)[] = [];
+		// as `testMerges` does while every tip stands as it did
+		const still: TestMergesOf = (_, before) => {
+			given.push(before);
+			return Promise.resolve(before ?? answer);
+		};
+		await lookMerging(host, still);
+		await lookMerging(host, still);
+		expect(given).toStrictEqual([undefined, answer]);
+		expect(kept()?.merges).toStrictEqual(answer);
+	});
+
+	it('keeps a fault of git’s with its reason and time in place of the earlier test merges, and the rest of the read', async () => {
+		const host = new FakeCodeHost();
+		const one = await drafted(host, '1');
+		const two = await drafted(host, '2', true);
+		const git = new FakeTestMerges();
+		await lookMerging(host, git.of);
+		expect(kept()?.merges?.kind).toBe('merges');
+		host.merge(two, ago(0));
+		const three = await drafted(host, '3');
+		git.fault = 'git fetch failed: no route';
+		const later = new Date(at.getTime() + 60_000);
+		await lookMerging(host, git.of, later);
+		expect(kept()?.merges).toStrictEqual({
+			kind: 'fault',
+			reason: 'git fetch failed: no route',
+			at: later.toISOString()
+		});
+		expect(kept()?.readAt).toBe(later.toISOString());
+		expect(kept()?.open.map((p) => p.url)).toEqual([one.url, three.url]);
+		expect(kept()?.settled[two.url]?.state).toBe('merged');
+		expect(kept()?.fault).toBeUndefined();
+	});
+
+	it('keeps a test merge that throws as a fault too, beside the fault of the read itself', async () => {
+		const host = new FakeCodeHost();
+		const one = await drafted(host, '1');
+		await drafted(host, '2');
+		host.markReady(one);
+		await lookMerging(
+			{
+				openPulls: host.openPulls,
+				nightjarDrafts: host.nightjarDrafts,
+				conflicts: () => Promise.reject(new Error('HTTP 502'))
+			},
+			() => Promise.reject(new Error('spawn git EMFILE'))
+		);
+		expect(kept()?.open).toHaveLength(2);
+		expect(kept()?.fault?.why).toBe(`${one.url}: HTTP 502`);
+		expect(kept()?.merges).toMatchObject({ kind: 'fault', reason: 'spawn git EMFILE' });
+	});
+
+	it('keeps the test merges of the last read that went well over a failed one, and runs no git', async () => {
+		const host = new FakeCodeHost();
+		await drafted(host, '1');
+		await drafted(host, '2');
+		const git = new FakeTestMerges();
+		await lookMerging(host, git.of);
+		const before = kept()?.merges;
+		await lookMerging({ openPulls: () => Promise.reject(new Error('rate limited')) }, git.of);
+		expect(kept()?.merges).toStrictEqual(before);
+		expect(git.asked).toHaveLength(1);
+	});
+
+	it('reads a pulls.json written before the test merges were kept, with everything it holds', () => {
+		const url = 'https://github.com/o/app/pull/';
+		const before = {
+			readAt: ago(1),
+			open: [{ url: `${url}1`, id: 1, feature: '1', title: 'Reports', mine: true, head: 'abc' }],
+			unsettled: [{ url: `${url}2`, feature: '2' }],
+			settled: { [`${url}3`]: { feature: '3', state: 'merged', at: ago(2) } },
+			fault: { at: ago(0), why: 'rate limited' }
+		};
+		mkdirSync(join(root, '.factory'));
+		writeFileSync(pullsPath(root), JSON.stringify(before));
+		expect(readPulls(pullsPath(root))).toStrictEqual(before);
+	});
+});
+
 describe('reading the Code host', () => {
 	const reader = (host: FakeCodeHost): CodeHostReader => ({
 		openPulls: host.openPulls,
@@ -1067,5 +1208,58 @@ describe('the in-process server', () => {
 			expect(await get()).toContain('<i class="prk draft"></i>draft</span>');
 		});
 		expect(readPulls(pullsPath(root))?.open).toHaveLength(1);
+	});
+
+	// a Code host with two open pull requests, served for the Home repo and whatever else `extra` adds
+	const serveTwo = async (extra: Partial<Parameters<typeof startUi>[0]>) => {
+		const host = new FakeCodeHost();
+		await drafted(host, '20');
+		await drafted(host, '21');
+		ui = await startUi({
+			root,
+			port: 0,
+			now: () => at,
+			alive: () => true,
+			every: () => () => {},
+			codeHost: () => Promise.resolve(host),
+			codeHostOf: () => Promise.resolve(host),
+			...extra
+		});
+		return async () => (await fetch(`http://127.0.0.1:${String(ui?.port)}/`)).text();
+	};
+
+	it('test-merges the Home repo and each other repo the Fleet reads, each by its own folder', async () => {
+		const other = mkdtempSync(join(tmpdir(), 'nightjar-pulls-other-'));
+		try {
+			const asked = new Set<string>();
+			const get = await serveTwo({
+				repos: () => [
+					{ name: 'o/app', root },
+					{ name: 'o/api', root: other }
+				],
+				testMergesIn: (at) => (pulls, before) => {
+					asked.add(at);
+					return new FakeTestMerges().of(pulls, before);
+				}
+			});
+			await vi.waitFor(async () => {
+				await get();
+				expect(asked).toEqual(new Set([root, other]));
+				expect(readPulls(pullsPath(other))?.merges?.kind).toBe('merges');
+			});
+			await ui?.close();
+			ui = null;
+		} finally {
+			rmSync(other, { recursive: true, force: true });
+		}
+	});
+
+	it('runs git’s own test merges when it is given no stand-in', async () => {
+		// the folder is no git checkout, so git's answer is a fault
+		await serveTwo({ env: { PATH: process.env.PATH ?? '', HOME: root, XDG_CONFIG_HOME: root } });
+		await vi.waitFor(() => {
+			const merges = readPulls(pullsPath(root))?.merges;
+			expect(merges?.kind === 'fault' ? merges.reason : '').toContain('git ls-remote failed');
+		});
 	});
 });

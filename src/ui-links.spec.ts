@@ -4,9 +4,11 @@ import {
 	conflictFixes,
 	endedInHtml,
 	fileDiffHref,
-	idHtml,
 	linksFor,
-	NO_LINKS
+	namedId,
+	NO_LINKS,
+	ticketId,
+	ticketIdHtml
 } from './ui-links.js';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -56,8 +58,10 @@ describe('page links', () => {
 			check: 'npm test',
 			allowedCommands: ['npm test']
 		});
-		expect(idHtml('1', links, 'Ticket')).toMatch(/^<a class="ext" [^>]*>Ticket #1<\/a>$/);
-		expect(idHtml('1', undefined, 'Ticket')).toBe('Ticket #1');
+		expect(ticketIdHtml('1', '2', links, 'Ticket')).toMatch(
+			/^<a class="ext" [^>]*>Ticket #1<\/a>$/
+		);
+		expect(ticketIdHtml('1', '2', NO_LINKS, 'Ticket')).toBe('Ticket #1');
 	});
 
 	it('points Tickets and pull requests at the GitHub repo factory.json names', () => {
@@ -86,6 +90,26 @@ describe('page links', () => {
 		});
 		expect(links.issue('o/other#7')).toBe('https://github.com/o/other/issues/7');
 		expect(links.issue('a/b/c#4')).toBeNull();
+	});
+
+	it('writes every id in one form where the run is for the owner: the repo’s short name and the number', () => {
+		const links = inRepo({
+			tracker: { type: 'github', repo: 'o/app', reach: 'owner' },
+			codeHost: { type: 'github', repo: 'o/app' },
+			check: 'npm test',
+			allowedCommands: ['npm test']
+		});
+		expect(namedId('7', links)).toBe('app#7');
+		expect(namedId('o/other#7', links)).toBe('other#7');
+		// whatever the case of the owner; another owner's repo keeps its full name, as both may have an `app`
+		expect(namedId('O/other#7', links)).toBe('other#7');
+		expect(namedId('p/app#7', links)).toBe('p/app#7');
+		// a Ticket beside its Feature says its number alone, unless it lives in another repo
+		expect(ticketId('o/other#8', 'o/other#7', links)).toBe('#8');
+		expect(ticketId('8', '7', links)).toBe('#8');
+		expect(ticketId('8', 'o/other#7', links)).toBe('app#8');
+		// a page of one repo names none
+		expect(namedId('7', NO_LINKS)).toBe('#7');
 	});
 
 	it('reads the repo from the origin remote when factory.json leaves it out', () => {

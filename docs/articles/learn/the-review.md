@@ -82,7 +82,7 @@ A build gets only so many rounds ([Limits](../limits.md#every-limit-its-default-
 
 A fresh read of a large change nearly always finds something new. So a Review that follows a round does not judge the whole change again. Each axis gets the issues the last Review raised on it, how the round answered each, and what the round changed. It still sees the whole change, for context.
 
-It answers each of those issues: **fixed** or **still there**. Then it lists what is new:
+It answers each of those issues: **fixed** or **still there**. For one still there it says why, and the next round is told. Then it lists what is new:
 
 | What it finds | Does it hold the Review back? |
 | --- | --- |

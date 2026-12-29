@@ -213,6 +213,34 @@ describe('the Repos section of the sidebar', () => {
 		expect(side.indexOf('id="side-repos"')).toBeLessThan(side.indexOf('class="side-pages"'));
 	});
 
+	it('lists a repo built in from two folders once, with the count of both, and opens each Feature’s Logbook from the folder that holds it', async () => {
+		const [app, checkout, clone] = [repo(), repo(), repo()];
+		paused(app, '1');
+		failed(checkout, '10');
+		failed(clone, '11');
+		await open([
+			{ name: HOME, root: app },
+			{ name: WEB, root: checkout },
+			{ name: WEB, root: clone }
+		]);
+		const page = await get('/');
+		expect(entries(page).map((e) => [e.repo, e.seen])).toEqual([
+			[HOME, null],
+			[WEB, '2']
+		]);
+		// the compact bar's select and the Fleet hold it once too
+		const doc = documentOf(page);
+		const of = (sel: string, attr: string) =>
+			[...doc.querySelectorAll(sel)].map((e) => e.getAttribute(attr));
+		expect(of('.side-pick option', 'value')).toEqual(['', HOME, WEB]);
+		expect(of('.shelf', 'data-shelf').sort()).toEqual([HOME, WEB].sort());
+		expect(page).toContain('across 2 repos');
+		for (const id of ['10', '11'])
+			expect(await get(`/features/${id}?repo=${encodeURIComponent(WEB)}`)).toContain(
+				`factory/${id}`
+			);
+	});
+
 	it('shows each repo’s to-look-at count, which adds up to the health strip’s, as a plain number as the Fleet’s, with words for a screen reader, and nothing at zero', async () => {
 		await five();
 		const page = await get('/');

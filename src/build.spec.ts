@@ -87,6 +87,7 @@ import type { FakeLineThread } from './fakes/code-host.js';
 import { defined } from './fakes/defined.js';
 import { FOOTER } from './fakes/footer.js';
 import { endsWithFooter, footer, termLink, withoutTermLinks } from './footer.js';
+import { FakeTestMerges } from './fakes/test-merges.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { GitHubCodeHost } from './github/code-host.js';
 import { ok } from './github/fake-gh.js';
@@ -4931,6 +4932,201 @@ describe('buildFeature', () => {
 				expect(proofsOf(world)[0]?.files).toContainEqual({ file: E2E, verdict: 'not proven' });
 			});
 		});
+
+		describe("a Review round's Proof run", () => {
+			const OLD = 'src/marks.spec.ts';
+			const NEW = 'src/new.spec.ts';
+			const NAMED = [{ ticket: '3', file: NEW, criterion: 'it works' }];
+			const meets = (req: ReviewRequest): ReviewOutcome => ({
+				kind: 'reviewed',
+				review: {
+					verdict: 'approve',
+					summary: 'Reads well.',
+					issues: [],
+					criteria: [{ ticket: 3, criterion: 'it works', status: 'met', evidence: 'src/b.ts:1' }]
+				},
+				sessionId: req.sessionId,
+				costUsd: 0.5
+			});
+			const red = (file: string) => failingTest('marks', '1.0s', file);
+			// #3's one test passes on the base, so its criterion counts as unverified; each Review round then writes `file`, and `after` is what the base says from then on
+			const scripted = (
+				world: World,
+				file: string | null,
+				after: (command: string) => string | null,
+				named: typeof NAMED = []
+			) => {
+				world.writes = { '3': ['src/marks.ts', OLD] };
+				world.shows['3'] = [{ file: OLD, criterion: 'it works' }];
+				world.reviewAgent = meets;
+				world.reviewRoundWrites = false;
+				world.reviewRoundAgent = (req) => {
+					if (file !== null) world.trees.write(req.at.folder, file, `round ${req.sessionId}\n`);
+					else world.trees.write(req.at.folder, 'src/other.ts', `round ${req.sessionId}\n`);
+					world.proofOutput = after;
+					return {
+						kind: 'fixed',
+						summary: 'Showed it.',
+						declined: [],
+						tests: named,
+						sessionId: req.sessionId,
+						costUsd: 2
+					};
+				};
+			};
+			// Nightjar's verdict on the last Review, as it was posted on the draft
+			const lastVerdict = (world: World) => world.host.reviews.at(-1)?.review.verdict;
+			const issuesGiven = (world: World) =>
+				askedOf(world, 'reviewRound').map((r) => r.issues.map((i) => i.problem));
+
+			it.each<[string, string, typeof NAMED]>([
+				['adds a test and nothing else', NEW, NAMED],
+				["changes the Ticket's own test and names nothing", OLD, []]
+			])(
+				'clears the issue of an unverified criterion, and the Review approves, when a round %s that is proven',
+				async (_what, file, named) => {
+					const world = makeWorld();
+					scripted(world, file, () => red(file), named);
+					await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
+
+					expect(askedOf(world, 'reviewRound')).toHaveLength(1);
+					expect(askedOf(world, 'reviewRound')[0]?.tests).toBe(true);
+					expect(issuesGiven(world)[0]).toEqual([
+						expect.stringContaining('passes on the base without the change')
+					]);
+					expect(lastVerdict(world)).toBe('approve');
+					expect(proofsOf(world).at(-1)).toMatchObject({
+						ticket: '3',
+						round: 1,
+						proven: 1,
+						files: [{ file, verdict: 'proven' }]
+					});
+					expect(proofSectionOf(world)).toContain(`- \`${file}\`: proven (shows: it works)`);
+					// a file the round added stands beside the Ticket's own, and one it changed in its place
+					expect(proofSectionOf(world)?.includes(`- \`${OLD}\`: not proven`)).toBe(file === NEW);
+				}
+			);
+
+			it.each<[string, string | null, string]>([
+				['not proven', null, 'passes on the base without the change'],
+				['not run', 'build failed\nno test named', 'is not shown to fail on the base']
+			])(
+				'keeps the issue while a round’s test is %s, and starts no Proof round after it',
+				async (verdict, output, said) => {
+					const world = makeWorld();
+					scripted(world, OLD, () => output);
+					await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
+
+					expect(askedOf(world, 'reviewRound')).toHaveLength(3);
+					expect(issuesGiven(world)[1]).toEqual([expect.stringContaining(said)]);
+					expect(lastVerdict(world)).toBe('changes');
+					// the Ticket's own, and no other after a round
+					expect(askedOf(world, 'fix').filter((r) => r.proof)).toHaveLength(1);
+					expect(proofSectionOf(world)).toContain(`- \`${OLD}\`: ${verdict}`);
+					// the last round's test is run too
+					expect(proofsOf(world).map((e) => e.round)).toEqual([undefined, 1, 2, 3]);
+				}
+			);
+
+			it('opens no issue when a round changes a test file that cannot run on the base, as the Ticket’s run found', async () => {
+				const world = makeWorld();
+				const unread = () => 'build failed\nno test named';
+				scripted(world, OLD, unread);
+				world.proofOutput = unread;
+				// a reason for a round that has nothing to do with the test
+				world.reviewAgent = (req) =>
+					askedOf(world, 'review').length > 1 ? meets(req) : reviewed(req, 'changes');
+				await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
+
+				expect(askedOf(world, 'reviewRound')).toHaveLength(1);
+				expect(proofsOf(world).at(-1)).toMatchObject({ round: 1, notRun: 1 });
+				expect(lastVerdict(world)).toBe('approve');
+			});
+
+			it('clears each criterion a round names for one test file', async () => {
+				const world = makeWorld();
+				const item = world.tracker.items.get('3');
+				if (item) {
+					const body = `${item.body}\n- [ ] it lasts`;
+					world.tracker.items.set('3', { ...item, body });
+				}
+				scripted(world, NEW, () => red(NEW), [
+					...NAMED,
+					{ ticket: '3', file: NEW, criterion: 'it lasts' }
+				]);
+				await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
+
+				expect(proofSectionOf(world)).toContain(`- \`${NEW}\`: proven (shows: it works; it lasts)`);
+				expect(lastVerdict(world)).toBe('approve');
+			});
+
+			it('runs no Proof for a round that changes no test file', async () => {
+				const world = makeWorld();
+				scripted(world, null, () => red(OLD));
+				await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
+
+				expect(askedOf(world, 'reviewRound')).toHaveLength(3);
+				expect(world.proofRuns).toHaveLength(1);
+				expect(proofsOf(world).map((e) => e.round)).toEqual([undefined]);
+			});
+
+			it.each<[string, Partial<Setup>]>([
+				['a repo without tests', {}],
+				[
+					'a Workflow whose output is a note',
+					{
+						tests: TESTS,
+						workflows: { exploration: { prompt: 'Find out.', output: 'note', steps: [] } },
+						defaultWorkflow: 'exploration'
+					}
+				]
+			])('asks a round for no tests and runs no Proof in %s', async (_what, over) => {
+				const world = makeWorld();
+				world.reviewAgent = (req) => reviewed(req, 'changes');
+				await buildFeature(deps(world), setup(world, over), '1');
+
+				expect(askedOf(world, 'reviewRound')[0]).not.toHaveProperty('tests');
+				expect(world.proofRuns).toEqual([]);
+				expect(proofsOf(world)).toEqual([]);
+			});
+
+			it("keeps a round's criterion as a trailer on its commit, so a later run shows the Ticket's results and the round's, over real git", async () => {
+				const world = makeGitWorld();
+				scripted(world, null, () => null, NAMED);
+				const round = world.reviewRoundAgent;
+				world.reviewRoundAgent = (req) => {
+					write(world, req.at.folder, NEW);
+					const got = round(req);
+					world.proofOutput = () => red(NEW);
+					return got;
+				};
+				world.reviewRoundWrites = false;
+				// the fake's writes do not reach a git worktree
+				world.trees.write = (folder, file) => {
+					write(world, folder, file);
+				};
+				await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
+
+				const message = git(world, tree(), 'log', '-1', '--format=%B');
+				expect(message).toContain('Factory-Review: 1');
+				expect(message).toContain(`Factory-Test: #3 ${NEW} :: it works`);
+
+				const lines = [
+					`- \`${OLD}\`: not proven (shows: it works)`,
+					`- \`${NEW}\`: proven (shows: it works)`
+				].join('\n');
+				expect(proofSectionOf(world)).toContain(lines);
+
+				const feature = world.tracker.items.get('1');
+				if (feature) world.tracker.items.set('1', { ...feature, signals: ['go'] });
+				world.reviewAgent = meets;
+				await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
+
+				expect(askedOf(world, 'reviewRound')).toHaveLength(1);
+				expect(lastVerdict(world)).toBe('approve');
+				expect(proofSectionOf(world)).toContain(lines);
+			});
+		});
 	});
 
 	it("gives a fix round the check's head, tail and error blocks, and the draft a short excerpt naming the files", async () => {
@@ -9118,16 +9314,23 @@ describe('the Conflict fix in --watch', () => {
 		return pull;
 	}
 
-	// a new run of --watch that ends on its first idle tick, with the Conflict fix on unless `on` is false
+	// a new run of --watch that ends on its first idle tick, with the Conflict fix on unless `on` is false; `unmerged` leaves the other drafts open
 	function watch(
 		world: World,
-		o: { on?: boolean; deps?: Partial<Deps>; setup?: Partial<Setup> } = {}
+		o: { on?: boolean; unmerged?: boolean; deps?: Partial<Deps>; setup?: Partial<Setup> } = {}
 	): QueueDeps {
 		const d = { ...deps(world), ...o.deps };
 		const s = setup(world, o.setup);
 		const stop = new AbortController();
-		const pass = conflictsPass({ enabled: o.on ?? true }, world.host, (conflicting) =>
-			fixConflicts(d, s, conflicting)
+		// a person merged what an earlier run opened beside Feature 1's draft: a clean one would go before its next Conflict fix
+		if (o.unmerged !== true) {
+			for (const other of world.host.pulls.slice(1)) if (other.open) world.host.merge(other);
+		}
+		const pass = conflictsPass(
+			{ enabled: o.on ?? true },
+			world.host,
+			(conflicting) => fixConflicts(d, s, conflicting),
+			{ name: 'o/app', testMerges: new FakeTestMerges().of }
 		);
 		return {
 			tracker: world.tracker,
@@ -9179,6 +9382,22 @@ describe('the Conflict fix in --watch', () => {
 		expect(asked?.sessionId).not.toBe('session-2');
 		// a Feature on no Workflow gives the Session no Workflow defaults
 		expect(asked).not.toHaveProperty('workflowDefaults');
+	});
+
+	it('starts no Session and pushes nothing while another built draft is clean, and resolves the conflicts once that one is merged', async () => {
+		const world = makeWorld();
+		await conflictingDraft(world);
+		// Feature 10 is built into a clean draft beside the conflicting one
+		await queue(watch(world, { on: false }), false);
+		expect(world.host.pulls.map((p) => p.open)).toEqual([true, true]);
+
+		await queue(watch(world, { unmerged: true }), false);
+		expect(askedOf(world, 'conflicts')).toEqual([]);
+		expect(pushesOf(world)).toBe(1);
+
+		await queue(watch(world), false);
+		expect(askedOf(world, 'conflicts')).toHaveLength(1);
+		expect(pushesOf(world)).toBe(2);
 	});
 
 	it("runs the Conflict fix's Session on the Workflow's model and effort, when the Feature is on a Workflow that sets them", async () => {
@@ -10501,6 +10720,113 @@ describe('a Feedback round on the draft pull request', () => {
 		expect(body(world)).toContain(
 			`- \`${gone}\` by ann on \`src/marks.ts\` (an earlier version): The line is gone.`
 		);
+	});
+
+	describe('a piece that needs no change', () => {
+		const NOTE = 'acknowledgment, nothing to do';
+		// the Session answers every piece it is given as one that needs no change
+		const needsNone = (req: FeedbackRequest): FeedbackOutcome => ({
+			kind: 'answered',
+			sessionId: req.sessionId,
+			costUsd: 0.5,
+			summary: 'Nothing to change.',
+			items: req.feedback.map((f) => ({ id: f.id, answered: true, noChange: true, note: NOTE }))
+		});
+
+		it.each([
+			['a plain reply in a Review thread', { path: 'src/marks.ts', line: 3 }],
+			['a plain conversation comment', {}]
+		])(
+			'lands %s as a commit with no change that names it, says so, and starts no round at the next Go',
+			async (_, place) => {
+				const world = makeGitWorld();
+				const { pull, again } = await opened(world);
+				const id = world.host.give(pull, {
+					kind: 'comment',
+					author: 'ann',
+					trusted: true,
+					body: 'fixed in abc123',
+					...place
+				});
+				world.feedbackWrites = false;
+				world.feedbackAgent = needsNone;
+
+				await again();
+				expect(
+					git(world, tree(), 'log', '-1', '--format=%s%n%(trailers:key=Factory-Feedback)')
+				).toBe(`Answer feedback on the pull request\nFactory-Feedback: ${id}`);
+				expect(git(world, tree(), 'show', '--name-only', '--format=', 'HEAD')).toBe('');
+				expect(world.tracker.signalsOf('1')).not.toContain('needsInfo');
+				expect(loggedOf(world, 'feedbackRound')).toMatchObject([
+					{ end: 'answered', answered: [id], noChange: [id] }
+				]);
+				const replies = [
+					...world.host.threads.map((t) => t.body),
+					...(world.host.pulls[0]?.comments ?? [])
+				].filter((c) => c.includes('Answered in'));
+				expect(replies).toHaveLength(1);
+				expect(replies[0]).toMatch(
+					new RegExp(`Answered in [0-9a-f]{7,}, no change was needed: ${NOTE}`)
+				);
+				expect(world.tracker.note('1')).toContain('answered 1 reply: no change was needed.');
+
+				await again();
+				expect(rounds(world)).toHaveLength(1);
+			}
+		);
+
+		it('throws the round away when another piece claims a change and no file changed', async () => {
+			const world = makeWorld();
+			const { pull, again } = await opened(world);
+			const ack = lineComment(world, pull, { body: 'thanks' });
+			const asked = lineComment(world, pull);
+			const before = subjects(world);
+			world.feedbackWrites = false;
+			world.feedbackAgent = (req) => ({
+				...answerAll(req),
+				items: [
+					{ id: ack, answered: true, noChange: true, note: NOTE },
+					{ id: asked, answered: true, note: 'Renamed it.' }
+				]
+			});
+
+			await again();
+			expect(subjects(world)).toEqual(before);
+			expect(world.tracker.signalsOf('1')).toContain('needsInfo');
+			expect(world.tracker.said('1').at(-1)).toContain(
+				'it said it answered feedback but changed no file'
+			);
+			expect(world.host.threads).toEqual([]);
+		});
+
+		it('commits the change of a mixed round, its trailer naming both pieces', async () => {
+			const world = makeGitWorld();
+			const { pull, again } = await opened(world);
+			const ack = lineComment(world, pull, { body: 'thanks' });
+			const asked = lineComment(world, pull);
+			world.feedbackAgent = (req) => ({
+				...answerAll(req),
+				items: [
+					{ id: ack, answered: true, noChange: true, note: NOTE },
+					{ id: asked, answered: true, note: 'Renamed it.' }
+				]
+			});
+
+			await again();
+			expect(git(world, tree(), 'log', '-1', '--format=%(trailers:key=Factory-Feedback)')).toBe(
+				`Factory-Feedback: ${ack}, ${asked}`
+			);
+			expect(git(world, tree(), 'show', '--name-only', '--format=', 'HEAD')).toMatch(
+				/^feedback-.*\.txt$/
+			);
+			expect(world.host.threads.map((t) => t.body)).toEqual([
+				expect.stringMatching(/^Answered in [0-9a-f]{7,}, no change was needed: /),
+				expect.stringMatching(/^Answered in [0-9a-f]{7,}: Renamed it\./)
+			]);
+			expect(world.tracker.note('1')).toContain(
+				'answered 2 replies; no change was needed for 1 of them.'
+			);
+		});
 	});
 
 	describe('a picked Choice', () => {
@@ -11912,12 +12238,19 @@ describe('a Review round', () => {
 		it('holds an issue of the last Review it says is still there', async () => {
 			const world = makeWorld();
 			answering(world, (n) =>
-				n === 1 ? { issues: [ISSUE] } : { prior: [answered(1, 'still there')] }
+				n === 1
+					? { issues: [ISSUE] }
+					: { prior: [{ ...answered(1, 'still there'), why: 'One copy is left.' }] }
 			);
 
 			await buildFeature(deps(world), setup(world, roundOf({ fixRounds: 2 })), '1');
 
 			expect(given(world)).toEqual([[ISSUE.problem], [ISSUE.problem]]);
+			// the second round is told why the first one's answer did not hold
+			expect(askedOf(world, 'reviewRound').map((r) => r.issues.map((i) => i.why))).toEqual([
+				[undefined],
+				['One copy is left.']
+			]);
 			expect(world.tracker.signalsOf('1')).toContain('human');
 		});
 

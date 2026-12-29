@@ -12,17 +12,7 @@ let read: ChangeReader;
 const git = (...args: string[]) =>
 	execFileSync(
 		'git',
-		[
-			'-C',
-			root,
-			'-c',
-			'user.name=ann',
-			'-c',
-			'user.email=ann@example.com',
-			'-c',
-			'commit.gpgsign=false',
-			...args
-		],
+		['-C', root, '-c', 'user.name=ann', '-c', 'user.email=ann@example.com', ...args],
 		{ encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }
 	).trim();
 const write = (file: string, text: string) => {

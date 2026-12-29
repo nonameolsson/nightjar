@@ -1630,6 +1630,8 @@ interface ReviewIssue {
 	readonly fix: IssueFixer;
 	// the Choices on a person's issue; left out of an agent's, and of a person's with none offered
 	readonly choices?: readonly Choice[];
+	// why the Review after a round calls it still there, for the next round; left out where that Review gave no reason
+	readonly why?: string;
 	// left out of a Review that ran on no axes, as one a Code host module or a spec builds by hand
 	readonly axis?: ReviewAxis;
 }

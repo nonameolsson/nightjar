@@ -10,6 +10,8 @@ Each Feature gets one branch with one commit per Ticket, and one draft that [Nig
 
 Merging the draft closes the Tickets it built. It closes the Feature too, once every Ticket is built and the check passes ([how each Tracker lists them](learn/one-build.md#the-draft-pull-request)). A check that is red [only on the base](learn/trusting-the-check.md#base-failures-red-on-the-base-too) does not hold the Feature open.
 
+With several drafts open, one merge can give the others conflicts. The Board of [`nightjar ui`](reference/cli.md#nightjar-ui) says which to merge first: [The Merge order](ui.md#the-merge-order).
+
 ## Read the body
 
 Start with **Your move**, what the build left for you to do. Then read **Check these choices**, where the agent guessed. The body has these parts, in order:
@@ -49,7 +51,7 @@ The last line says how to hand the Feature back, such as "remove [`ready-for-hum
 
 A Tripwire holds the Feature for you when its branch changes what judges it, and no Ticket asked for that ([why](learn/trusting-the-check.md#a-tripwire-the-branch-changed-what-judges-it)). The Feature gets [`ready-for-human`](reference/signals.md#ready-for-human), and the draft's **Tripwires** section lists each file or line.
 
-**To lift one**, open the Feature's page in [`nightjar ui`](reference/cli.md#nightjar-ui), then its **To settle** tab and the Tripwire's step. Press a button for each file ([A Feature's page: its steps](ui.md#a-features-page-its-steps)):
+**To lift one**, open the Feature's page in [`nightjar ui`](reference/cli.md#nightjar-ui), then its **To settle** tab and the Tripwire's step. Press a button for each file ([A Feature's page: its steps](feature-page.md#settle-its-steps)):
 
 - **Keep this change** accepts the file as it is. A later change to it raises the Tripwire again.
 - **Undo it** has the next build put the file back as the base has it, before any Ticket. If no Ticket is left, Nightjar runs the check on the result.
@@ -90,7 +92,7 @@ Nightjar does not scan for secrets itself, so [turn push protection on](troubles
 Comment on the draft as you would for a colleague, then give the Feature the Go again. A [Feedback round](learn/talk-back.md#a-feedback-round-nightjar-answers-you) answers your comments in one commit and replies to each. You resolve the threads.
 
 - **Only trusted people's comments count:** the [`trusted`](configure.md#every-key) list when it is set, else people with write access. On Azure Repos that is the project's Contributors group.
-- **A comment in a resolved thread does not count**, nor does a reply such as "fixed in abc1234" there. Reopen the thread, and it counts again and starts a round.
+- **A comment in a resolved thread does not count**, nor does a reply such as "fixed in abc1234" there. Reopen the thread, and it counts again and starts a round. See [Feedback that needs no change](learn/talk-back.md#a-feedback-round-nightjar-answers-you).
 
 When a round cannot be finished, the Feature gets [`needs-info`](reference/signals.md#needs-info) and a comment that says what is unanswered. The work is kept on the side branch that ends in `-attempt-feedback`.
 

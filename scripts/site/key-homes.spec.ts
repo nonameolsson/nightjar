@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { KEY_HOMES, KEY_IDEAS, headingsOf, homeLine, homeOf } from './key-homes.js';
+import { KEY_HOMES, KEY_IDEAS, KEY_SUMMARIES, headingsOf, homeLine, homeOf } from './key-homes.js';
 import { keysOf, toNode } from './reference.js';
 
 const paths = [
@@ -24,6 +24,14 @@ describe('KEY_HOMES', () => {
 			expect(() => homeLine(home)).not.toThrow();
 		}
 	);
+});
+
+describe('KEY_SUMMARIES', () => {
+	it('has a few words for every top-level key of the schema, and for no other', () => {
+		const topLevel = paths.filter((p) => !p.includes('.') && !p.includes('[]'));
+		expect(Object.keys(KEY_SUMMARIES).sort()).toEqual([...topLevel].sort());
+		expect(Object.values(KEY_SUMMARIES).filter((s) => s.length > 60)).toEqual([]);
+	});
 });
 
 describe('KEY_IDEAS', () => {

@@ -213,15 +213,15 @@ describe('the Review drawn as one part with a column per round', () => {
 		expect(draft).toMatchObject({
 			state: 'handed',
 			said: 'opened: your move',
-			also: '2 issues Still open'
+			left: { questions: 1, issues: 1 }
 		});
 		expect(c).toContain('>opened: your move </tspan>');
 		expect(c).toContain('<tspan class="wm-who wm-also"');
-		expect(c).toContain('>2 issues Still open </tspan>');
+		expect(c).toContain('>1 question, 1 Open ');
 		// once the pull request merged, the draft is no longer the person's move
 		const merged = withMerge(parts, { url: 'https://example.test/pull/9', at: at() });
 		expect(merged.find((p) => p.kind === 'pull')).toMatchObject({ state: 'done', said: 'opened' });
-		expect(merged.find((p) => p.kind === 'pull')?.also).toBeUndefined();
+		expect(merged.find((p) => p.kind === 'pull')?.left).toBeUndefined();
 	});
 
 	it('gives each round the height of its own rows, and the latest round, which shows its issues, the room for them', () => {

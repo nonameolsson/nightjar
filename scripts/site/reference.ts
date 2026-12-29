@@ -22,7 +22,7 @@ import { LOGBOOK_USAGE } from '../../src/logbook-command.js';
 import { MCP_USAGE } from '../../src/mcp-command.js';
 import { REPAIR_LEDGER_USAGE } from '../../src/repair-ledger-command.js';
 import { slug } from '../../src/handbook/reader.js';
-import { KEY_IDEAS, homeLine, homeOf } from './key-homes.js';
+import { KEY_IDEAS, KEY_SUMMARIES, homeLine, homeOf, parentOf } from './key-homes.js';
 import { DEFAULT_SIGNAL_NAMES, RESERVED_NAMES, SIGNALS } from '../../src/signals.js';
 import { SWEEP_USAGE } from '../../src/sweep.js';
 import { UI_USAGE } from '../../src/ui-command.js';
@@ -188,12 +188,33 @@ const prose = (text: string): string =>
 const UNRELEASED = 'Unreleased';
 const schemaKeys = () => keysOf(toNode(JSON.parse(configJsonSchemaText())));
 
+// A key's path as a link to its entry on the page, under a shorter label for a key inside another.
+const keyLink = (path: string, label = path) => `[\`${label}\`](#${slug(`\`${path}\``)})`;
+
+// The table that opens the page: a row for each top-level key, with a link to each key directly inside it. A deeper one stands below its parent's entry.
+export function keyTable(paths: readonly string[]): string {
+	const top = paths.filter((p) => parentOf(p) === '');
+	const rows = top.map((key) => {
+		const summary = KEY_SUMMARIES[key];
+		if (summary === undefined)
+			throw new Error(`key-homes: \`${key}\` has no summary; add one to KEY_SUMMARIES`);
+		// `tests[]` and `sources.<name>` are the key's own items, not keys to set, so what is in them counts as in the key
+		const items = [key, `${key}[]`, `${key}.<name>`];
+		const links = paths
+			.filter((p) => items.includes(parentOf(p)) && !/(?:\[\]|<name>)$/.test(p))
+			.map((p) => keyLink(p, p.slice(parentOf(p).length + 1)));
+		return `| ${keyLink(key)} | ${summary} | ${links.join(', ')} |`;
+	});
+	return ['| Key | What it sets | Keys inside it |', '| --- | --- | --- |', ...rows].join('\n');
+}
+
 function factoryJson(released: Surface): string {
 	const keys = schemaKeys();
 	const out = [
 		'# `factory.json` keys',
 		'Every key of `factory.json`, by its full path. `<name>` stands for a name you choose, and `[]` for each item of a list.',
-		UNRELEASED_NOTE
+		UNRELEASED_NOTE,
+		keyTable([...keys.keys()])
 	];
 	for (const [path, key] of keys) {
 		const depth = path.replaceAll('.<name>', '').split('.').length;
@@ -208,6 +229,8 @@ function factoryJson(released: Surface): string {
 		const home = homeOf(path);
 		if (home === null) throw new Error(`key-homes: \`${path}\` has no home; add one to KEY_HOMES`);
 		const idea = KEY_IDEAS[path];
+		// a key inside another has the same home as its parent, whose entry links there
+		if (home === homeOf(parentOf(path))) continue;
 		out.push(
 			idea === undefined
 				? homeLine(home)

@@ -211,11 +211,12 @@ describe('transcriptView', () => {
 		it('marks the lines of a failed Tool call that look like an error, and no other', () => {
 			const out = detailOf(run(true), 1).split('<h3>Output</h3>')[1] ?? '';
 			expect(out).toContain(`<pre class="tx-term">ok line\n${mark('Error: no such file')}\n`);
-			expect(out).toContain(mark('  at run (x.js:1)'));
+			// a stack frame steps back, so the error over it stands out
+			expect(out).toContain('\n<span class="log-noise">  at run (x.js:1)</span>\n');
 			expect(out).toContain(mark('Traceback (most recent call last):'));
 			expect(out).toContain(mark('build FAILED'));
 			expect(out).toContain(mark('it failed'));
-			expect(out.split('class="tx-err"')).toHaveLength(6);
+			expect(out.split('class="tx-err"')).toHaveLength(5);
 			// a word that only holds `error`, or `fail` in a longer word, is not marked
 			expect(out).toContain('\nerrorHandler ran\nfailure rate 3\na &#60; b</pre>');
 		});

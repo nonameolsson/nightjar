@@ -13,4 +13,5 @@ Each Review used to read the whole branch afresh. On a large Feature a fresh rea
 
 - A problem the first Review missed, on lines no round changed, no longer holds a draft back. A person sees it under "Also noticed".
 - An acceptance criterion not met or unverified holds the verdict wherever it sits, so Nightjar makes the issue of a `not met` one itself. Spec says who fixes it, or which issue still there is about it already, so a person's decision goes to no round and is listed once.
+- An issue still there carries the Review's reason to the next round. Without it a round reads the same words again, and may give the same answer until the rounds run out.
 - The first Review of a build reads the whole branch, and so does the one after a round on issues an earlier build handed over (ADR 0077).

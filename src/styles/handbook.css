@@ -112,6 +112,7 @@
 .prose { font-size: var(--text-lg); line-height: 1.65; max-width: 46rem; padding: var(--space-8) 0 64px; }
 .prose :is(p, ul, ol, blockquote) { max-width: 60ch; }
 .prose :is(p, li) { text-wrap: pretty; }
+.prose .hb-version { color: var(--muted); font-size: var(--text-sm); margin: 0 0 var(--space-2); }
 .prose h1 { font-size: var(--text-3xl); font-weight: 600; letter-spacing: -0.01em; line-height: 1.2; margin: 0 0 var(--space-4); }
 .prose h2 { border-top: 1px solid var(--line); font-size: var(--text-2xl); font-weight: 600; line-height: 1.3; margin: var(--space-10) 0 var(--space-3); padding-top: var(--space-6); scroll-margin-top: 16px; }
 .prose h3 { font-size: var(--text-xl); font-weight: 600; margin: 28px 0 var(--space-2); scroll-margin-top: 16px; }
@@ -143,7 +144,7 @@
 @keyframes hb-term-target { from { background-color: color-mix(in srgb, var(--accent) 22%, transparent); } }
 .prose code { background: var(--surface-2); border: 1px solid var(--line); border-radius: 4px; font-family: var(--mono); font-size: var(--text-sm); padding: 1px var(--space-1); }
 /* an Article's code shows whole, in Ink, one line a line: none of the page's capped, Muted log box */
-.prose pre { background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; color: var(--ink); font: var(--text-sm)/1.55 var(--mono); max-height: none; overflow-x: auto; padding: var(--space-3) var(--space-3_5); white-space: pre; }
+.prose pre { background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; color: var(--ink); font: var(--text-sm)/1.55 var(--mono); max-height: none; overflow-x: auto; padding: var(--space-3) var(--space-3_5); tab-size: 2; white-space: pre; }
 .prose pre code { background: none; border: 0; font-size: inherit; padding: 0; }
 /* code in a heading takes the heading's size, so a title such as nightjar ui reads as the title */
 .prose :is(h1, h2, h3) code { font-size: inherit; padding: 0 5px; }
@@ -154,3 +155,10 @@
 .prose td:first-child { color: inherit; }
 .prose th { color: var(--muted); font-weight: 500; }
 .prose blockquote { border-left: 2px solid var(--line-strong); color: var(--muted); padding-left: var(--space-3_5); }
+/* a Note, a Tip or a Warning (ADR 0078): its icon and its name in the hue, its words in Ink on a wash of it */
+.prose .callout { --hue: var(--blue-ink); --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='8' r='6'/%3E%3Cpath d='M8 7.5v3.5M8 5v.01'/%3E%3C/svg%3E"); background: color-mix(in oklab, var(--hue) var(--wash), transparent); border: 1px solid color-mix(in oklab, var(--hue) var(--edge), transparent); border-radius: 8px; margin: 0 0 var(--space-3_5); max-width: 60ch; padding: var(--space-3) var(--space-3_5); }
+.prose .callout-tip { --hue: var(--built); --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 11.5a4.5 4.5 0 1 1 4 0v1H6zM6.5 14.5h3'/%3E%3C/svg%3E"); }
+.prose .callout-warning { --hue: var(--ask); --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2.5 14.5 13.5h-13zM8 6.5v3.5M8 12v.01'/%3E%3C/svg%3E"); }
+.prose .callout > :last-child { margin-bottom: 0; }
+.prose .callout-name { align-items: center; color: var(--hue); display: flex; font-weight: 600; gap: var(--space-1_5); margin: 0 0 var(--space-1); }
+.callout-name::before { background: currentColor; content: ""; flex: none; height: 16px; mask: var(--icon) center / contain no-repeat; width: 16px; }

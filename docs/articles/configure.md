@@ -18,11 +18,38 @@ Change how Nightjar builds your repo. `factory.json` belongs to the repo and is 
 
 The [`$schema`](reference/factory-json.md#schema) line gives you completion and errors in your editor. After any change, run [`nightjar doctor`](reference/cli.md#nightjar-doctor). It names each wrong field.
 
-You can also change the simple keys on the **Settings** page of [`nightjar ui`](reference/cli.md#nightjar-ui), which saves them as a draft pull request. [Change Repo settings](ui.md#change-repo-settings) says how, what happens to a second save, and what to do after the merge.
+You can also change the simple keys on the **Settings** page of [`nightjar ui`](reference/cli.md#nightjar-ui), which saves them as a draft pull request. [Change Repo settings](settings-page.md#change-repo-settings) says how, what happens to a second save, and what to do after the merge.
 
 ## Every key
 
-This page covers the keys you are likely to change. Every key, with its type and default, is in the Reference: [`factory.json` keys](reference/factory-json.md).
+These are the keys you are likely to change. Click one to see how to set it.
+
+| You want to | Key | If you leave it out |
+| --- | --- | --- |
+| [Say what must pass](#check-is-the-work-good) | [`check`](reference/factory-json.md#check) | it is required |
+| [Catch simple faults sooner](#quickcheck-a-fast-check-first) | [`quickCheck`](reference/factory-json.md#quickcheck) | none |
+| [Prove that new tests test something](#tests-do-the-new-tests-prove-anything) | [`tests`](reference/factory-json.md#tests) | none |
+| [Test each acceptance criterion](#verifier-test-each-acceptance-criterion) | [`verifier`](reference/factory-json.md#verifier) | off |
+| [Change how the draft is reviewed](#review) | [`review`](reference/factory-json.md#review) | on |
+| [Guard files of your own](#tripwires-guard-more-of-your-files) | [`tripwires`](reference/factory-json.md#tripwires) | Nightjar's own list |
+| [Say what the agent may run](#allowedcommands-what-the-agent-may-run) | [`allowedCommands`](reference/factory-json.md#allowedcommands) | it is required |
+| [Install what the build needs](#setup-install-what-the-build-needs) | [`setup`](reference/factory-json.md#setup) | none |
+| [Keep two runs off the same port](#ports-reserve-ports-for-a-run) | [`ports`](reference/factory-json.md#ports) | none |
+| [Pick a stronger or cheaper model](#model-and-effort-how-hard-the-agent-works) | [`model`](reference/factory-json.md#model), [`effort`](reference/factory-json.md#effort) | Claude Code's own |
+| [Cap what a Ticket may spend](#limits-how-much-a-ticket-may-spend) | [`limits`](reference/factory-json.md#limits) | $15, 60 minutes and 3 fix rounds |
+| [Give the agent more rules or skills](#rules-and-plugins-more-for-the-agent) | [`rules`](reference/factory-json.md#rules), [`plugins`](reference/factory-json.md#plugins) | none |
+| [Check a Feature before it spends](#preflight-check-before-the-first-ticket) | [`preflight`](reference/factory-json.md#preflight) | off |
+| [Use your own label names](#signals-rename-the-labels) | [`signals`](reference/factory-json.md#signals) | the [default labels](reference/signals.md) |
+| [Rename the Nightjar mark](#mark-the-nightjar-mark) | [`mark`](reference/factory-json.md#mark) | `nightjar` |
+| [Show progress in the issue's status](#issuestatus-show-the-standing-on-the-issue) | [`issueStatus`](reference/factory-json.md#issuestatus) | off |
+| [Name the branches](#branchprefix-name-nightjars-branches) | [`branchPrefix`](reference/factory-json.md#branchprefix) | `factory/` |
+| [Have red CI fixed on the drafts](#pullchecks-fix-red-ci-on-the-drafts) | [`pullChecks`](reference/factory-json.md#pullchecks) | off |
+| [Take ready drafts out of draft](#publish-take-ready-drafts-out-of-draft) | [`publish`](reference/factory-json.md#publish) | off |
+| [Say whose comments count](#trusted-whose-comments-and-go-count) | [`trusted`](reference/factory-json.md#trusted) | anyone with write access |
+| [Say where the work lives](#tracker-and-codehost) | [`tracker`](reference/factory-json.md#tracker), [`codeHost`](reference/factory-json.md#codehost) | they are required |
+| [Ask for a newer Nightjar](#nightjar-the-version-the-file-needs) | [`nightjar`](reference/factory-json.md#nightjar) | any version reads the file |
+
+Every key, with its type, is in the Reference: [`factory.json` keys](reference/factory-json.md).
 
 Two keys have pages of their own: [`workflows`](workflows.md) add work to a build, and [`sources`](sources.md) make Features for you.
 
@@ -79,6 +106,8 @@ The [Review](learn/the-review.md) reads the Feature's whole change before the dr
 - `standards`: your coding standards file. Left out, it is `CODING_STANDARDS.md`.
 - `fixRounds`: how many Review rounds a build gets. With `0`, the Review only advises.
 - `usd` (default 3) and `minutes` (default 10) cap the review's Sessions. It has two, so a Review can cost up to twice `usd`.
+
+With [`tests`](reference/factory-json.md#tests), a Review round's tests get a [Proof run](proof.md#a-review-rounds-tests) too. So the next Review sees what the round's tests show.
 
 ### `tripwires`: guard more of your files
 

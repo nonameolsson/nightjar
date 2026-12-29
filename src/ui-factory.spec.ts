@@ -23,7 +23,7 @@ import type { HandBackStep, OpenIssue } from './status-shape.js';
 import { recordSent, sentReplies } from './ui-reply.js';
 import { drawFactory, logbookMain, renderPanels, startUi } from './ui.js';
 import { factoryMain } from './ui-factory.js';
-import { NO_LINKS, type Links } from './ui-links.js';
+import { namedIn, NO_LINKS, type Links } from './ui-links.js';
 import { pullsView, watchPulls, type PullsView } from './ui-pulls.js';
 import { clock } from './ui-reads.js';
 import { SHELF_MAX } from './tracker.js';
@@ -194,6 +194,11 @@ describe('the factory', () => {
 		const doc = documentOf(factory(await read(tracker())).page());
 		expect(doc.querySelector('.fy-bar > a.fy-back')?.getAttribute('href')).toBe('/');
 		expect(
+			[...doc.querySelectorAll('a')]
+				.find((a) => a.textContent === 'How this works')
+				?.getAttribute('href')
+		).toBe('/docs/try-the-factory?from=%2Ffactory');
+		expect(
 			[...doc.querySelectorAll('nav[aria-label="Pages"] a')].map((a) => [
 				a.textContent,
 				a.getAttribute('href')
@@ -205,7 +210,7 @@ describe('the factory', () => {
 			['Settings', '/settings'],
 			['Changelog', '/changelog'],
 			['Fleet', '/#fleet'],
-			['Handbook', '/handbook']
+			['Docs', '/docs']
 		]);
 		// a phone has them behind one Menu button: a popover, which the browser opens by keyboard, closes with Escape and gives the focus back from
 		const pages = doc.getElementById('fy-pages');
@@ -625,6 +630,30 @@ describe('the list of the factory', () => {
 		}
 	});
 
+	it('names the repo in every id in one form where the page spans repos, and says the repo again only where a Feature builds elsewhere', async () => {
+		const t = new FakeTracker('ann', () => at)
+			.add({ id: '12', title: 'Here', assignees: ['ann'] })
+			.add({ id: 'o/other#12', title: 'There', assignees: ['ann'] })
+			.add({ id: '13', title: 'Sent', body: repoLine('o/other'), assignees: ['ann'] });
+		const page = drawFactory(
+			root,
+			seen(),
+			{ ...links, named: namedIn('o/app') },
+			await read(t),
+			true,
+			undefined,
+			{ repos: [], now: at },
+			factoryAsk(new URLSearchParams('group=shelf&feature=o/other%2312'))
+		).page();
+		const doc = documentOf(page);
+		expect(listOf(doc)[0]?.rows.sort()).toEqual([
+			'Here app#12 Shelf, no Go yet',
+			'Sent app#13 Shelf, no Go yet o/other',
+			'There other#12 Shelf, no Go yet'
+		]);
+		expect(doc.getElementById('open')?.getAttribute('data-name')).toBe('There other#12');
+	});
+
 	it('names the repo a `**Repo:**` line gives a Feature, on the Shelf, in the Queue and in Your move alike', async () => {
 		const body = repoLine('o/other');
 		const t = new FakeTracker('ann', () => at)
@@ -884,8 +913,10 @@ describe('the open Feature of the factory', () => {
 		const why = ['The check is still red after 3 fix rounds.', ...lines].join('\n');
 		status().happened({ kind: 'needs-info', feature: '1', ticket: null, why, cause: 'check' });
 		const [here, drawer] = boxesOf('1', await read(tracker()));
+		// each line of the log is marked, in words for a screen reader too
+		const marked = why.replaceAll('\n FAIL', '\nlooks like an error:  FAIL');
 		const reason = here?.querySelector('.cause');
-		expect(reason?.textContent).toBe(why);
+		expect(reason?.textContent).toBe(marked);
 		expect(reason?.closest('details')).toBeNull();
 		expect(wordsOf(here)).not.toContain('Full reason');
 		expect(['tabindex', 'role', 'aria-label'].map((name) => reason?.getAttribute(name))).toEqual([
@@ -896,7 +927,7 @@ describe('the open Feature of the factory', () => {
 		expect(drawer?.querySelector('.cause')?.textContent).toBe(why.split('\n')[0]);
 		const fold = drawer?.querySelector('details.raw');
 		expect(fold?.hasAttribute('open')).toBe(false);
-		expect([...(fold?.children ?? [])].map((c) => c.textContent)).toEqual(['Full reason', why]);
+		expect([...(fold?.children ?? [])].map((c) => c.textContent)).toEqual(['Full reason', marked]);
 	});
 
 	// every control of Give the Go and Take it back in a box, whole: what it is, what it says and what it carries
@@ -1546,7 +1577,10 @@ describe('the script of the factory', () => {
 			expect(page.one('[data-send-all]').textContent).toBe('Send 1 reply');
 			page.click('[data-send-all]');
 			await vi.waitFor(() => {
-				expect(page.told()).toEqual(['Sent B, it fits.', 'true']);
+				expect(page.told()).toEqual([
+					'Sent your reply to the pull request. 1 question still waits for you.',
+					'true'
+				]);
 			});
 			expect(page.posts).toEqual([REPLY]);
 			expect(page.bodies).toEqual([{ letter: 'B', note: 'it fits' }]);
@@ -1556,7 +1590,10 @@ describe('the script of the factory', () => {
 			page.event();
 			expect(page.opened()).toBe('1');
 			expect(page.address()).toBe('?group=yours&feature=1');
-			expect(page.told()).toEqual(['Sent B, it fits.', 'true']);
+			expect(page.told()).toEqual([
+				'Sent your reply to the pull request. 1 question still waits for you.',
+				'true'
+			]);
 			// and does not ask for a pick beside what was sent
 			expect(hidden()).toBe(true);
 			expect(wordsOf(page.one('.lb-list > li .lb-st'))).toBe('Sent: B');
@@ -1607,7 +1644,7 @@ describe('the script of the factory', () => {
 			const page = await settling([REVIEW], () => ({ status: 502, why: 'GitHub said no' }));
 			page.pick(2, 'B');
 			page.click('[data-send-all]');
-			const told = ['Could not send B on issue 2: GitHub said no', 'false'];
+			const told = ['Could not send the reply on issue 2: GitHub said no', 'false'];
 			await vi.waitFor(() => {
 				expect(page.told()).toEqual(told);
 			});
@@ -1616,6 +1653,20 @@ describe('the script of the factory', () => {
 			expect(page.isPicked(2, 'B')).toBe(true);
 			expect(page.one('[data-send-all]').textContent).toBe('Send 1 reply');
 			expect(page.opened()).toBe('1');
+			await page.close();
+		});
+
+		it('picks the recommended Choice of each issue with no pick, and sends nothing by itself', async () => {
+			const page = await settling([REVIEW]);
+			page.pick(2, 'B');
+			page.click('[data-pick-recommended]');
+			expect(page.isPicked(1, 'A')).toBe(true);
+			expect(page.isPicked(2, 'B')).toBe(true);
+			expect(page.one('[data-send-all]').textContent).toBe('Send 2 replies');
+			expect(page.doc.activeElement.hasAttribute('data-send-all')).toBe(true);
+			// nothing is left for it to pick
+			expect(page.one('[data-pick-recommended]').hasAttribute('hidden')).toBe(true);
+			expect(page.posts).toEqual([]);
 			await page.close();
 		});
 
@@ -1681,7 +1732,10 @@ describe('the script of the factory', () => {
 			page.pick(1, 'B');
 			page.click('[data-send-all]');
 			await vi.waitFor(() => {
-				expect(page.told()).toEqual(['Sent B.', 'true']);
+				expect(page.told()).toEqual([
+					'Sent your reply to the pull request. 1 question still waits for you.',
+					'true'
+				]);
 			});
 			page.event();
 			page.click('[data-tripwire-call="keep"]');

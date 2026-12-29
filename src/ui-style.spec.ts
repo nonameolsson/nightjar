@@ -297,12 +297,6 @@ describe('the page stylesheet', () => {
 		for (const file of files) expect(lookAnswer(file), file).not.toBeNull();
 	});
 
-	it('cuts the repo named after a title with an ellipsis, in one line', () => {
-		expect(STYLE).toMatch(
-			/\.listrepo \{[^}]*overflow: hidden;[^}]*text-overflow: ellipsis;[^}]*white-space: nowrap/
-		);
-	});
-
 	it("sets a Helper's Moves apart with a tint, not a side stripe", () => {
 		expect(STYLE).toMatch(/^\.tx-helper \{[^}]*background: color-mix/m);
 		expect(STYLE).toMatch(/^\.log \.call > \.helper \{[^}]*background: color-mix/m);
@@ -777,6 +771,16 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toMatch(/^\.days > summary \{[^}]*min-height: 28px;/m);
 	});
 
+	it('breaks a long name inside the Merge order, marks the one to act on by weight, and gives an item 44px to a finger', () => {
+		const touch = STYLE.split('@media (pointer: coarse) {')[1]?.split('\n}')[0] ?? '';
+		expect(STYLE).toMatch(/^\.morder \{[^}]*overflow-wrap: anywhere;/m);
+		expect(STYLE).toMatch(/^\.dorder \{[^}]*overflow-wrap: anywhere;/m);
+		expect(STYLE).toContain(
+			'li:is([data-place-in-order="next"], [data-place-in-order="resolve"]) .mo-title { font-weight: 600; }'
+		);
+		expect(touch).toContain('.mo-list > li { min-height: 44px; }');
+	});
+
 	it('draws a change picked in the Measures’ Since switch in the period’s place, the switch 44px tall to a finger', () => {
 		const touch = STYLE.split('@media (pointer: coarse) {')[1]?.split('\n}')[0] ?? '';
 		expect(touch).toMatch(/\.windows button, \.mpick select, [^{]*\{ min-height: 44px; \}/);
@@ -1167,17 +1171,22 @@ describe('the page stylesheet', () => {
 		expect(FACTORY.match(/\.fy-short \{[^}]*max-width/g)).toHaveLength(1);
 	});
 
-	it('gives the words that say what was picked a line of their own on a phone, whole, in the open Feature alone', () => {
-		const phone = FACTORY.split('@media (max-width: 760px) {')[1]?.split('\n}')[0] ?? '';
-		const summary = '.fy-open .lb-list > li > details > summary';
+	it('shows a question whole on a phone, with where it stands on a line of its own under it, on every page', () => {
+		const phone =
+			STYLE.split('@media (max-width: 760px) {').find((s) =>
+				s.includes('.lb-list > li > details > summary')
+			) ?? '';
+		const summary = '.lb-list > li > details > summary';
 		expect(phone).toMatch(
-			/\.fy-open \.lb-list > li > details > summary \{ display: grid;[^}]*grid-template-columns: auto minmax\(0, 1fr\) auto; \}/
+			/\.lb-list > li > details > summary \{ display: grid;[^}]*grid-template-columns: auto minmax\(0, 1fr\) auto; \}/
 		);
 		// the row is the same whatever the issue's state, so a pick moves nothing
 		expect(phone).toContain(
 			`${summary} > .lb-st { grid-column: 2; grid-row: 2; max-width: none; overflow: visible; white-space: normal; }`
 		);
-		// the Feature's page and the drawer keep them at the question's right
+		expect(phone).toContain(`${summary} .lb-q,`);
+		expect(STYLE).not.toMatch(/\.lb-q \{[^}]*line-clamp/);
+		// wider, it stands at the question's right
 		expect(STYLE).toMatch(
 			/^\.lb-st \{[^}]*flex: none;[^}]*max-width: 40%;[^}]*white-space: nowrap; \}$/m
 		);
@@ -1700,6 +1709,37 @@ describe('the Save bar of the Settings page', () => {
 	it('leaves the window’s foot in a short window, so it never covers the field being typed in', () => {
 		expect(STYLE).toMatch(/^\.set-save \{[^}]*position: sticky/m);
 		expect(STYLE).toMatch(/@media \(max-height: 480px\) \{\s*\.set-save \{ position: static; \}/);
+	});
+});
+
+describe('the Entries of a Logbook', () => {
+	it('centres a Session’s mark on its first line, which a finger’s link makes taller', () => {
+		expect(STYLE).toMatch(/^\.book \{ --row: 24px;/m);
+		expect(STYLE).toMatch(/^\t\.book \{ --row: 44px; \}$/m);
+		// a Session's ring is 10px, the running one's 14px
+		for (const half of [5, 7])
+			expect(STYLE).toContain(
+				`top: calc(var(--space-2) + var(--row) / 2 - ${String(half)}px); width: ${String(half * 2)}px; }`
+			);
+	});
+
+	it('wraps where a Build ended, a finger tall on a phone, and keeps a paragraph to a readable line', () => {
+		const rule = STYLE.split('\n').find((l) => l.startsWith('.book .endat {')) ?? '';
+		expect(rule).not.toMatch(/nowrap|ellipsis/);
+		expect(STYLE).toMatch(/^\t\.book \.endat \{[^}]*min-height: 44px; \}$/m);
+		expect(STYLE).toMatch(/^\.book > li > p \{[^}]*max-width: 75ch; \}$/m);
+	});
+});
+
+describe('a page’s bar on a phone', () => {
+	it('keeps the page’s button and its ? on the trail’s row, but on the narrowest', () => {
+		expect(STYLE).toMatch(
+			/@media \(min-width: 361px\) and \(max-width: 760px\) \{\n\t\.pagebar:has\(> \.pagebar-do\) \{ flex-wrap: nowrap; \}/
+		);
+	});
+
+	it('underlines the link to a question’s thread, as it stands among words of its own colour', () => {
+		expect(STYLE).toMatch(/^\.lb-via a\.ext \{[^}]*text-decoration: underline/m);
 	});
 });
 

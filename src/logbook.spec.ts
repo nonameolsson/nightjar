@@ -392,6 +392,26 @@ describe('the Logbook file', () => {
 		expect(fileLogbook(root).read('1')).toEqual([plain, already]);
 	});
 
+	it('keeps the round of a Review round’s Proof run, and reads a Proof run written without one', () => {
+		const root = join(dir, 'app');
+		const logbook = fileLogbook(root);
+		const plain = {
+			at: started.at,
+			feature: started.feature,
+			kind: 'proof' as const,
+			base: 'abc',
+			proven: 0,
+			notProven: 1,
+			notRun: 0,
+			files: [{ file: 'a.spec.ts', verdict: 'not proven' as const }],
+			ticket: '2'
+		};
+		const ofRound = { ...plain, round: 1 };
+		logbook.write(plain);
+		logbook.write(ofRound);
+		expect(fileLogbook(root).read('1')).toEqual([plain, ofRound]);
+	});
+
 	it("reads a Ticket's start with the title it recorded, one written before titles were as having none, and skips one whose title is no text", () => {
 		const root = join(dir, 'app');
 		const logbook = fileLogbook(root);
@@ -774,6 +794,22 @@ describe('the Logbook file', () => {
 		logbook.write(kept);
 		appendFileSync(logbookPath(root, '1'), `${JSON.stringify(old)}\n`);
 		expect(logbook.read('1')).toEqual([kept, old]);
+	});
+
+	it("reads a Feedback round's entry that names the pieces that needed no change", () => {
+		const none: LogbookEntry = {
+			at: at(1),
+			feature: '1',
+			kind: 'feedbackRound',
+			end: 'answered',
+			commit: 'c0ffee3',
+			answered: ['comment:1'],
+			noChange: ['comment:1'],
+			left: []
+		};
+		const logbook = fileLogbook(join(dir, 'app'));
+		logbook.write(none);
+		expect(logbook.read('1')).toEqual([none]);
 	});
 
 	it("reads a Preflight's entry with its questions or reason, and one written before it kept them", () => {

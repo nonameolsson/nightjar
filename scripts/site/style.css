@@ -866,11 +866,69 @@ kbd {
 	border: 1px solid var(--rule);
 	margin-block: 24px;
 }
+.article img.drawing {
+	border: 0;
+}
 .article blockquote {
 	margin: 18px 0;
 	padding: 14px 18px;
 	background: var(--tint);
 	border-radius: 8px;
+}
+.callout {
+	--hue: light-dark(#2233c4, #b9c1ff);
+	--icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='8' cy='8' r='6'/%3E%3Cpath d='M8 7.5v3.5M8 5v.01'/%3E%3C/svg%3E");
+	margin: 20px 0;
+	padding: 14px 18px;
+	background: var(--fill, color-mix(in srgb, var(--hue) 9%, var(--paper)));
+	border: 1px solid color-mix(in srgb, var(--hue) 40%, var(--paper));
+	border-radius: 10px;
+}
+.callout-tip {
+	--hue: light-dark(#11663f, #8fdcb0);
+	--icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 11.5a4.5 4.5 0 1 1 4 0v1H6zM6.5 14.5h3'/%3E%3C/svg%3E");
+}
+.callout-warning {
+	--hue: light-dark(#8a4b00, #ffd766);
+	--fill: light-dark(#fff1cc, #3a1f10);
+	--icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2.5 14.5 13.5h-13zM8 6.5v3.5M8 12v.01'/%3E%3C/svg%3E");
+}
+.callout > :last-child {
+	margin-bottom: 0;
+}
+.article .callout-name {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin: 0 0 4px;
+	font-weight: 800;
+	color: var(--hue);
+}
+.callout-name::before {
+	content: '';
+	flex: none;
+	width: 20px;
+	height: 20px;
+	background: currentColor;
+	mask: var(--icon) center / contain no-repeat;
+}
+.tk-key {
+	color: var(--link);
+}
+/* a command wraps, but not inside a flag */
+.tk-flag {
+	white-space: nowrap;
+}
+.tk-string {
+	color: light-dark(#11663f, #8fdcb0);
+}
+.tk-number,
+.tk-keyword {
+	color: light-dark(#a3122f, #ffb0bf);
+}
+.tk-comment {
+	color: var(--soft);
+	font-style: italic;
 }
 .code {
 	position: relative;
@@ -882,6 +940,7 @@ kbd {
 	margin: 0;
 	padding: 16px 18px;
 	overflow-x: auto;
+	tab-size: 2;
 	font-size: 0.94rem;
 	line-height: 1.6;
 	border-radius: 10px;
@@ -919,9 +978,12 @@ kbd {
 .code.one.file pre {
 	border-radius: 10px 0 0 10px;
 }
+/* a command shows whole, on as many lines as it needs */
 .code.one pre {
 	flex: 1;
 	padding-block: 12px;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
 }
 .code.one button {
 	position: static;
@@ -1262,6 +1324,9 @@ li[id^='term-']:target {
 }
 
 @media (forced-colors: active) {
+	.callout-name::before {
+		background: CanvasText;
+	}
 	/* a background alone is not drawn here, so the result Enter opens would not show */
 	.search-dialog li[aria-selected='true'] {
 		forced-color-adjust: none;
