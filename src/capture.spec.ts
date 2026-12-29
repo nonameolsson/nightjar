@@ -56,7 +56,8 @@ describe('capturing', () => {
 	afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 	// A browser that logs each argument and acts on the URL, its last: /hang never ends, /stream* never ends under
-	// --virtual-time-budget only, /fail exits 3, /blank writes nothing. A hang is a helper process, its pid logged.
+	// --virtual-time-budget only (/stream-slow takes 6 seconds without it), /fail exits 3, /blank writes nothing.
+	// A hang is a helper process, its pid logged.
 	const browser = () => {
 		const path = join(dir, 'browser');
 		writeFileSync(
@@ -74,6 +75,7 @@ printf '==\\n' >> '${log}'
 hang() { sleep 30 & echo "$!" >> '${join(dir, 'pids')}'; wait; }
 case "$url" in
 	*/hang) hang ;;
+	*/stream-slow) if [ -n "$budget" ]; then hang; else sleep 6; fi ;;
 	*/stream*) if [ -n "$budget" ]; then hang; fi ;;
 	*/fail) echo 'it broke' >&2; exit 3 ;;
 	*/blank) exit 0 ;;
@@ -203,6 +205,18 @@ printf 'PNG' > "$shot"
 		rmSync(log);
 		await take({ ...request, paths: ['/ok'] });
 		expect(waits()).toEqual([['/ok', '--virtual-time-budget=5000']]);
+	});
+
+	it('gives a slow page without the virtual time budget as long when that way goes first', async () => {
+		const shots = await capturing({ firstTryMs: 5000, asRoot: false })({
+			browser: browser(),
+			port: 4321,
+			paths: ['/stream', '/stream-slow'],
+			viewports: [{ name: 'desktop', width: 1280, height: 800 }],
+			folder
+		});
+		expect(shots.map(whyOf)).toEqual(['', '']);
+		expect(waits().at(-1)).toEqual(['/stream-slow', '--timeout=5000']);
 	});
 
 	it('gives a page that hangs both ways one limit over the two tries, and takes the rest', async () => {

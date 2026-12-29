@@ -88,7 +88,7 @@ export const NO_BROWSER = 'no Chrome or Chromium found; set CHROME_PATH';
 export interface CaptureOptions {
 	// how long one screenshot may take, over both tries, before its process group is killed
 	readonly timeoutMs?: number;
-	// how much of that the first try may take before the other way is tried
+	// how much of that the try with the virtual time budget may take; the try without it has the rest
 	readonly firstTryMs?: number;
 	// Chrome refuses to run as root without --no-sandbox
 	readonly asRoot?: boolean;
@@ -220,7 +220,8 @@ async function runOnce(target: Target, way: string, timeoutMs: number): Promise<
 }
 
 // Tries the first way, then the second in the time left when the first reaches its limit with no file written.
-// why is null when a PNG that is not empty was written; way is the one tried last.
+// The virtual time budget has the short limit and the other way the rest, whichever goes first, so a page is not
+// lost to the pages before it. why is null when a PNG that is not empty was written; way is the one tried last.
 async function shoot(
 	target: Target,
 	[first, second]: Ways,
@@ -228,7 +229,8 @@ async function shoot(
 	timeoutMs: number
 ): Promise<{ readonly why: string | null; readonly way: string }> {
 	const started = Date.now();
-	const firstMs = Math.min(firstTryMs, timeoutMs);
+	const shortMs = Math.min(firstTryMs, timeoutMs);
+	const firstMs = first === VIRTUAL_TIME ? shortMs : timeoutMs - shortMs;
 	let way = first;
 	let ended = await runOnce(target, way, firstMs);
 	const left = timeoutMs - (Date.now() - started);
