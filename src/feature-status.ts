@@ -207,14 +207,19 @@ export const redCheckOf = (last: FoldedBuild | undefined): LogbookEntry | undefi
 		? last.entries.findLast((e) => e.kind === 'checkRed' || e.kind === 'quickRed')
 		: undefined;
 
+// The branch that holds the work a failed check stopped: the one it was set aside on, else the Build's own; null where neither is recorded
+export function workBranchOf(last: FoldedBuild): string | null {
+	const aside = last.entries.findLast((e) => e.kind === 'thrownAway' && e.branch !== null);
+	return aside?.kind === 'thrownAway' ? aside.branch : last.branch;
+}
+
 // A Build a failed check stopped: what failed comes first, then the Go. Null where the Logbook holds no output to read, or the Go is on.
 function checkFailed(
 	last: FoldedBuild,
 	page: PageKnows
 ): Pick<FeatureStatus, 'move' | 'after' | 'thenGo' | 'workOn'> | null {
 	if (redCheckOf(last) === undefined || page.go === 'on') return null;
-	const aside = last.entries.findLast((e) => e.kind === 'thrownAway' && e.branch !== null);
-	const workOn = aside?.kind === 'thrownAway' ? aside.branch : last.branch;
+	const workOn = workBranchOf(last);
 	return {
 		move: { kind: 'failed' },
 		after: causeMove('check', last.pullUrl !== null),

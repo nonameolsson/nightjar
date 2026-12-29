@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { foldBuilds, type FeatureRecord } from './builds.js';
 import type { HandBackStep } from './cause.js';
 import { defined } from './fakes/defined.js';
-import type { PageKnows } from './feature-status.js';
+import { workBranchOf, type PageKnows } from './feature-status.js';
 import { featureSummary } from './feature-summary.js';
 import type { Decision, LogbookEntry } from './logbook.js';
 import type { OpenIssue } from './status-shape.js';
@@ -584,6 +584,16 @@ describe('a Feature handed back for a red check', () => {
 			after: "Make the repo's check pass on the branch, then give the Go again."
 		});
 		expect(statusOf(logged(go, red, back), { go: 'offered' })?.workOn).toBe('factory/231');
+	});
+
+	it('names that branch from the Build alone, for a page that says it in words of its own', () => {
+		const lastOf = (entries: LogbookEntry[]) =>
+			defined(foldBuilds({ entries, lines: [], alive: null }).at(-1));
+		const aside: Logged = { kind: 'thrownAway', branch: 'factory/231-attempt-1', why };
+		expect(workBranchOf(lastOf(logged(go, red, aside, back)))).toBe('factory/231-attempt-1');
+		// one thrown away with no branch kept its work nowhere else
+		const gone: Logged = { kind: 'thrownAway', branch: null, why };
+		expect(workBranchOf(lastOf(logged(go, red, gone, back)))).toBe('factory/231');
 	});
 
 	it('has the Go alone where no output was recorded, and none where it can be given nowhere', () => {

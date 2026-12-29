@@ -29,7 +29,7 @@ The **?** button on every view opens **How this works**, which explains that vie
 These have a page of their own here:
 
 - [A Feature's drawer and page](feature-page.md): what opens when you click a Feature's title in any list
-- [Try the factory](try-the-factory.md): a new page that shows every Feature at once
+- [Try the factory](try-the-factory.md): a new page that shows every Feature at once, and reads the open one's Logbook in tabs
 - [The Settings page](settings-page.md): change your own settings, and the repo's
 
 ### What the page changes

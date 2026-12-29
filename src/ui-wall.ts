@@ -336,10 +336,21 @@ export function opensAfter(wall: Wall, id: string): readonly string[] {
 	return at === -1 ? ids : [...ids.slice(at + 1), ...ids.slice(0, at)];
 }
 
+// The tabs of the open Feature, in their order: what it asks of the person (`yours`), then its Logbook's
+export const FEATURE_TABS = ['yours', 'summary', 'entries', 'details'] as const;
+export type FeatureTab = (typeof FEATURE_TABS)[number];
+
+// The tab a link to this Feature names: none for one in Your move, the one with a Cause, which opens on what it asks. Any other names its Summary, so one that enters Your move while it is open stays there.
+export const firstTabOf = (w: WallWindow): FeatureTab | null =>
+	w.cause === undefined ? 'summary' : null;
+
 // What an address of the factory asks for: the group to list, the Feature to open and the words to find, each null where it names none
 export interface FactoryAsk {
 	readonly group: WallGroupKey | null;
 	readonly feature: string | null;
+	// the open Feature's tab, and the place in it to go to, by its id (`build-2`)
+	readonly tab: FeatureTab | null;
+	readonly part: string | null;
 	readonly find: string | null;
 	// the Features just settled, none of which opens by itself: a read of the Tracker from before the Go still has them in Your move
 	readonly after: readonly string[];
@@ -354,6 +365,8 @@ const wordsIn = (raw: string | null): string | null => {
 export const factoryAsk = (search: URLSearchParams): FactoryAsk => ({
 	group: wallGroupOf(search.get('group')),
 	feature: wordsIn(search.get('feature')),
+	tab: FEATURE_TABS.find((name) => name === search.get('tab')) ?? null,
+	part: /^[a-z][a-z0-9-]{0,60}$/.exec(search.get('part') ?? '')?.[0] ?? null,
 	find: wordsIn(search.get('find')),
 	after: search
 		.getAll('after')
@@ -364,7 +377,7 @@ export const factoryAsk = (search: URLSearchParams): FactoryAsk => ({
 // The query that asks for it, which `factoryAsk` reads back
 export function askQuery(ask: Partial<FactoryAsk>): string {
 	const query = new URLSearchParams();
-	for (const key of ['group', 'feature', 'find'] as const) {
+	for (const key of ['group', 'feature', 'tab', 'part', 'find'] as const) {
 		const value = ask[key];
 		if (value != null) query.set(key, value);
 	}

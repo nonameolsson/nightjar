@@ -40,20 +40,34 @@ Under the wall, at the left, is the list of one group. It starts with Your move,
 
 ## The open Feature
 
-At the right is one Feature. If it waits on you, it shows:
+At the right is one Feature. Its heading, its state and the links to its issue and pull request stay over its tabs:
+
+- **Your move** is there, and opens first, while the Feature waits on you.
+- **Summary** opens first for any other Feature: where it is, its figures and [its story](logbook.md#what-the-summary-says).
+- **Entries** holds every entry of its Logbook, in order.
+- **Details** holds its Builds, its costs, its spec and its Tickets.
+
+Summary, Entries and Details say the same as on [the Logbook page](logbook.md#open-it). A part of the Map still opens there.
+
+**While you read another tab**, Your move keeps its mark and says **asks you**. A pick you have not sent waits for you there.
+
+**To move between tabs with the keyboard**, Tab to the row, then use the left and right arrows, Home and End.
+
+**If a Feature has no Logbook here**, a line under the tabs says why. Entries is then left out.
+
+### What Your move shows
 
 - **What it asks**, then why it stopped, with the whole reason, such as the log of a failed check.
 - **The steps**, in their order. A step you did shows your answer, and you can still change it.
+- **See what failed**, after a red check: it opens the check's output in Entries. Under it is the branch that holds the work, with a button to copy its name.
 - **Each guarded change**, line by line. If your clone of the repo does not have it, **See the change** opens it on the pull request.
 - **A Session can fix**, on an Open issue that asks nothing of you.
 
-If it does not wait on you, it shows where it is, its Tickets and what it has cost.
-
-Each Feature links to its Logbook, its issue and its pull request, where it has them. **Stop** and **Take over** are there when [the Fleet](fleet.md#stop-give-the-go-take-over) has them for the Feature.
+**Stop** and **Take over** are there when [the Fleet](fleet.md#stop-give-the-go-take-over) has them for the Feature.
 
 ## Your answers
 
-A pick or a note you have not sent stays, also while you look at another Feature. The Feature itself stays open until you give the Go.
+A pick or a note you have not sent stays, also while you look at another tab or another Feature. The Feature itself stays open until you give the Go.
 
 - **If an answer can't be sent**, your pick stays, and the reason shows beside it. The same goes for **Keep this change** and **Undo it**.
 - **If the page can't post at all**, as for a Feature of another repo, each step links to where you can answer.
@@ -62,7 +76,7 @@ A pick or a note you have not sent stays, also while you look at another Feature
 
 After the last Feature, the page says that nothing waits on you. It also names what is building and which pull requests are ready to read.
 
-You can bookmark a group or an open Feature, as each has an address of its own. The browser's Back button works too.
+You can bookmark a group, an open Feature or one of its tabs, as each has an address of its own. The browser's Back button works too. The address of a Feature merged long ago still opens it, though the wall no longer has a window for it.
 
 **On a phone**, or in a narrow window, the open Feature has a screen of its own, and the other pages are behind **Menu**. See [Try the factory on your phone](phone.md#try-the-factory-on-your-phone).
 

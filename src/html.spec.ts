@@ -8,6 +8,7 @@ import {
 	scriptElement,
 	splitHtml,
 	styleElement,
+	withPlaces,
 	type Html
 } from './html.js';
 import { withTokens } from './stylesheet.js';
@@ -79,6 +80,15 @@ describe('splitHtml', () => {
 		const pieces: Html[] = splitHtml(html`<b>1</b><!--m--><i>2</i>`, html`<!--m-->`);
 		expect(pieces).toEqual(['<b>1</b>', '<i>2</i>']);
 		expect(splitHtml(html`<b>1</b>`, html`<!--m-->`)).toEqual(['<b>1</b>']);
+	});
+});
+
+describe('withPlaces', () => {
+	it('leads each link to a place on its own page elsewhere, and leaves other links and text', () => {
+		const whole = html`<a class="x" href="#build-2">2</a><a href="/docs#a">d</a>${escape(' href="#b"')}`;
+		expect(withPlaces(whole, (name) => html`href="/f?part=${escape(name)}" data-go`)).toBe(
+			'<a class="x" href="/f?part=build-2" data-go>2</a><a href="/docs#a">d</a> href=&#34;#b&#34;'
+		);
 	});
 });
 

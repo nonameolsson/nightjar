@@ -54,18 +54,35 @@
 	};
 	let seat = seatOf();
 	const listAlone = () => phone.matches && seat === 'list';
-	// the same list with this Feature open, or none, in the order the server writes an address
+	// the same list with this Feature open, or none, in the order the server writes an address; the Feature on the page keeps its tab
 	const withFeature = (query: string, feature?: string) => {
 		const from = new URLSearchParams(query);
+		const now = new URLSearchParams(at);
+		const kept = feature !== undefined && now.get('feature') === feature;
 		const to = new URLSearchParams();
-		for (const key of ['group', 'feature', 'find']) {
-			const value = key === 'feature' ? feature : from.get(key);
+		for (const key of ['group', 'feature', 'tab', 'part', 'find']) {
+			const value =
+				key === 'feature'
+					? feature
+					: key === 'tab' || key === 'part'
+						? kept && now.get(key)
+						: from.get(key);
 			if (value) to.set(key, value);
 		}
 		const words = to.toString();
 		return words === '' ? '' : `?${words}`;
 	};
 	const shownAs = (query: string) => (listAlone() ? withFeature(query) : query);
+
+	// the open Feature's tabs, and the one that is open
+	const tabRow = () => document.getElementById('tabs');
+	const openTab = () =>
+		tabRow()?.querySelector<HTMLAnchorElement>('[role="tab"][aria-selected="true"]') ?? null;
+	const partOf = (query: string) => new URLSearchParams(query).get('part');
+	// where the drawing of an open tab leaves the person who went there by a link: at the place in it the address names, or at the tab's start; an event moves nobody
+	let lands = false;
+	// the tab was opened by an arrow, and the next arrow takes its place in the browser's history
+	let roving = false;
 
 	// the address the page listens at, and its stream
 	let at = drawnAt();
@@ -269,7 +286,15 @@
 		same: boolean
 	) => {
 		if (was === null) return;
-		const now = was.id === '' ? null : document.getElementById(was.id);
+		const fold = was.matches('summary') ? was.parentElement?.dataset.key : undefined;
+		const now =
+			fold !== undefined && same
+				? (Array.from(factory.querySelectorAll<HTMLElement>('details[data-key]'))
+						.find((d) => d.dataset.key === fold)
+						?.querySelector<HTMLElement>('summary') ?? null)
+				: was.id === ''
+					? null
+					: document.getElementById(was.id);
 		if (now !== null && offWall(now)) {
 			nameOver(now)?.focus({ preventScroll: true });
 			return;
@@ -369,8 +394,17 @@
 			next.content.querySelector('#find')?.setAttribute('value', field.value);
 		const read = slotOf(factory);
 		const slot = slotOf(next.content);
-		if (read !== null && slot !== null && read.dataset.read === slot.dataset.read)
-			slot.innerHTML = read.innerHTML;
+		// the tab they stand in may be closed now, and is not read again when it opens
+		if (read !== null && spec !== null && read.dataset.read === spec.id)
+			spec = { id: spec.id, html: read.innerHTML };
+		if (slot !== null) {
+			if (read !== null && read.dataset.read === slot.dataset.read) slot.innerHTML = read.innerHTML;
+			else if (spec !== null && spec.id === slot.dataset.read) slot.innerHTML = spec.html;
+		}
+		// the place a link led to holds the focus, which nothing else in its markup says
+		const placed = document.activeElement;
+		if (placed !== null && placed.id !== '' && placed.id === partOf(at))
+			next.content.querySelector(`#${CSS.escape(placed.id)}`)?.setAttribute('tabindex', '-1');
 		const open = next.content.querySelector<HTMLElement>('#open');
 		nextDid(open);
 		drawDid(
@@ -393,6 +427,34 @@
 		replyHold(next.content);
 		callShow(next.content);
 		return next.innerHTML;
+	};
+
+	// Brings the open tab into its row's sight, which scrolls sideways inside itself on a phone, and never moves the page
+	const showTab = () => {
+		const row = tabRow();
+		const tab = openTab();
+		if (row === null || tab === null) return;
+		const outer = row.getBoundingClientRect();
+		const box = tab.getBoundingClientRect();
+		if (box.left < outer.left) row.scrollLeft += box.left - outer.left;
+		else if (box.right > outer.right) row.scrollLeft += box.right - outer.right;
+	};
+	// Goes to the place the address names in the open tab, with its fold open, or else to the tab's start
+	const land = () => {
+		lands = false;
+		const name = partOf(at);
+		const found = name === null ? null : document.getElementById(name);
+		const place = found !== null && pane()?.contains(found) === true ? found : null;
+		if (place === null) {
+			tabRow()?.scrollIntoView({ block: 'nearest' });
+			pane()?.querySelector<HTMLElement>('[role="tabpanel"]')?.focus({ preventScroll: true });
+			return;
+		}
+		const fold = place.matches('details') ? place : place.querySelector('details');
+		if (name === 'red-check') fold?.setAttribute('open', '');
+		if (!place.hasAttribute('tabindex')) place.setAttribute('tabindex', '-1');
+		place.scrollIntoView({ block: 'start' });
+		place.focus({ preventScroll: true });
 	};
 
 	// how much of the open Feature, or of the list, must stand over the window's foot for a press to leave the wall where it is: room for its heading and the line under it
@@ -435,6 +497,8 @@
 		back?.scrollIntoView({ block: 'nearest' });
 	};
 
+	// the open Feature's spec and Tickets once read, for the time their tab is closed
+	let spec: { readonly id: string; readonly html: string } | null = null;
 	// counts the reads, so the answer for a Feature since left is dropped
 	let reading = 0;
 	const REST_MS = 350;
@@ -449,7 +513,7 @@
 		p.textContent = text;
 		return p.outerHTML;
 	};
-	// Reads the open Feature's spec and Tickets from the Tracker into its slot, once for each time it opens, and on a phone only once it is on the screen. Its Tickets show at once.
+	// Reads the open Feature's spec and Tickets from the Tracker into their slot, which its Details have, once for each time the Feature opens, and on a phone only once it is on the screen. Its Tickets show at once.
 	const readOpen = async () => {
 		if (listAlone()) return;
 		const slot = slotOf(factory);
@@ -460,29 +524,39 @@
 		if (stepped) await rest();
 		if (n !== reading) return;
 		let answer: string;
+		let went = false;
 		try {
-			const got = await fetch(FEATURE_PATH + '?id=' + encodeURIComponent(id), {
+			const got = await fetch(`${FEATURE_PATH}?id=${encodeURIComponent(id)}&in=factory`, {
 				cache: 'no-store'
 			});
 			answer = await got.text();
+			went = got.ok;
 		} catch {
 			answer = fault(`could not reach nightjar ui to read ${id}; is it still running?`);
 		}
+		if (n !== reading) return;
+		const read = document.createElement('template');
+		read.innerHTML = answer;
+		read.content.querySelector('details[data-key="fold-tickets"]')?.setAttribute('open', '');
+		// a read that failed is asked for again when its tab opens again
+		if (went) spec = { id, html: read.innerHTML };
 		const into = slotOf(factory);
-		if (n !== reading || into === null) return;
-		swapIn(into, answer);
-		const tickets = into.querySelector<HTMLDetailsElement>('details[data-key="fold-tickets"]');
-		if (tickets) tickets.open = true;
+		if (into !== null) swapIn(into, read.innerHTML);
 	};
 
+	// the tab the last drawing had open
+	let shownTab = openTab()?.id;
 	const draw = (markup: string) => {
 		const on = document.activeElement;
 		const was = on !== null && factory.contains(on) ? on : null;
 		const place = was === null ? -1 : controls().findIndex((c) => c === was);
 		const group = was?.closest<HTMLElement>('[data-group]')?.dataset.group;
 		const before = pane()?.dataset.open;
+		const waited = pane()?.dataset.yours !== undefined;
+		const tab = shownTab;
 		const found = document.getElementById('list-name')?.textContent;
 		swapIn(factory, withKept(markup));
+		shownTab = openTab()?.id;
 		moved = false;
 		tickTimes();
 		applyTab();
@@ -492,17 +566,22 @@
 		const same = open?.dataset.open === before;
 		// a field of an Open issue is found by the issue it answers, as the steps before it may have changed
 		const answering = was?.closest('form[data-reply]') != null;
-		if (!arriving && !(answering && replyRefocus())) focusBack(was, place, group, same);
+		if (!arriving && !lands && !(answering && replyRefocus())) focusBack(was, place, group, same);
 		// a phone on its list hears of what the person did, not of a Feature that is not on the screen
 		const away = listAlone();
 		const news = [
 			...(did !== null && !told && !(away && did.action === 'left') ? [didWords(did)] : []),
-			...(open !== null && !same && !away ? [open.dataset.says ?? ''] : [])
+			...(open !== null && !same && !away ? [open.dataset.says ?? ''] : []),
+			// one that enters Your move stays on its tab, so what it asks is a tab away
+			...(open !== null && same && !away && !waited && open.dataset.yours !== undefined
+				? [`${open.dataset.name ?? ''} now waits on you. Its Your move tab says what for.`]
+				: [])
 		];
 		if (news.length > 0) say(news.join(' '));
 		told = true;
 		if (open !== null && !same) {
 			reading++;
+			spec = null;
 			// a person down in the last Feature starts the next one at its top; a phone's screen is `reveal`'s
 			if (!phone.matches && open.getBoundingClientRect().top < 0)
 				open.scrollIntoView({ block: 'start' });
@@ -514,6 +593,8 @@
 		reveals = null;
 		if (arriving) document.getElementById('open-name')?.focus({ preventScroll: true });
 		arriving = false;
+		if (!same || shownTab !== tab) showTab();
+		if (lands) land();
 		void readOpen();
 		pin();
 		if (opensFirst && drawnFind() === (search()?.value.trim() ?? '')) {
@@ -528,6 +609,8 @@
 	// the person goes somewhere themselves: no search or step of before moves the page after it
 	const settle = () => {
 		arriving = false;
+		lands = false;
+		roving = false;
 		opensFirst = false;
 		clearTimeout(finding);
 		clearTimeout(stepping);
@@ -557,10 +640,33 @@
 		e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey;
 	const pressOn = (e: MouseEvent, selector: string) =>
 		e.target instanceof Element && plain(e) ? e.target.closest<HTMLAnchorElement>(selector) : null;
+	// Opens a tab of the open Feature, whose address is `query`: marked at once, drawn once its panel comes. The heading and the page's scroll stay, and a wider window has an entry in its history for it (`goTo`).
+	const goTab = (query: string, by: 'press' | 'link' | 'arrow') => {
+		const again = roving;
+		settle();
+		moved = false;
+		stepped = false;
+		reveals = null;
+		lands = by === 'link';
+		roving = by === 'arrow';
+		const name = new URLSearchParams(query).get('tab') ?? 'yours';
+		for (const tab of tabRow()?.querySelectorAll<HTMLElement>('[role="tab"]') ?? []) {
+			const on = tab.dataset.tab === name;
+			tab.setAttribute('aria-selected', String(on));
+			tab.tabIndex = on ? 0 : -1;
+		}
+		if (again && roving) setAddress(query);
+		else goTo(query);
+		listen(query);
+	};
 	factory.addEventListener('click', (e) => {
 		const link = pressOn(e, 'a[data-go]');
 		if (!link) return;
 		e.preventDefault();
+		if (link.closest('.lb-body') !== null) {
+			goTab(link.search, link.matches('[role="tab"]') ? 'press' : 'link');
+			return;
+		}
 		settle();
 		moved = true;
 		stepped = false;
@@ -609,7 +715,23 @@
 		moved = true;
 		stepped = false;
 		if (phone.matches && !list) reveals = 'open';
+		lands = !list && partOf(to) !== null;
 		listen(to);
+	});
+	// The tabs' own keys: the left and right arrows go round the row, Home and End to its ends, and each opens the tab it comes to. `j`, `k` and the other arrows are the list's (below).
+	factory.addEventListener('keydown', (e) => {
+		if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+		const on = e.target instanceof Element ? e.target.closest('#tabs [role="tab"]') : null;
+		if (on === null) return;
+		const tabs = Array.from(tabRow()?.querySelectorAll<HTMLAnchorElement>('[role="tab"]') ?? []);
+		const here = tabs.findIndex((t) => t === on);
+		const to = { ArrowLeft: here - 1, ArrowRight: here + 1, Home: 0, End: -1 }[e.key];
+		if (to === undefined) return;
+		e.preventDefault();
+		const tab = tabs.at(to % tabs.length);
+		if (tab === undefined || tab === on) return;
+		tab.focus();
+		goTab(tab.search, 'arrow');
 	});
 	// A turned phone or a resized window changes only which of the two is in sight: nothing is drawn again, so the open Feature, a pick and the focus stay. Focus on a window that a phone has no room for goes to its group's name
 	phone.addEventListener('change', () => {
@@ -716,6 +838,8 @@
 	setInterval(tickTimes, 1000);
 	seatOver();
 	showScreen();
+	showTab();
+	if (partOf(at) !== null && !listAlone()) land();
 	pin();
 	void readOpen();
 })();

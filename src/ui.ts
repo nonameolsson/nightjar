@@ -58,6 +58,7 @@ import {
 	scriptElement,
 	splitHtml,
 	withCode,
+	withPlaces,
 	type Html
 } from './html.js';
 import {
@@ -245,6 +246,7 @@ import {
 	reasonHtml,
 	trackHtml,
 	withoutGo,
+	type DrawerStep,
 	type MoveBox,
 	type TrackStage,
 	type StepAt
@@ -264,6 +266,8 @@ import {
 	FACTORY_PATH,
 	factoryMain,
 	factoryPage,
+	placeHere,
+	type OpenBook,
 	type OpenFeature
 } from './ui-factory.js';
 import { clock, pullsRead, trackerRead } from './ui-reads.js';
@@ -272,7 +276,7 @@ import { STYLE } from './ui-style.js';
 import { pageStepLine, saysBranchMoved } from './next-step.js';
 import { strandedOf, type Stranded } from './stranded.js';
 import { requestWake } from './stop-request.js';
-import { isPicked, WORDS_KEY } from './step-state.js';
+import { isPicked, picksAreEnough, WORDS_KEY } from './step-state.js';
 import {
 	NOTE_MOST,
 	postReply,
@@ -391,7 +395,7 @@ import {
 } from './ui-logbook-map.js';
 import { featureSummary } from './feature-summary.js';
 import { summaryHtml, ticketsKnown } from './ui-logbook-summary.js';
-import { askedIn, closed, redCheckOf, type PageKnows } from './feature-status.js';
+import { askedIn, closed, redCheckOf, workBranchOf, type PageKnows } from './feature-status.js';
 import { RED_CHECK, statusHtml, type StatusParts } from './ui-logbook-status.js';
 import { tabsHtml, TABS_SCRIPT, type LogbookTab } from './ui-logbook-tabs.js';
 import { appIcon, appManifest, ICON_SIZES, iconPath, MANIFEST_PATH } from './ui-app.js';
@@ -2914,8 +2918,8 @@ function workflowSteps(doing: Building, ended: readonly StepEnded[]): Html {
 	return html`<dl class="wfsteps"><dt>Workflow</dt><dd>${escape(workflow.name)}</dd>${at('afterEachTicket')}${at('afterAllTickets')}</dl>`;
 }
 
-// What one build in flight is doing: its Tickets in order, its clock and cost, and the tail of its own Session. A paused run's build says it is finishing.
-function detail(card: BuildingCard, links: Links): Html {
+// What one build in flight is doing: its Tickets in order, its clock and cost, and the tail of its own Session. A paused run's build says it is finishing. `beside`: it stands under the Feature's own Logbook, which lists its Steps and needs no link.
+function detail(card: BuildingCard, links: Links, beside = false): Html {
 	const { doing } = card;
 	const tickets = doing.tickets ?? [];
 	const steps = ticketItems(tickets, card.id, links);
@@ -2928,14 +2932,21 @@ function detail(card: BuildingCard, links: Links): Html {
 		html`<aside class="detail" aria-label="Building now"><p class="dk"><i></i>Building now</p>`,
 		html`<h3>${feature(card, links)}</h3><p class="sub">${finishingText(card.finishing)}${stepLine(doing, links)}</p>`,
 		steps === '' ? html`` : html`<p class="dlist">Tickets</p><ol class="steps">${steps}</ol>`,
-		workflowList(doing.workflow, (s) => stepStands(s, doing, card.stepsEnded ?? [])),
+		beside
+			? html``
+			: workflowList(doing.workflow, (s) => stepStands(s, doing, card.stepsEnded ?? [])),
 		html`<div class="meters"><div><small>Elapsed</small><b><time data-since="${escape(featureStart(doing))}"></time></b></div><div><small>Cost</small><b>${escape(dollars(card.costUsd))}</b></div></div>`,
 		costFold(card.cost, foldKey('now', doing.feature, featureStart(doing)), SPLIT_SUMMARY),
 		tail === '' ? html`` : html`<pre>${tail}</pre>`,
-		html`<p class="more">${sessionLink(doing.session)}<a class="open" href="${featureHref(doing.feature)}">Open its Logbook</a></p>`,
+		html`<p class="more">${sessionLink(doing.session)}${beside ? '' : html`<a class="open" href="${featureHref(doing.feature)}">Open its Logbook</a>`}</p>`,
 		html`</aside>`
 	]);
 }
+
+const MERGED_MOVE = {
+	headline: 'Nothing left to do',
+	body: html`<p>Its pull request merged.</p>`
+};
 
 // The one move of a Feature that is not in Your move, as its box says it in the drawer and on the factory: what happens next, and its action where the person has one. Its headline never says "Your move", which is kept for a Feature Today counts there.
 function plainMove(
@@ -2988,7 +2999,7 @@ function plainMove(
 		case 'building':
 			return { headline: nightjar, body: said('Nightjar is building it now.') };
 		case 'merged':
-			return { headline: 'Nothing left to do', body: said('Its pull request merged.') };
+			return MERGED_MOVE;
 		default:
 			return card.answer?.next === 'nightjar'
 				? {
@@ -3064,6 +3075,10 @@ interface SettlesHere {
 	readonly posts: boolean;
 	readonly sent: ReadonlyMap<string, SentReply>;
 	readonly change: (tripwire: SteppedTripwire) => GuardedChange | null;
+	// a `--watch` run is on, which starts a Feedback round by itself once a Review's questions have their picks
+	readonly watching: boolean;
+	// where a failed check stopped the last build: the link to its output, and the branch that holds the work; null where the Logbook holds no such output
+	readonly red: { readonly link: Html; readonly branch: string | null } | null;
 }
 
 // What a step of a Feature with nothing recorded is called: what its Signal asks, as there is no reason to read
@@ -3074,7 +3089,7 @@ const unrecordedName = (u: Unblock | null): string =>
 			? 'Answer what it asked'
 			: 'Do what only a person can';
 
-// The box of a Feature that waits on the person, on a hand-back (`back`) or for what the Code host says of its pull request: each Hand-back step in the order and the words of its row, a conflict where no step says it, then Give the Go, last. It is a short version of the box at the top of the Feature page, which it links to. A Review that left only what a Session can fix is no step, as it asks nothing, and in the drawer neither is a conflict a Conflict fix may take: the Go says what becomes of each. `here` settles each step in the box itself, as the factory does.
+// The box of a Feature that waits on the person, on a hand-back (`back`) or for what the Code host says of its pull request: each Hand-back step in the order and the words of its row, a conflict where no step says it, then Give the Go, last. It is a short version of the box at the top of the Feature page, which it links to. A Review that left only what a Session can fix is no step, as it asks nothing, and neither is a conflict a Conflict fix may take: the Go says what becomes of each. `here` settles each step in the box itself, as the factory does, and asks for what the Logbook page's status box asks (src/feature-status.ts).
 function askedMove(
 	card: WaitingCard | PullCard,
 	links: Links,
@@ -3153,23 +3168,37 @@ function askedMove(
 						.filter((a) => a === 'answer' || a === 'tracker')
 						.map((a) => trackerAct(a, u?.target ?? card.id, links))
 						.concat(step.cause === 'conflict' ? [conflictAct(pull)] : [])
+						.concat(
+							step.cause === 'check' && here?.red != null
+								? [html`<a class="act" ${here.red.link}>See what failed</a>`]
+								: []
+						)
 				);
 	};
+	// the work a failed check stopped, for the person to go on with
+	const branch = here?.red?.branch ?? null;
+	const workOf = (step: HandBackStep, drawn: DrawerStep): DrawerStep =>
+		step.cause === 'check' && branch !== null
+			? { ...drawn, body: html`${drawn.body ?? ''}<p class="dline">${workOnHtml(branch)}</p>` }
+			: drawn;
 	const pressAlone = goAlone(cause) && asked.length === 1;
 	const steps = pressAlone
 		? []
 		: moves.map((step) =>
-				causeStep(
+				workOf(
 					step,
-					at,
-					step === asked[0]
-						? {
-								...(step.cause === 'unknown' && reason === '' ? { name: unrecordedName(u) } : {}),
-								reason: html`${reason}${tickets}`,
-								lines
-							}
-						: {},
-					actsOf(step)
+					causeStep(
+						step,
+						at,
+						step === asked[0]
+							? {
+									...(step.cause === 'unknown' && reason === '' ? { name: unrecordedName(u) } : {}),
+									reason: html`${reason}${tickets}`,
+									lines
+								}
+							: {},
+						actsOf(step)
+					)
 				)
 			);
 	const read = card.state === 'pull' ? card.open : card.pullState?.open;
@@ -3177,11 +3206,7 @@ function askedMove(
 	const unsaid = conflicts && !asked.some((s) => s.cause === 'conflict');
 	const builds = !asked.every((s) => endsWithoutGo(s.cause));
 	const taken =
-		unsaid &&
-		builds &&
-		here === undefined &&
-		pull !== undefined &&
-		links.fixesConflict?.(pull) === true
+		unsaid && builds && pull !== undefined && links.fixesConflict?.(pull) === true
 			? conflictTaken(pull)
 			: null;
 	const extra = unsaid && taken === null ? [conflictStep(pull, read.branch)] : [];
@@ -3193,6 +3218,16 @@ function askedMove(
 	const allSettled =
 		before.every((s) => (s.state ?? 'todo') !== 'todo') &&
 		(here === undefined ? blocked === null && waitsOn === null : before.length > 0);
+	// a Review's questions alone, each with Choices, while a `--watch` run is on: that run goes on once they have their picks, and needs no Go
+	const [lone] = asked;
+	const itself =
+		here !== undefined &&
+		home &&
+		blocked === null &&
+		extra.length === 0 &&
+		asked.length === 1 &&
+		lone?.cause === 'review' &&
+		picksAreEnough(personsOf(lone, open), { watching: here.watching, on: false }, handed?.feedback);
 	const again = links.canGo?.(card.id) === true ? null : handBackLine(handed);
 	const allSessions = new Set(sessions.flatMap((s) => stepIssues(s, open))).size;
 	const issues = allSessions === 1 ? '1 Open issue' : `${String(allSessions)} Open issues`;
@@ -3230,10 +3265,37 @@ function askedMove(
 					}),
 		after: html`${taken ?? ''}${notRunning(halt)}`
 	});
+	const settled = waits === null && allSettled;
+	// nothing is left but the Go, in the status box's words for it
+	const ready =
+		here !== undefined &&
+		blocked === null &&
+		waitsOn === null &&
+		(settled || (before.length === 0 && sessions.length > 0));
+	const said: Pick<MoveBox, 'who' | 'asks' | 'headline' | 'body' | 'steps'> = !itself
+		? {
+				who: 'you',
+				asks: true,
+				headline: ready ? 'Ready for the Go' : moveHeadline(before, gives),
+				steps: gives ? [...before, go] : before
+			}
+		: settled
+			? {
+					who: 'nightjar',
+					asks: false,
+					headline: 'Your picks are in',
+					body: html`<p>The running <code>--watch</code> starts a Feedback round from them by itself, so it needs no Go.</p>`,
+					steps: [...before, go]
+				}
+			: {
+					who: 'you',
+					asks: true,
+					headline: moveHeadline(before, false),
+					body: html`<p>Nightjar goes on by itself once your picks are sent, with no Go.</p>${taken ?? ''}`,
+					steps: before
+				};
 	return {
-		who: 'you',
-		asks: true,
-		headline: moveHeadline(before, gives),
+		...said,
 		facts: moveFacts(
 			card,
 			blocked === null ? cause : null,
@@ -3243,7 +3305,6 @@ function askedMove(
 			handed,
 			here === undefined ? undefined : `${FACTORY_PATH}?feature=${encodeURIComponent(card.id)}`
 		),
-		steps: gives ? [...before, go] : before,
 		...(here === undefined
 			? {}
 			: { holds: moves.flatMap((s) => (s.cause === 'review' ? personsOf(s, open) : [])) })
@@ -3320,8 +3381,8 @@ function stageOf(card: Card, standing: Standing): TrackStage {
 	return knownBuilt(card) ? 'building' : 'shelf';
 }
 
-// What the drawer says of the build under where it is, all a row leaves out: when its pull request opened or merged, the last run's time and cost, its Tickets, its runs, the Steps bar and the cost's split. `whole`: its Tickets and its cost are said for every Feature, in words where the page knows none, as the factory says them.
-function buildSection(card: Card, whole = false): Html {
+// What the drawer says of the build under where it is, all a row leaves out: when its pull request opened or merged, the last run's time and cost, its Tickets, its runs, the Steps bar and the cost's split. `whole`: its Tickets and its cost are said for every Feature, in words where the page knows none, as the factory says them. `costs` false leaves its cost out, where the Feature's own Details stand over it with the cost of each Build and of them all.
+function buildSection(card: Card, whole = false, costs = true): Html {
 	const run =
 		card.state === 'pull' || card.state === 'waiting'
 			? (card.done ?? card.earlier?.done)
@@ -3369,7 +3430,10 @@ function buildSection(card: Card, whole = false): Html {
 		run === undefined
 			? html``
 			: costFold(run.cost, foldKey('drawer', card.id, run.event.at), SPLIT_SUMMARY);
-	return buildFacts(facts, html`${bar}${runs}${split}`);
+	return buildFacts(
+		costs ? facts : facts.filter(([name]) => name !== 'Cost'),
+		html`${bar}${runs}${split}`
+	);
 }
 
 // What the drawer shows of one Feature, from what the page already holds: its title, whose move it is, its Open issues, where it is, and what is known of its build, the one in flight when a Slot holds it. A Feature the page reads from the Tracker (`data-read`) has its spec, Tickets and Logbook added when the drawer opens; the Feature page the box links to has the Logbook of any other.
@@ -3380,27 +3444,29 @@ function drawerHtml(card: Card, links: Links, halt: Halt): Html {
 	return html`<div data-drawer="${escape(card.id)}">${title}${moveBoxHtml(moveBox(card, links, halt))}${underTheMove(card, a.standing, links)}</div>`;
 }
 
-// What stands under the box of whose move it is, in the drawer and on the factory alike: the Open issues, where the Feature is, and its build. `whole` is the factory's: it says every fact in words, and `holds` are the issues its box takes the answer to, left out here.
-function underTheMove(
-	card: Card,
-	standing: Standing,
-	links: Links,
-	whole = false,
-	holds: readonly OpenIssue[] = []
-): Html {
-	const build =
-		standing === 'building' && card.state === 'building'
-			? detail(card, links)
-			: buildSection(card, whole);
+// What stands under the box of whose move it is in the drawer: the Open issues, where the Feature is, and its build. The factory has each in a tab of its own.
+const underTheMove = (card: Card, standing: Standing, links: Links): Html =>
+	html`${leftOpen(card)}${whereItIs(card, standing)}${buildNow(card, standing, links) ?? buildSection(card)}${conflictWorkLine(card.conflictWork)}`;
+
+// The failed Pull checks and the Open issues. `whole` is the factory's, and `holds` are the issues its box takes the answer to, left out here.
+function leftOpen(card: Card, whole = false, holds: readonly OpenIssue[] = []): Html {
 	const back = card.state === 'pull' ? card.back : card.state === 'waiting' ? card : undefined;
 	const pull = card.state === 'pull' ? card.url : card.pull?.url;
 	const open = (back?.handBack?.open ?? []).filter((i) => !holds.includes(i));
-	const issues = drawerIssues(card.id, open, pull, whole);
 	const lines = card.state === 'pull' ? card.open : card.pullState?.open;
-	const checks = failedChecksHtml(lines?.failing);
-	const waits = standing === 'waiting' || (card.state === 'pull' && asksOfYou(card));
-	return html`${checks}${issues}${trackHtml(stageOf(card, standing), waits, STANDING_WORDS)}${build}${conflictWorkLine(card.conflictWork)}`;
+	return html`${failedChecksHtml(lines?.failing)}${drawerIssues(card.id, open, pull, whole)}`;
 }
+
+const whereItIs = (card: Card, standing: Standing): Html =>
+	trackHtml(
+		stageOf(card, standing),
+		standing === 'waiting' || (card.state === 'pull' && asksOfYou(card)),
+		STANDING_WORDS
+	);
+
+// The build in flight; null for a Feature that is not building
+const buildNow = (card: Card, standing: Standing, links: Links, beside = false): Html | null =>
+	standing === 'building' && card.state === 'building' ? detail(card, links, beside) : null;
 
 // What a pull request's Conflict fixes came to, on a line of its own; nothing when none ran
 const conflictWorkLine = (work: ConflictWork | undefined): Html =>
@@ -3430,29 +3496,170 @@ function fleetActsHtml(
 	return joinHtml(offered.map(act));
 }
 
-// One Feature as the factory opens it, from the drawer's own parts, so it reads the same in both: what is asked first, whose move it is, and what stands under it. Its links stand at the head there, so the box has no foot. `offers` are the Fleet's actions on it, `writes` whether the page takes them, and `here` what settles its steps in the box. Undefined for a Feature the page has no card or no Standing for.
+// Where the open Feature's Logbook is read: in the repo it is built in, with that repo's links and pull requests
+interface BookAt {
+	readonly root: string;
+	readonly view: FactoryView;
+	readonly links: Links;
+	readonly code: PullsView | undefined;
+	// the repo's name, where it is not the Home repo
+	readonly repo: string | null;
+}
+
+// The repo at `named`, as a run recorded it; one built in from two folders is read where the Logbook of `feature` was written last (docs/adr/0065)
+function recordedRoot(
+	repos: readonly RecordedRepo[],
+	home: string,
+	named: (name: string) => boolean,
+	feature: string | null
+): string | null {
+	const roots = repos.filter((r) => r.root !== home && named(r.name)).map((r) => r.root);
+	if (feature === null || roots.length < 2) return roots[0] ?? null;
+	const lastAt = (root: string) => fileLogbook(root).read(feature)?.at(-1)?.at ?? '';
+	return roots.reduce((best, root) => (lastAt(root) > lastAt(best) ? root : best));
+}
+
+// Why the open Feature has no Logbook to read: it is in a repo (`elsewhere`) no run on this machine recorded, it was built on another machine, or nothing built it yet
+function noBookWords(card: Card | undefined, elsewhere: string | undefined): Html {
+	const why =
+		elsewhere !== undefined
+			? html`Its Logbook is in <code>${escape(elsewhere)}</code>, where no run on this machine has built, so there is no record to read here.`
+			: card !== undefined && knownBuilt(card)
+				? html`This machine has no Logbook of its build, so there is no record to read here.`
+				: html`Nightjar has recorded nothing for this Feature yet, so there is no record to read here.`;
+	return html`<p class="empty note">${why}</p>`;
+}
+
+// The Feature's Logbook as the factory's tabs draw it: each part as its own page does, worked out when the first of them is drawn, and its links to a place on that page leading to the place here (`placeHere`). Null where nothing is recorded and nothing builds.
+function openBook(
+	at: BookAt,
+	id: string,
+	tracker: TrackerLists | undefined,
+	ask: FactoryAsk
+): {
+	readonly tabs: OpenBook;
+	readonly book: LogbookView;
+	readonly shown: () => LogbookShown;
+} | null {
+	const book = readLogbook(at.root, id);
+	if (book.items.length === 0 && liveBuild(at.view, id) === null) return null;
+	let worked: LogbookShown | undefined;
+	const shown = () =>
+		(worked ??= logbookShown(
+			book,
+			at.view,
+			at.links,
+			undefined,
+			tracker,
+			undefined,
+			at.code,
+			false,
+			false,
+			undefined,
+			false,
+			reviewFixRounds(at.root)
+		));
+	const page = `/features/${encodeURIComponent(id)}?${at.repo === null ? '' : `repo=${encodeURIComponent(at.repo)}&`}from=factory`;
+	const here = (part: Html) =>
+		withPlaces(part, (name) =>
+			placeHere({ group: ask.group, feature: id, find: ask.find }, page, name)
+		);
+	return {
+		tabs: {
+			entries: book.items.length,
+			draw: {
+				summary: () => here(summaryPart(shown())),
+				entries: () => here(entriesPart(shown())),
+				details: () => here(detailsPart(shown()))
+			}
+		},
+		book,
+		shown
+	};
+}
+
+// A Feature the page has a Logbook of and no card: merged a while ago, closed, or on no list the page has read. Its box says which, as far as the Code host and the lists tell.
+function unlistedFeature(
+	id: string,
+	{ tabs, book, shown }: NonNullable<ReturnType<typeof openBook>>,
+	repo: string | null,
+	read: boolean,
+	reads: boolean
+): OpenFeature {
+	const { title, merged, folded, doing } = shown();
+	const last = folded.at(-1);
+	const stands =
+		merged !== null
+			? STATE_WORDS.merged
+			: doing !== null
+				? STATE_WORDS.building
+				: read
+					? 'On no list now'
+					: 'Not read yet';
+	const move =
+		merged !== null
+			? MERGED_MOVE
+			: doing !== null
+				? { headline: "Nightjar's move", body: html`<p>Nightjar is building it now.</p>` }
+				: {
+						headline: stands,
+						body: html`<p>${
+							read
+								? 'No list the page has read names this Feature: it may be closed, or not assigned to you.'
+								: 'The page has not read every list yet, so where it stands may still turn up.'
+						}${last === undefined ? '' : escape(` Its last Build: ${BUILD_STATE_WORDS[last.state]}.`)}</p>`
+					};
+	const opened = book.items
+		.flatMap((i) => (i.kind === 'decision' && i.entry.kind === 'pullOpened' ? [i.entry.url] : []))
+		.at(-1);
+	return {
+		asked: null,
+		move: moveBoxHtml({ who: null, ...move }),
+		under: html``,
+		where: merged === null ? html`` : trackHtml('merged', false, STANDING_WORDS),
+		facts: () => html``,
+		takeBack: html``,
+		acts: html``,
+		pull: merged?.url ?? opened,
+		reads,
+		book: tabs,
+		lacks: bookLacks(book),
+		unlisted: {
+			id,
+			title: title === undefined || title === '' ? null : title,
+			state: stands,
+			...(repo === null ? {} : { repo })
+		}
+	};
+}
+
+// One Feature as the factory opens it, from the drawer's own parts and its Logbook page's, so it reads the same in each: what is asked first, whose move it is, what stands under it, and its record. Its links stand at the head there, so the box has no foot. `offers` are the Fleet's actions on it, `writes` whether the page takes them, and `here` what settles its steps in the box. Undefined for a Feature the page has no card or no Standing for.
 function openedFeature(
-	all: Features,
+	card: Card | undefined,
 	links: Links,
 	halt: Halt,
-	id: string,
-	offers: (id: string) => readonly FleetAction[],
+	offered: readonly FleetAction[],
 	writes: boolean,
-	here: SettlesHere
+	here: SettlesHere,
+	book: OpenBook | null,
+	lacks: Html
 ): OpenFeature | undefined {
-	const card = cardsOf(all).find((c) => c.id === id);
 	const standing = card?.answer?.standing;
 	if (card === undefined || standing === undefined) return undefined;
 	const box = moveBox(card, links, halt, here);
-	const pull = card.state === 'pull' || card.state === 'merged' ? card.url : card.pull?.url;
 	return {
 		asked: askedFirst(box),
 		move: moveBoxHtml({ ...box, foot: [] }),
-		under: underTheMove(card, standing, links, true, box.holds),
+		under: leftOpen(card, true, box.holds),
+		where: whereItIs(card, standing),
+		facts: () =>
+			html`${buildNow(card, standing, links, book !== null) ?? buildSection(card, true, (book?.entries ?? 0) === 0)}${conflictWorkLine(card.conflictWork)}`,
 		takeBack: takeBackHtml(card, links),
-		acts: fleetActsHtml(card, links, offers(id), writes),
-		pull,
-		reads: card.opens === true
+		acts: fleetActsHtml(card, links, offered, writes),
+		pull: card.state === 'pull' || card.state === 'merged' ? card.url : card.pull?.url,
+		reads: card.opens === true,
+		book,
+		lacks
 	};
 }
 
@@ -5128,25 +5335,104 @@ export function drawFactory(
 		fleet
 	);
 	const home = homeNameOf(root, fleet);
+	const elsewhere = repoElsewhere(home, tracker?.last);
+	const wall = wallOf(all, askedOf(lists), elsewhere);
+	// where the Feature `id` has its Logbook; null for another repo no run has recorded
+	const bookAt = (id: string): BookAt | null => {
+		const repo = elsewhere(id);
+		if (repo === undefined) return { root, view, links, code, repo: null };
+		const at = recordedRoot(fleet.repos, root, (name) => sameRepo(name, repo), id);
+		if (at === null) return null;
+		const pulls = fleet.pullsOf?.(at, repo);
+		return {
+			root: at,
+			view: readFactory(at, {
+				...(fleet.alive === undefined ? {} : { alive: fleet.alive }),
+				now: () => fleet.now
+			}),
+			links: {
+				...(fleet.linksOf?.(at) ?? linksFor(at, null)),
+				fixesConflict: conflictsTaken(at, pulls),
+				otherRun: true
+			},
+			code: pulls,
+			repo: fleet.repos.find((r) => r.root === at)?.name ?? repo
+		};
+	};
 	// what settles the steps of the Feature `id` in its box; a guarded file's change is read from the branch its last build worked on
-	const here = (id: string): SettlesHere => ({
-		posts: fleet.replies === true,
-		sent: repliesNow(root, id),
-		change: (tripwire) => {
-			const at = (fileLogbook(root).read(id) ?? []).findLast((e) => e.kind === 'buildStarted');
-			return at?.kind !== 'buildStarted' || at.base === undefined
-				? null
-				: (fleet.changes?.({ branch: at.branch, base: at.base }, tripwire) ?? null);
-		}
-	});
+	const here = (id: string, at: BookAt | null, book: LogbookView | undefined): SettlesHere => {
+		const doing = at === null ? null : liveBuild(at.view, id);
+		const last =
+			book === undefined
+				? undefined
+				: buildsIn(book, doing === null ? null : aliveOf(doing)).at(-1);
+		return {
+			posts: fleet.replies === true,
+			sent: repliesNow(root, id),
+			change: (tripwire) => {
+				const began = (fileLogbook(root).read(id) ?? []).findLast((e) => e.kind === 'buildStarted');
+				return began?.kind !== 'buildStarted' || began.base === undefined
+					? null
+					: (fleet.changes?.({ branch: began.branch, base: began.base }, tripwire) ?? null);
+			},
+			watching: ['idle', 'watching'].includes(runState(view)),
+			red:
+				last === undefined || redCheckOf(last) === undefined
+					? null
+					: {
+							link: placeHere({ group: ask.group, feature: id, find: ask.find }, '', RED_CHECK),
+							branch: workBranchOf(last)
+						}
+		};
+	};
 	const halt = haltOf(view);
 	const offers = fleetOffers(repos, goes);
+	const onWall = (id: string) => wall.groups.some((g) => g.windows.some((w) => w.id === id));
+	const open = (id: string): OpenFeature | undefined => {
+		const card = cardsOf(all).find((c) => c.id === id);
+		const at = bookAt(id);
+		const read = at === null ? null : openBook(at, id, tracker, ask);
+		const lacks =
+			read === null
+				? noBookWords(card, at === null ? elsewhere(id) : undefined)
+				: bookLacks(read.book);
+		const opened = openedFeature(
+			card,
+			links,
+			halt,
+			offers(id),
+			fleet.actions === true,
+			here(id, at, read?.book),
+			read?.tabs ?? null,
+			lacks
+		);
+		if (opened !== undefined) return opened;
+		if (read !== null) {
+			const known = wall.groups.every((g) => g.lacks !== 'unread');
+			return unlistedFeature(id, read, at?.repo ?? null, known, opens);
+		}
+		// an item with the Go that a run will not build has a window, which says why, and no card
+		return onWall(id)
+			? {
+					asked: null,
+					move: html``,
+					under: html``,
+					where: html``,
+					facts: () => html``,
+					takeBack: html``,
+					acts: html``,
+					pull: undefined,
+					reads: opens,
+					book: null,
+					lacks
+				}
+			: undefined;
+	};
 	const shown = {
-		wall: wallOf(all, askedOf(lists), repoElsewhere(home, tracker?.last)),
+		wall,
 		// a Go taken back settles nothing, whatever an address from before it says
 		ask: { ...ask, after: ask.after.filter((id) => fleet.given?.has(id) === true) },
-		opened: (id: string) =>
-			openedFeature(all, links, halt, id, offers, fleet.actions === true, here(id)),
+		opened: open,
 		links,
 		run: runState(view),
 		building: all.building.length,
@@ -6598,6 +6884,25 @@ export function detailsPart({
 	return html`${buildsCard(folded)}${about}`;
 }
 
+// That a Logbook holds Sessions alone, as its builds are from before decisions were recorded
+const sessionsOnly = (book: LogbookView): Html =>
+	book.items.length > 0 && !book.recorded
+		? html`<p class="empty note">Builds before the Logbook did not record Nightjar's decisions, so this shows the Feature's Sessions only.</p>`
+		: html``;
+
+// A gap in the history is never silent: shown up top, not in the list
+const linesLost = (book: LogbookView): Html =>
+	book.unreadable !== undefined && book.unreadable > 0
+		? html`<p class="empty note">${book.unreadable} Logbook ${book.unreadable === 1 ? 'line' : 'lines'} unreadable</p>`
+		: html``;
+
+// What a Logbook lacks, in the page's own words
+const bookLacks = (book: LogbookView): Html => html`${linesLost(book)}${sessionsOnly(book)}`;
+
+// The branch that holds the work a failed check stopped, for the person to copy
+const workOnHtml = (branch: string): Html =>
+	html`The work it stopped is on ${copyable(branch, `Copy the branch ${branch}`)}`;
+
 // What the Logbook page shows, which each event brings again while the Feature builds: the heading, the status box, and the tabs over the four parts.
 export function logbookMain(...asked: Parameters<typeof logbookShown>): Html {
 	const shown = logbookShown(...asked);
@@ -6605,21 +6910,17 @@ export function logbookMain(...asked: Parameters<typeof logbookShown>): Html {
 	const { go, takesBack, onIt, asks } = shown;
 	const last = folded.at(-1);
 	const nothing = book.items.length === 0 && doing === null;
-	let note = html``;
+	let note: Html;
 	if (nothing) {
 		// with no title either, the page has never heard of the Feature: a wrong number, more often than one yet to be built
 		note =
 			title === undefined
 				? html`<p class="empty">Nightjar knows no Feature ${escape(namedId(book.feature, links))}: no list it read from the Tracker names it, and it has no Logbook on this machine. Check the number, or <a class="open" href="/#board">open the Board</a>.</p>`
 				: html`<p class="empty">Nightjar has recorded nothing for this Feature yet.</p>`;
-	} else if (book.items.length > 0 && !book.recorded) {
-		note = html`<p class="empty note">Builds before the Logbook did not record Nightjar's decisions, so this shows the Feature's Sessions only.</p>`;
+	} else {
+		note = sessionsOnly(book);
 	}
-	// a gap in the history is never silent: shown up top, not in the list
-	const lost =
-		book.unreadable !== undefined && book.unreadable > 0
-			? html`<p class="empty note">${book.unreadable} Logbook ${book.unreadable === 1 ? 'line' : 'lines'} unreadable</p>`
-			: html``;
+	const lost = linesLost(book);
 	const conflicts = conflictWork(latestPullBuilds(folded)) ?? undefined;
 	// the failed checks are those of the pull request the drawer lists them for, which another machine may have opened since the Logbook's
 	const stands = pullFacts(code, historiesOf(view)).get(book.feature);
@@ -6653,11 +6954,7 @@ export function logbookMain(...asked: Parameters<typeof logbookShown>): Html {
 					tracker: onIt,
 					asks,
 					start: startIt(),
-					...(status.workOn === undefined
-						? {}
-						: {
-								work: html`The work it stopped is on ${copyable(status.workOn, `Copy the branch ${status.workOn}`)}`
-							}),
+					...(status.workOn === undefined ? {} : { work: workOnHtml(status.workOn) }),
 					...(status.folds === undefined
 						? {}
 						: {
@@ -7053,15 +7350,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			: { ...links, named: (id) => (repoOfItem(id) === null ? idText(id) : named(id)) };
 	};
 	// Another repo the person's runs build in, by the name the Fleet gives it: only a recorded repo's root is ever read, never a path from the request. Null for a name no record holds.
-	// A repo built in from two folders has two roots by one name (docs/adr/0065): the one whose Logbook of `feature` was written last is read.
-	const otherRoot = (name: string, feature: string | null): string | null => {
-		const roots = (o.repos?.() ?? [])
-			.filter((r) => r.root !== o.root && r.name === name)
-			.map((r) => r.root);
-		if (feature === null || roots.length < 2) return roots[0] ?? null;
-		const lastAt = (root: string) => fileLogbook(root).read(feature)?.at(-1)?.at ?? '';
-		return roots.reduce((best, root) => (lastAt(root) > lastAt(best) ? root : best));
-	};
+	const otherRoot = (name: string, feature: string | null): string | null =>
+		recordedRoot(o.repos?.() ?? [], o.root, (recorded) => recorded === name, feature);
 	// The recorded repo a Feature of another repo of the GitHub owner lives and is built in, by its id `owner/name#N`; null for a Feature of the Home repo, or of a repo no run has recorded
 	const homeOf = (id: string): { readonly name: string; readonly root: string } | null => {
 		const named = repoOfItem(id)?.toLowerCase();
@@ -7981,6 +8271,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				o.feature,
 				links,
 				(id) => {
+					// the factory has the Logbook in tabs of its own (`in=factory`, src/browser/factory.ts)
+					if (searchOf(req.url).get('in') === 'factory') return '';
 					// a Feature built in another repo of the owner has its Logbook in that repo
 					const built = homeOf(id);
 					return built === null

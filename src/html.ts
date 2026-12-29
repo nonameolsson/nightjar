@@ -65,6 +65,10 @@ export const joinHtml = (parts: readonly Html[], separator: Html | '' = ''): Htm
 // Markup split at a marker of markup, such as a comment the page splits its panels at; each piece is markup as the whole was.
 export const splitHtml = (whole: Html, at: Html): Html[] => whole.split(at).map(markup);
 
+// Markup whose links to a place on its own page (`href="#name"`) lead elsewhere: `to` gives the attributes that stand for the `href`. Text holds no quote (`escape`), so none in it reads as a link.
+export const withPlaces = (whole: Html, to: (name: string) => Html): Html =>
+	markup(whole.replace(/(?<= )href="#([^"]+)"/g, (_, name: string) => to(name)));
+
 // Text with its `backticked` words as code; a backtick with no partner stays as it is.
 export const withCode = (text: string): Html => {
 	const parts: Html[] = [];

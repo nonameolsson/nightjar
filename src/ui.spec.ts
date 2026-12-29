@@ -1516,6 +1516,14 @@ describe('nightjar ui reads the Tracker', () => {
 				expect(html).toContain('href="/features/1"');
 			});
 
+			it('leaves the Logbook out for the factory, which has it in tabs of its own', async () => {
+				seed();
+				const got = await panel('1&in=factory');
+				expect(got.status).toBe(200);
+				expect(got.text).toContain('class="fold tickets"');
+				expect(got.text).not.toContain('class="fold logbook"');
+			});
+
 			it("opens a Session's Transcript from its entry in a tab of its own, escaped, and serves only that Session's Transcript", async () => {
 				seed();
 				const html = (await panel()).text;

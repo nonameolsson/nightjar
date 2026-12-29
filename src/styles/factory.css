@@ -120,8 +120,7 @@ body.factory { background: var(--bg); display: block; height: auto; min-height: 
 /* why the build stopped, whole and open where the drawer folds it: a long log scrolls in its own box, so the steps under it stay near */
 .fy-open .cause.whole { background: var(--bg); border: 1px solid var(--line-strong); border-radius: 6px; max-height: 16rem; overflow-y: auto; padding: var(--space-2) var(--space-3); }
 .fy-open .cause.whole:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-/* said once: the pull request's link stands in the box's facts, with its number, where they have it, and a lone step named as the heading keeps its name for a screen reader only */
-.fy-open:has(.move .dfacts [data-place="pull"]) .fy-links > li:has([data-place="pull"]) { display: none; }
+/* said once: a lone step named as the heading keeps its name for a screen reader only */
 .fy-open .dsteps > li:only-child[data-step="todo"] .dname:not(:has(> :not(code))) { clip-path: inset(50%); height: 1px; overflow: hidden; position: absolute; white-space: nowrap; width: 1px; }
 .fy-open > h2 { font-size: var(--text-2xl); line-height: 1.15; text-wrap: balance; }
 /* what the person just did, over the Feature that opened next, with the way to take a Go back */
@@ -132,6 +131,28 @@ body.factory { background: var(--bg); display: block; height: auto; min-height: 
 .fy-links { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); }
 .fy-links a { align-items: center; display: inline-flex; font-weight: 600; min-height: var(--press); }
 .fy-tolist { align-items: center; display: none; font-weight: 600; min-height: 44px; }
+/* the tabs over the open Feature's parts, the Logbook page's own row (logbook.css) as links: one row at every width, which scrolls sideways inside itself where it is too long, so the page never does. The rings stand inside it, as the row would cut them */
+.fy-open .lb-body .lb-tabs { flex-wrap: nowrap; gap: var(--space-1); overflow-x: auto; overscroll-behavior-x: contain; }
+.fy-open .lb-body .lb-tabs [role="tab"] { align-items: center; display: inline-flex; flex: none; gap: var(--space-1); padding-inline: var(--space-2_5); text-decoration: none; white-space: nowrap; }
+.fy-open .lb-body .lb-tabs [role="tab"]:focus-visible { outline-offset: -2px; }
+/* Your move still asks something: its own diamond beside the words that say so */
+.fy-asks { background: var(--ask); border-radius: 1px; flex: none; height: 9px; margin-inline: var(--space-0_5); transform: rotate(45deg); width: 9px; }
+/* what the record lacks, under the row, where a missing tab is looked for */
+.fy-open .lb-body > .note { margin: var(--space-3) 0 0; padding: 0; text-align: start; }
+/* the Logbook's cards keep their own spaces here, not those of the drawer's sections (drawer.css), and what the drawer knows besides follows them under a line */
+.fy-open#open .lb-panel > .wf-card:first-child { margin-top: 0; }
+.fy-open#open .lb-panel > .wf-card + .wf-card { margin-top: var(--space-4); }
+.fy-open#open .lb-panel > .wf-card > h3 { margin-top: var(--space-3_5); }
+.fy-open .lb-panel > .where + :is(.lb-figures, .lb-story) { margin-top: var(--space-5); }
+/* the pane is a column beside the list, so what a phone's window does to the Logbook's rows (phone.css) goes by the panel's own width here */
+.fy-open .lb-panel { container: book / inline-size; }
+@container book (max-width: 560px) {
+	.fy-open .lb-body .lb-part { align-items: flex-start; flex-direction: column; gap: 0; }
+	.fy-open .lb-body .lb-story .lb-said { text-align: left; }
+	.fy-open .lb-body .lb-builds { display: block; }
+	.fy-open .lb-body .lb-builds > li { display: flex; flex-wrap: wrap; gap: 0 var(--space-3); }
+	.fy-open .lb-body .lb-builds .lb-end { flex-basis: 100%; }
+}
 /* a step settled where it stands: the Feature page's checklist of Open issues, set in no further than its step, and a guarded change as its lines over Keep and Undo. A long line wraps, so the page never scrolls sideways, and a long change scrolls in its own box */
 .fy-open .lb-row { padding-inline: var(--space-3); }
 /* a field to write in, so its edge is Ink as the search's is, and the accent's while the person is in it, as on the Feature's page */
@@ -209,7 +230,7 @@ body.factory { background: var(--bg); display: block; height: auto; min-height: 
 	.fy-keys { display: none; }
 }
 @media (pointer: coarse) {
-	.fy-row, .fy-links a, .fy-rest a, .fy-open :is(.move, .fy-acts, .fy-did) :is(a.act, button.act, button.fact), .fy-find > input { min-height: 44px; }
+	.fy-row, .fy-links a, .fy-open .lb-body .lb-tabs [role="tab"], .fy-rest a, .fy-open :is(.move, .fy-acts, .fy-did) :is(a.act, button.act, button.fact), .fy-find > input { min-height: 44px; }
 	.fy-reads summary, .fy-open .next > summary { min-height: 44px; }
 	/* a short link in a line of the open Feature (its pull request, a Ticket's number, a waiting Ticket's too, the change itself, the thread under a question's Choices) takes a finger's height too; one in the words of a spec keeps its line */
 	.fy-open :is(.dfacts, .dline, .fy-did, .more, .tickets, .lb-via) a:any-link:not(.act), .fy-read a:any-link:not(.act, .endat, .md a) { align-items: center; display: inline-flex; margin-block: 0; min-height: 44px; min-width: 44px; padding-block: 0; }
@@ -224,6 +245,7 @@ body.factory { background: var(--bg); display: block; height: auto; min-height: 
 	.fy-pane { background: Canvas; border-color: CanvasText; }
 	.fy-mark, .fy-fill { background: CanvasText; }
 	.fy-win[aria-current] > .fy-pane { outline-color: CanvasText; }
+	.fy-asks { background: CanvasText; forced-color-adjust: none; }
 	.fy-row[aria-current] { outline: 2px solid CanvasText; outline-offset: -2px; }
 	.fy-win[data-window="yours"] > .fy-pane { background: Highlight; border-color: Highlight; }
 	.fy-win[data-window="yours"] .fy-mark { background: HighlightText; }

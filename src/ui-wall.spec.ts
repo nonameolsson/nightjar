@@ -397,10 +397,14 @@ describe('the place an address opens', () => {
 		const wanted = {
 			group: 'pull',
 			feature: 'o/other#12',
+			tab: 'entries',
+			part: 'build-2',
 			find: 'a & b "c"',
 			after: ['1', 'o/other#1']
 		} as const;
 		expect(ask(askQuery(wanted))).toEqual(wanted);
+		// a tab the page does not have, and a place no part of a Logbook goes by, are none
+		expect(ask('feature=1&tab=settle&part=%22%3E')).toMatchObject({ tab: null, part: null });
 		expect(askQuery({ group: null, feature: null, find: null })).toBe('');
 		expect(ask(`find=${'x'.repeat(201)}`).find).toBeNull();
 	});
