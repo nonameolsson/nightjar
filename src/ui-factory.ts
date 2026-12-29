@@ -1,8 +1,8 @@
 // The factory, a page of `nightjar ui` beside today's (docs/adr/0072): every Feature as one window on the wall (a phone has the quiet groups as counts), what waits on the person in butter, and under it the list of one group beside the open Feature. It draws the wall, the list and the place src/ui-wall.ts worked out, and the open Feature from the drawer's parts, which src/ui.ts hands it with its reads. It wears Dusk 2 whichever look today's page has.
 import { browserScript, joinScripts, MORPH_SCRIPT, serverValues } from './browser-script.js';
 import { HANDBOOK_PATH, handbookHref } from './handbook/handbook.js';
-import { escape, html, joinHtml, scriptElement, styleElement, type Html } from './html.js';
-import { PAGE_STYLESHEET } from './stylesheet.js';
+import { escape, html, joinHtml, scriptElement, type Html } from './html.js';
+import { PAGE_STYLE_LINK } from './stylesheet.js';
 import { CHANGELOG_PATH } from './ui-changelog.js';
 import { FEATURE_PATH } from './ui-feature.js';
 import { FLEET_POST_SCRIPT } from './ui-fleet.js';
@@ -482,7 +482,7 @@ export function factoryPage(repo: string, head: Html, shown: FactoryShown): stri
 <meta name="viewport" content="width=device-width, initial-scale=1">
 ${head}
 <title>nightjar: the factory</title>
-${styleElement(PAGE_STYLESHEET)}
+${PAGE_STYLE_LINK}
 </head>
 <body class="factory">
 <a class="skip" href="#factory">Skip to content</a>

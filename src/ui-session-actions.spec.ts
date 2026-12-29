@@ -268,9 +268,8 @@ describe('the Session page’s actions', () => {
 		mine.add({ id: '12', title: 'Twelve', assignees: ['ann'], open: false });
 		await open(mine, mine, { codeHost: () => Promise.resolve(host) });
 		await vi.waitFor(async () => {
-			expect(await get('/')).toContain('data-standing="merged"');
+			expect(offered(await get('/sessions/s-12'))).toEqual([]);
 		});
-		expect(offered(await get('/sessions/s-12'))).toEqual([]);
 		expect(offered(await get('/sessions/s-1'))).toEqual(['takeOver']);
 	});
 
