@@ -179,8 +179,8 @@ const NOTE_DENY = 'Bash(git * --output*)';
 // A note Workflow's Session writes its note and nothing else: Edit and Write only under NOTES_FOLDER, and Bash only for git's
 // read commands, as the repo's allowedCommands can write anywhere. dontAsk refuses every other write; the fixed deny rules stay, with NOTE_DENY beside them.
 export function noteSettings(): object {
-	return {
-		permissions: {
+	return sessionSettings(
+		{
 			defaultMode: 'dontAsk',
 			allow: [
 				'Read',
@@ -192,8 +192,9 @@ export function noteSettings(): object {
 				...READ_GIT
 			],
 			deny: [...DENY, NOTE_DENY]
-		}
-	};
+		},
+		SANDBOX
+	);
 }
 
 // The Preflight's settings take no argument, so nothing of a Workflow or factory.json can reach them: Read, Glob and Grep, in the sandbox every Session runs in.
