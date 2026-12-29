@@ -7,8 +7,9 @@ import type { EndedIn } from './ended-in.js';
 import { escape, html, joinHtml, type Html } from './html.js';
 import { offlineWords } from './offline.js';
 import { DEFAULT_COSTLY_SHARE, DEFAULT_STUCK_MINUTES } from './person-config.js';
-import { firstOpenIssueLine } from './review-choices.js';
-import { sameRepo } from './repo-line.js';
+import { firstOpenIssueLine, REVIEW_FOR_SESSION } from './review-choices.js';
+import { isSessions } from './step-words.js';
+import { repoOfItem, sameRepo } from './repo-line.js';
 import { NOT_ON_BOARD, REASON_MORE, reasonText, type Placed } from './ui-reasons.js';
 import type { Standing } from './standing.js';
 import type { ChecksWord, DraftWord, SweepRead, SweepRow, SweepsKnown } from './ui-sweeps.js';
@@ -31,6 +32,7 @@ import {
 	endedInHtml,
 	featureHref,
 	idHtml,
+	namedId,
 	safeUrl,
 	UNTITLED,
 	type Links
@@ -139,6 +141,10 @@ function knownTitle(feature: string, recorded: string | null, input: FleetInput)
 	const read = input.titles?.get(feature);
 	return read === undefined || read === '' ? null : read;
 }
+
+// A Feature's id on its line under the repo its Builds are in. A bare number in another repo's .factory/ is an issue of whichever Home repo its run started in, which nothing there says, so it names no repo.
+const lineId = (feature: string, repo: FleetRepo, links: Links): string =>
+	!repo.home && repoOfItem(feature) === null ? idText(feature) : namedId(feature, links);
 
 // The name a Feature goes by where a word must stand for it (a tooltip, a screen reader's label): its title, else its id, so a Feature never reads as a word that is not its name
 const titleOf = (feature: string, recorded: string | null, input: FleetInput): string =>
@@ -302,6 +308,17 @@ interface Shelved {
 	readonly repo: FleetRepo;
 	readonly lines: readonly Line[];
 	readonly latest: Line;
+}
+
+// The repos the Fleet lists, one entry for each name with every folder of it: a repo built in from a checkout and from Nightjar's own clone has two (docs/adr/0065), and is one repo to the person
+export function reposByName(repos: readonly FleetRepo[]): (readonly [FleetRepo, ...FleetRepo[]])[] {
+	const by = new Map<string, [FleetRepo, ...FleetRepo[]]>();
+	for (const r of repos) {
+		const same = by.get(r.name);
+		if (same === undefined) by.set(r.name, [r]);
+		else same.push(r);
+	}
+	return [...by.values()];
 }
 
 // A Feature's Builds, one Shelved per Feature in each repo, in the problems-first order of their latest Builds
@@ -544,10 +561,13 @@ const UNKNOWN_MOVE = 'Open its Logbook to see what failed, fix it, then give the
 function causeWhy(b: Build, told: string, openIssue: boolean, kin: Kin): Why {
 	const cause = causeOfBuild(b);
 	const batch = cause === null ? undefined : batchButton(cause.cause, kin);
+	const [step, ...more] = b.handBackSteps ?? [];
+	const forSession =
+		step !== undefined && more.length === 0 && isSessions(step, b.handed?.open ?? []);
 	return {
 		label: cause?.label ?? causeWords('unknown').label,
 		text: told,
-		move: cause?.move ?? UNKNOWN_MOVE,
+		move: forSession ? REVIEW_FOR_SESSION : (cause?.move ?? UNKNOWN_MOVE),
 		openIssue,
 		...(batch === undefined ? {} : { batch })
 	};
@@ -584,8 +604,8 @@ function whyLine(why: Why): Html {
 }
 
 // A Feature's id on its line, a link to the Tracker that opens in a new tab, which a screen reader hears and the opens-elsewhere arrow shows
-function idLink(feature: string, links: Links): Html {
-	const text = escape(idText(feature));
+function idLink(feature: string, repo: FleetRepo, links: Links): Html {
+	const text = escape(lineId(feature, repo, links));
 	const href = links.issue(feature);
 	return href === null
 		? text
@@ -698,7 +718,7 @@ function featureLines(
 	return joinHtml([
 		html`<tr class="fline" data-fline="${escape(s.key)}" data-lstate="${b.state}" data-repo="${escape(repo.name)}" data-feature="${escape(b.feature)}" data-nth="${b.nth}"${troubles.length === 0 ? html`` : html` data-trouble="${escape(troubles.join(' '))}"`}${toLookAt(s.latest) ? ' data-look' : ''}${standing === null ? html`` : html` data-standing="${standing}"`}${bases.length === 0 ? html`` : html` data-bases="${escape(bases.join(' '))}"`}${b.startedAt === null ? html`` : html` data-started="${escape(b.startedAt)}"`}${sweep === null ? html`` : html` data-sweep="${escape(sweep)}"`}>`,
 		html`<td class="col-bstate"><div class="cell">${toggle}<span>${stateHtml(b, troubles, input)}</span></div></td>`,
-		html`<td class="col-id">${idLink(b.feature, input.links)}</td>`,
+		html`<td class="col-id">${idLink(b.feature, repo, input.links)}</td>`,
 		html`<td class="col-title"><div class="cell">${nameHtml(b.feature, b.title, input, book)}${subtitle}</div></td>`,
 		html`<td class="col-run">${runHtml(s)}</td>`,
 		html`<td${said === null ? (stepsStand ? ' class="col-steps"' : '') : ' class="col-state"'}>${said === null ? (stepsStand ? steps : html``) : standingHtml(b.state, said, input, factsHtml, s.lines)}${said === null ? factsHtml : html``}</td>`,
@@ -791,12 +811,17 @@ function strip(shelved: readonly Shelved[], input: FleetInput): Html {
 	const toggle = (state: BuildState, words: Html) =>
 		html`<button type="button" class="stat" data-stat="${state}" data-fchip="${state}" aria-pressed="false"><span>${words}</span> <b>${count(state)}</b></button>`;
 	const total = input.repos.reduce((sum, r) => sum + r.spentTodayUsd, 0);
+	const named = reposByName(input.repos).map((same) => ({
+		name: same[0].name,
+		spentTodayUsd: same.reduce((sum, r) => sum + r.spentTodayUsd, 0),
+		missing: same.every((r) => r.problem === 'missing')
+	}));
 	const spent = joinHtml(
-		[...input.repos]
+		named
 			.sort((a, b) => b.spentTodayUsd - a.spentTodayUsd || a.name.localeCompare(b.name))
 			.map(
 				(r) =>
-					html`<li data-repo="${escape(r.name)}"><span class="clip" title="${escape(r.name)}">${escape(r.name)}</span> <b>${r.problem === 'missing' ? html`missing` : escape(dollars(r.spentTodayUsd))}</b></li>`
+					html`<li data-repo="${escape(r.name)}"><span class="clip" title="${escape(r.name)}">${escape(r.name)}</span> <b>${r.missing ? html`missing` : escape(dollars(r.spentTodayUsd))}</b></li>`
 			)
 	);
 	const noted = joinHtml(
@@ -818,9 +843,9 @@ function strip(shelved: readonly Shelved[], input: FleetInput): Html {
 		html`</div><div class="facts">`,
 		html`<div class="stat" data-stat="failed"${failed > 0 ? ' data-hot' : ''}><span>failed in the last 24 hours</span> <b>${failed > 0 ? html`<i class="bmark" data-bstate="failed" aria-hidden="true"></i>` : html``}${failed}</b></div>`,
 		// with one repo its spend is the total, so there is nothing to open
-		input.repos.length === 1
+		named.length === 1
 			? html`<div class="stat" data-stat="spent"><span>spent today</span> <b>${escape(dollars(total))}</b></div>`
-			: html`<div class="stat" data-stat="spent"><details class="spend" data-key="fleet-spend"><summary data-fold="fleet-spend"><span>spent today</span> <b>${escape(dollars(total))}</b> <small>across ${input.repos.length} repos</small></summary><ul>${spent}</ul></details></div>`,
+			: html`<div class="stat" data-stat="spent"><details class="spend" data-key="fleet-spend"><summary data-fold="fleet-spend"><span>spent today</span> <b>${escape(dollars(total))}</b> <small>across ${named.length} repos</small></summary><ul>${spent}</ul></details></div>`,
 		html`</div></div>${noted}</section>`
 	]);
 }
@@ -868,7 +893,9 @@ function filters(
 	const features = [...titles]
 		.map(([id, title]): [string, string] => [
 			id,
-			title === '' ? `${idText(id)} (${UNTITLED})` : `${idText(id)} ${title}`
+			title === ''
+				? `${namedId(id, input.links)} (${UNTITLED})`
+				: `${namedId(id, input.links)} ${title}`
 		])
 		.sort((a, b) => natural(a[1], b[1]));
 	const bases = [
@@ -882,7 +909,10 @@ function filters(
 					html`sweep`,
 					html`Sweep`,
 					html`Any Sweep`,
-					sweeps.map((s): [string, string] => [s.id, `${idText(s.id)} ${s.title}`.trim()])
+					sweeps.map((s): [string, string] => [
+						s.id,
+						`${namedId(s.id, input.links)} ${s.title}`.trim()
+					])
 				);
 	const repoMenu = menu(
 		html`repo`,
@@ -890,7 +920,7 @@ function filters(
 		html`Any repo`,
 		repos.map((r) => [r, r])
 	);
-	const outside = input.repos.length > 1;
+	const outside = repos.length > 1;
 	return {
 		repo: outside ? repoMenu : html``,
 		more: joinHtml([
@@ -1025,13 +1055,13 @@ function sweepGrid(sweep: SweepRead, lines: readonly Line[], input: FleetInput):
 			(name) => html`<th>${name}</th>`
 		)
 	);
-	const title = sweep.title === '' ? idText(sweep.id) : sweep.title;
+	const title = sweep.title === '' ? namedId(sweep.id, input.links) : sweep.title;
 	return joinHtml([
-		html`<section class="sweepgrid" data-sweepgrid="${escape(sweep.id)}" aria-label="Sweep ${escape(idText(sweep.id))}">`,
+		html`<section class="sweepgrid" data-sweepgrid="${escape(sweep.id)}" aria-label="Sweep ${escape(namedId(sweep.id, input.links))}">`,
 		html`<h3>${idHtml(sweep.id, input.links)} <span class="clip" title="${escape(title)}">${escape(title)}</span> <small>${count}${out === 0 ? html`` : html`, ${out} no longer in the Sweep`}</small></h3>`,
 		sweep.rows.length === 0
 			? html`<p class="empty">no Feature under it yet: run <code>nightjar sweep</code></p>`
-			: html`<div class="scroll" tabindex="0" role="region" aria-label="Sweep ${escape(idText(sweep.id))} by repo"><table><thead><tr>${head}</tr></thead><tbody>${joinHtml(
+			: html`<div class="scroll" tabindex="0" role="region" aria-label="Sweep ${escape(namedId(sweep.id, input.links))} by repo"><table><thead><tr>${head}</tr></thead><tbody>${joinHtml(
 					entries.map((e) => gridRow(e.row, e.latest, e.repo, input))
 				)}</tbody></table></div>`,
 		html`</section>`
@@ -1082,7 +1112,7 @@ function shelf(
 	);
 	return joinHtml([
 		html`<section class="shelf" data-shelf="${escape(repo.name)}" aria-label="${escape(repo.name)}">`,
-		input.repos.length === 1
+		reposByName(input.repos).length === 1
 			? html``
 			: html`<h3><span class="clip" title="${escape(repo.name)}">${escape(repo.name)}</span> <small>${said}</small></h3>`,
 		html`<div class="scroll" tabindex="0" role="region" aria-label="Features of ${escape(repo.name)}"><table><thead><tr>${head}</tr></thead><tbody>${lines}</tbody></table></div>`,
@@ -1127,10 +1157,10 @@ export function fleetPanel(input: FleetInput): Html {
 	// the Builds of the Features in play, which the filter menus list
 	const playing = shelved.flatMap((s) => s.lines);
 	// the repos in the order of their first Feature, which is the worst trouble each holds
-	const repos = [...new Set(shelved.map((s) => s.repo))];
+	const repos = reposByName(shelved.map((s) => s.repo)).map((same) => same[0]);
 	let start = 0;
 	const shelves = repos.map((repo) => {
-		const own = shelved.filter((s) => s.repo === repo);
+		const own = shelved.filter((s) => s.repo.name === repo.name);
 		const html = shelf(repo, own, start, input, sweepOf, context, kin);
 		start += own.length;
 		return html;

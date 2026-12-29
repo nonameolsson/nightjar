@@ -1,6 +1,15 @@
 # Words you'll meet
 
-Nightjar uses a few words in an exact sense. You will see them in the terminal, on your Tracker and in [`nightjar ui`](reference/cli.md#nightjar-ui), so here they are in one line each, with a link to the Article that explains them. On the docs site and in the Handbook of [`nightjar ui`](reference/cli.md#nightjar-ui), each of these words has a dotted underline the first time a section uses it: point at it, focus it or tap it to see what it means, and follow it to land on its entry here. Your browser's Back button returns you to where you were reading. A word you have looked up before turns quieter, so the new ones stand out. A new reader starts with [What Nightjar solves](learn/what-nightjar-solves.md). The full list is in [GLOSSARY.md](../../GLOSSARY.md).
+Nightjar uses a few words in an exact sense. You will see them in the terminal, on your Tracker and in [`nightjar ui`](reference/cli.md#nightjar-ui). Each has a short entry here, with a link to the Article that explains it.
+
+If you are new, start with [What Nightjar solves](learn/what-nightjar-solves.md). The full list of words is in [GLOSSARY.md](../../GLOSSARY.md).
+
+On the web and in the docs of [`nightjar ui`](reference/cli.md#nightjar-ui), a word has a dotted underline the first time a section uses it:
+
+- **To see what it means**, point at it, focus it or tap it.
+- **To read its entry here**, follow it. Your browser's Back button returns you to where you were reading.
+
+A word you have looked up before turns quieter, so the new ones stand out.
 
 The entries follow the order of the Learn Articles, so a word sits with the Article that explains it.
 
@@ -8,14 +17,14 @@ The entries follow the order of the Learn Articles, so a word sits with the Arti
 
 - **Feature**: one piece of work you want built, written as an issue (or an Azure DevOps work item) with a spec. It becomes one branch and one draft pull request. See [Features and Tickets](learn/features-and-tickets.md).
 - **Ticket**: one small step of a Feature, written as a sub-issue (a child work item on Azure DevOps). Nightjar builds each Ticket as one commit. See [Features and Tickets](learn/features-and-tickets.md).
-- **Lone issue**: an issue with no sub-issues. Nightjar builds it as a Feature of one Ticket. Handy for small jobs. See [Features and Tickets](learn/features-and-tickets.md#a-lone-issue-for-a-small-job).
+- **Lone issue**: an issue with no sub-issues, handy for a small job. Nightjar builds it as a Feature of one Ticket. See [Features and Tickets](learn/features-and-tickets.md#a-lone-issue-for-a-small-job).
 - **Build order**: the order Nightjar builds a Feature's Tickets in. Tickets that block others come first. See [Features and Tickets](learn/features-and-tickets.md#the-build-order).
 - **Tracker**: where your Features and Tickets live: GitHub Issues or Azure DevOps Boards. See [Features and Tickets](learn/features-and-tickets.md#where-the-work-lives-the-tracker-and-the-code-host).
 - **Code host**: where the branch is pushed and the draft pull request opens: GitHub or Azure Repos. It can differ from the Tracker. See [Features and Tickets](learn/features-and-tickets.md#where-the-work-lives-the-tracker-and-the-code-host).
 
 ## Signals and the Go
 
-- **Signal**: a mark on a Feature or Ticket. On GitHub it is a label; on Azure DevOps, a tag. You and Nightjar steer a build with them. See [Signals and the Go](learn/signals-and-the-go.md).
+- **Signal**: a mark on a Feature or Ticket: a label on GitHub, a tag on Azure DevOps. You and Nightjar steer a build with them. See [Signals and the Go](learn/signals-and-the-go.md).
 - **Go**: the Signal you put on a Feature to say "build this". See [Signals and the Go](learn/signals-and-the-go.md#the-go-build-this).
 - **hand back**: what Nightjar does when it puts needs info or needs a person on a Feature and stops, so the Feature waits on you. See [Signals and the Go](learn/signals-and-the-go.md#needs-info-and-needs-a-person-nightjar-hands-it-back).
 - **Trusted comment**: a comment on a Feature or Ticket from an author Nightjar trusts, so it reaches the Coding agent. No other comment does. See [Signals and the Go](learn/signals-and-the-go.md#trusted-comments-whose-answer-reaches-the-agent).
@@ -71,8 +80,8 @@ The entries follow the order of the Learn Articles, so a word sits with the Arti
 - **Pull checks**: the checks your Code host runs on the draft pull request, apart from your repo's check. See [Talk back on the draft](learn/talk-back.md#pull-checks-your-ci-on-the-draft).
 - **Pull-check fix**: a Session that fixes failed Pull checks on Nightjar's own draft, under [`--watch`](reference/cli.md#nightjar-build), where you turn it on. See [Talk back on the draft](learn/talk-back.md#a-pull-check-fix-nightjar-mends-its-own-red-draft).
 - **Conflict fix**: a Session that resolves merge conflicts between Nightjar's own draft and its base, under [`--watch`](reference/cli.md#nightjar-build), where you turn it on. See [Talk back on the draft](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in).
-- **Merge order**: the order in which Nightjar suggests you merge its open pull requests in a repo. It also says which draft gets the next Conflict fix. See [Talk back on the draft](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in), and [where the Board shows it](ui.md#the-merge-order).
-- **Conflict work**: what a pull request's Conflict fixes came to: how many ran, what they cost, and how many gave up. See [Conflict work](ui.md#conflict-work).
+- **Merge order**: the order in which Nightjar suggests you merge its open pull requests in a repo, which also says which draft gets the next Conflict fix. See [Talk back on the draft](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in), and [where the Board shows it](ui.md#the-merge-order).
+- **Conflict work**: what a pull request's Conflict fixes came to: how many ran, what they cost, and how many gave up. See [Conflict work](feature-page.md#conflict-work).
 - **Merged**: a Feature whose pull request a person merged, so its work is on the base and nothing waits on anyone. See [Talk back on the draft](learn/talk-back.md#merged-the-wait-is-over).
 
 ## The Review

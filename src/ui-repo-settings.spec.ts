@@ -86,6 +86,13 @@ const fieldsOf = (doc: Doc) =>
 	[...(partOf(doc)?.querySelectorAll('input, textarea') ?? [])].map((f) => f.getAttribute('name'));
 
 describe('Repo settings as a form', () => {
+	it('links the steps of a change in the Article of the Settings page', () => {
+		const link = [...(partOf(page())?.querySelectorAll('a') ?? [])].find(
+			(a) => a.textContent === 'See each step'
+		);
+		expect(link?.getAttribute('href')).toMatch(/^\/docs\/settings-page\?.*#change-repo-settings$/);
+	});
+
 	it('has a field for each simple key, each with its name, description and default', () => {
 		const doc = page();
 		expect(fieldsOf(doc).sort()).toEqual([...REPO_KEYS].sort());

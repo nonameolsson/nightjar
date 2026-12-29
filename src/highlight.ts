@@ -1,9 +1,9 @@
-// Code as the Session page shows it, in monochrome: text in, escaped HTML out, with a span around each string, comment, number and keyword. The same for every language: it never picks one from a file extension (CODING_STANDARDS.md, "No toolchain assumed"), only the marks most languages share. The stylesheet tells the kinds apart by ink strength, weight and italic, never by a hue (DESIGN.md).
+// Code as the Session page and an Article show it: text in, escaped HTML out, with a span around each string, comment, number and keyword. The same for every language: it never picks one from a file extension (CODING_STANDARDS.md, "No toolchain assumed"), only the marks most languages share. The page's stylesheet tells the kinds apart by ink strength, weight and italic, never by a hue (DESIGN.md); the docs site's gives each a color.
 // The text is escaped before anything else is added, so a span is the only markup it makes. A token never crosses a line break: a string or comment left open at a line's end runs to that line's end.
 
 import { escape, html, joinHtml, type Html } from './html.js';
 
-type Kind = 'string' | 'comment' | 'number' | 'keyword';
+type Kind = 'key' | 'flag' | 'string' | 'comment' | 'number' | 'keyword';
 
 // Words that mean the same in most languages, and in shell.
 const KEYWORDS: ReadonlySet<string> = new Set([
@@ -59,6 +59,9 @@ const NUMBER = /(?:0[xX][0-9a-fA-F_]+|\d[\d_]*(?:\.\d+)?(?:[eE][+-]?\d+)?)(?![\p
 // a command's flag, which is no keyword and no number: `--from`, `-n`
 const FLAG = /--?[A-Za-z][\w-]*/y;
 
+// what follows a JSON object's key
+const KEY_END = /^\s*:/;
+
 const token = (kind: Kind, text: string) => html`<span class="tk-${kind}">${escape(text)}</span>`;
 
 const matchAt = (re: RegExp, text: string, at: number): string | null => {
@@ -83,7 +86,14 @@ function stringEnd(text: string, at: number): number {
 	return text.length;
 }
 
-function highlightLine(text: string): Html {
+interface Marks {
+	// a string before a colon is a key and not a value, for text known to be JSON
+	readonly keys?: boolean;
+	// a flag such as `--from` takes a span, for a command that wraps but not inside one
+	readonly flags?: boolean;
+}
+
+function highlightLine(text: string, { keys = false, flags = false }: Marks): Html {
 	const parts: Html[] = [];
 	let plain = '';
 	const flush = () => {
@@ -106,9 +116,10 @@ function highlightLine(text: string): Html {
 		// `#` opens a comment at a line's start or after a space, not inside `a#b` or `#fff` after a word
 		else if (c === '#' && (prev === '' || /\s/.test(prev))) i = emit('comment', text.length, i);
 		// an apostrophe inside a word (`don't`) is no quote
-		else if (c === '"' || c === '`' || (c === "'" && !WORD_CHAR.test(prev)))
-			i = emit('string', stringEnd(text, i), i);
-		else if (WORD_CHAR.test(c)) {
+		else if (c === '"' || c === '`' || (c === "'" && !WORD_CHAR.test(prev))) {
+			const end = stringEnd(text, i);
+			i = emit(keys && KEY_END.test(text.slice(end)) ? 'key' : 'string', end, i);
+		} else if (WORD_CHAR.test(c)) {
 			const number = /\d/.test(c) ? matchAt(NUMBER, text, i) : null;
 			if (number !== null) i = emit('number', i + number.length, i);
 			else {
@@ -122,15 +133,21 @@ function highlightLine(text: string): Html {
 			}
 		} else {
 			const flag = c === '-' && (prev === '' || /\s/.test(prev)) ? matchAt(FLAG, text, i) : null;
-			plain += flag ?? c;
-			i += flag?.length ?? 1;
+			if (flags && flag !== null) i = emit('flag', i + flag.length, i);
+			else {
+				plain += flag ?? c;
+				i += flag?.length ?? 1;
+			}
 		}
 	}
 	flush();
 	return joinHtml(parts);
 }
 
-// Text as highlighted, escaped markup, line by line.
-export function highlight(text: string): Html {
-	return joinHtml(text.split('\n').map(highlightLine), html`\n`);
+// Text as highlighted, escaped markup, line by line. `marks` adds what only a known language has.
+export function highlight(text: string, marks: Marks = {}): Html {
+	return joinHtml(
+		text.split('\n').map((line) => highlightLine(line, marks)),
+		html`\n`
+	);
 }

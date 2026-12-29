@@ -19,7 +19,7 @@ Each line is one Feature, on its repo's shelf. It names two states: how Nightjar
 - **Marks**: one for each Build, oldest first, the latest underlined. Each is **Queued**, **Building**, **Handed back**, **Draft opened**, **Failed**, **Stopped** or **Paused** ([what each leads to](#what-each-build-state-leads-to)).
 - **Builds history**: open the line with the arrow at its start. It gives each Build's length and the reason it ended, and links to the Session that ended it.
 - **When**: how long ago the latest Build ended, or how long it has run.
-- **Standing**: blank where it would only repeat the Build's state. A short grey phrase says why the Feature stands there, such as "Queue · it has the Go". While a Workflow runs, it names the Step.
+- **Standing**: a short grey phrase that says why the Feature stands there, such as "Queue · it has the Go". While a Workflow runs, it names the Step, and it is blank where it would only repeat the Build's state.
 - **Cost**: `~` marks an estimate that includes the Session in flight. "—" means no Session has a cost yet.
 - **Pull request** and the Feature's id: each opens in a new tab.
 
@@ -33,17 +33,30 @@ A Feature leaves once its latest Build opened a draft, or its draft merged. It a
 
 ## What each Build state leads to
 
-A Build's mark is a line shape. A filled shape is always a Standing. The Board's cards show the same Build as [Last Build](ui.md#last-build). Which Standing follows depends on the Feature's Signal and its pull request.
+A Build's mark is a line shape. A filled shape is always a Standing. The Board's cards show the same Build as [Last Build](ui.md#last-build).
 
 | Build state | Mark | Standings it can lead to |
-|---|---|---|
-| Queued | three dots in a row | **Queue** while it carries the Go |
-| Building | an open arc | **Building** while a Slot holds it |
-| Handed back | a return arrow | **Waiting on you** while a Signal asks for you and no pull request is open. **Pull request** while its pull request is open. **Queue** once it carries the Go. **Merged** once its pull request merges. **Shelf** when no Signal is on it |
-| Draft opened | an arrow up from a line | **Pull request** while its draft is open. **Merged** once it merges. **Waiting on you** when a Signal asks for you and no pull request is open. **Queue** once it carries the Go. **Shelf** once its pull request closed unmerged |
-| Failed | a cross | **Waiting on you** while it has no Go. **Queue** once it carries the Go. **Pull request** when a Signal asks for you and its pull request is open. **Merged** once its pull request merges |
-| Stopped | a short bar | **Waiting on you** while a Signal asks for you and no pull request is open. **Pull request** while its pull request is open. **Queue** once it carries the Go. **Merged** once its pull request merges. **Shelf** when no Signal is on it |
-| Paused | two strokes | **Waiting on you** while a Signal asks for you and no pull request is open. **Pull request** while its pull request is open. **Queue** once it carries the Go. **Merged** once its pull request merges. **Shelf** when no Signal is on it |
+| --- | --- | --- |
+| Queued | three dots in a row | **Queue** |
+| Building | an open arc | **Building** |
+| Handed back | a return arrow | **Waiting on you**, **Pull request**, **Queue**, **Merged**, **Shelf** |
+| Draft opened | an arrow up from a line | **Pull request**, **Merged**, **Waiting on you**, **Queue**, **Shelf** |
+| Failed | a cross | **Waiting on you**, **Queue**, **Pull request**, **Merged** |
+| Stopped | a short bar | **Waiting on you**, **Pull request**, **Queue**, **Merged**, **Shelf** |
+| Paused | two strokes | **Waiting on you**, **Pull request**, **Queue**, **Merged**, **Shelf** |
+
+Which of them it is depends on the Feature's Signal and its pull request:
+
+| Standing | When |
+| --- | --- |
+| **Queue** | It carries the Go |
+| **Building** | A Slot holds it |
+| **Pull request** | Its pull request is open |
+| **Merged** | Its pull request merged |
+| **Waiting on you** | A Signal asks for you, and no pull request is open |
+| **Shelf** | No Signal is on it, or its draft closed unmerged |
+
+After a **Failed** Build two of these differ. The Feature is **Waiting on you** as long as it has no Go, and **Pull request** only when a Signal asks for you too.
 
 ## Why a Build ended, and what to do
 
@@ -55,7 +68,7 @@ A line whose latest Build Failed or was Handed back has a row under it: the [Cau
 A Build that is still running gets a row when it may need you:
 
 - **Stuck**: it has written nothing for your [Stuck time](settings.md). Open its Logbook, and Stop it if it hangs.
-- **Costly**: it is close to its cap. Stop it, or let it run on. At its cap, Nightjar hands it back to you.
+- **Costly**: it is close to its cap, where Nightjar hands it back to you. Stop it, or let it run on.
 
 ## The health strip and filters
 

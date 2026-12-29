@@ -133,7 +133,8 @@ export async function runUiCommand(argv: readonly string[], host: UiHost): Promi
 				return {
 					questions: (pull, scope) => codeHost.questions?.(pull, scope) ?? Promise.resolve([]),
 					answer: (pull, question, body) =>
-						codeHost.answer?.(pull, question, body) ?? Promise.resolve()
+						codeHost.answer?.(pull, question, body) ?? Promise.resolve(),
+					comment: (pull, body) => codeHost.comment(pull, body)
 				};
 			},
 			// the Survey tab's Make this the Feature makes a candidate's Feature and its Tickets, with no Signal, as `nightjar create` does; a Tracker that cannot make one is said on each card

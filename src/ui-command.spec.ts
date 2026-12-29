@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { USAGE } from './args.js';
 import { FakeGitHub } from './github/fake-github.js';
+import { answerKey } from './step-state.js';
 import { fileLogbook } from './logbook.js';
 import { runNightjar } from './main.js';
 import { statusFile } from './fakes/status.js';
@@ -272,6 +273,68 @@ describe('nightjar ui', () => {
 		// one edit of the note Nightjar wrote, which notifies no one
 		expect(github.writes()).toMatchObject([{ method: 'PATCH' }]);
 		expect(String(github.writes()[0]?.fields.body)).toContain('2. ☑ **Keep or undo');
+		stop.abort();
+		expect(await done).toBe(0);
+	});
+
+	it('posts an answer in words to an issue with no Choices as a comment on the pull request', async () => {
+		writeFileSync(
+			join(dir, 'factory.json'),
+			JSON.stringify({
+				tracker: { type: 'github', repo: 'o/app' },
+				codeHost: { type: 'github', repo: 'o/app' },
+				check: 'npm test',
+				allowedCommands: ['npm test']
+			})
+		);
+		const github = new FakeGitHub('o/app', 'ann');
+		const feature = github.issue({
+			title: 'Export CSV',
+			body: '',
+			state: 'open',
+			labels: ['ready-for-human'],
+			assignees: ['ann']
+		});
+		const id = String(feature);
+		const issue = { text: 'Say why it is 30 days.', fix: 'person' } as const;
+		const book = fileLogbook(dir);
+		const at = '2026-10-30T08:00:00.000Z';
+		book.write({
+			at,
+			feature: id,
+			kind: 'buildStarted',
+			by: 'go',
+			branch: 'factory/1',
+			base: 'main',
+			workflow: null
+		});
+		// GitHub takes a pull request's comments as an issue's
+		const pull = github.issue({
+			title: 'Export CSV',
+			body: '',
+			state: 'open',
+			labels: [],
+			assignees: []
+		});
+		const url = `https://github.com/o/app/pull/${String(pull)}`;
+		book.write({ at, feature: id, kind: 'pullOpened', url, created: true });
+		book.write({ at, feature: id, kind: 'handed', to: 'human', why: 'w', open: [issue] });
+		const stop = new AbortController();
+		const done = runNightjar(['ui', '--port', '0'], {
+			...host(dir),
+			env: { PATH: process.env.PATH, XDG_CONFIG_HOME: dir },
+			gh: github.gh,
+			stop: stop.signal
+		});
+		await listening();
+		const answer = await fetch(
+			`http://127.0.0.1:${String(servedPort())}/features/${id}/reply?question=${encodeURIComponent(answerKey(issue))}`,
+			{ method: 'POST', body: '{"letter":"","note":"The law asks for it."}' }
+		);
+		expect(await answer.text()).toBe('{"ok":true,"said":"The law asks for it."}');
+		expect(github.writes()).toMatchObject([
+			{ method: 'POST', fields: { body: '> Say why it is 30 days.\n\nThe law asks for it.' } }
+		]);
 		stop.abort();
 		expect(await done).toBe(0);
 	});

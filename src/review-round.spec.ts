@@ -159,6 +159,16 @@ describe('reviewRound', () => {
 		summaries: ['Started on it.']
 	};
 
+	it("tells its Session when the issues are an earlier build's, and says nothing of it otherwise", async () => {
+		const carried = harness();
+		await carried.run({ carried: true });
+		expect(carried.requests[0]?.carried).toBe(true);
+
+		const own = harness();
+		await own.run();
+		expect(own.requests[0]).not.toHaveProperty('carried');
+	});
+
 	describe('paused', () => {
 		it('ends on the daily limit before any Session starts', async () => {
 			const h = harness();

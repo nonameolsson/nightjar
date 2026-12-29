@@ -1,6 +1,7 @@
 @media (pointer: coarse) {
 	th button, .side a, .side .hb-sections a, .hb-more button, .hb-search-open, .hb-search-close, .hb-toc > summary, .trail a, .chips button, .fleet .fpick select, button.copy, button.fold, a.act, button.act, .table td.col-outcome .act, button.fact, .side-menu, button.how-open, button.stat, .fleetstrip details.spend summary, a.open, a.count, button.open, button.close, .fstep, .dimore a, .move :is(a.act, button.act, button.fact), .criteria summary, .raw > summary, .cost summary, .log summary, .log .out summary, .book summary, .lb-body .lb-tabs [role="tab"], .lb-more > summary, .lb-reply a.ext, .lb-answer .lb-picks label, .lb-sendall button, .lb-steps a.lb-to, .lb-standing .lb-do :is(a, button).act, .lb-standing .lb-do button.fact, .wf-views button, .wf-nav a, .tx-list a, .tx-fold summary, .tx-thinking summary, .tx-compare summary, .tx-jumps a, .tx-loops-fold summary, .tx-follow button, .windows button, .mpick select, .fleet .fleetfilters > summary, .openall, .lost > summary, .lost .rest > summary, .days > summary, button.why { min-height: 44px; }
 	.fstep { min-width: 44px; }
+	.book { --row: 44px; }
 	/* a touch screen has no keys to name */
 	.hb-search-open kbd, .hb-search-keys { display: none; }
 	.hb-search-foot:has(.hb-count:empty) { display: none; }
@@ -42,7 +43,11 @@
 }
 /* an issue or pull request link in a card's head or a table cell reaches 24px tall to a finger without moving the line; a link inside a sentence keeps its own line (WCAG 2.5.8's inline exception) */
 @media (pointer: coarse), (max-width: 760px) {
-	a.ext:not(.act, :is(.md, .wf-sum, .decision) a) { margin-block: -5px; padding-block: 5px; }
+	a.ext:not(.act, :is(.md, .wf-sum, .decision) a), .decision > p > time + a.ext { margin-block: -5px; padding-block: 5px; }
+	/* where a Build ended is a line of its own, so its link is a finger tall and wraps */
+	.book .endat { align-items: center; display: flex; min-height: 44px; }
+	/* a Logbook entry's Ticket leads its line, so it reaches 24px too; a Session's Ticket is a bare number, which needs the width as well */
+	.session .run dd a.ext { margin-inline: calc(-1 * var(--space-1)); padding-inline: var(--space-1); }
 	/* a card's id sits right over its title's button, so its reach goes up into the card's padding, not down onto the title */
 	.who > b a.ext { margin-block: -9px 0; padding-block: 9px 0; }
 	/* a Standing's head in the Table folds its rows, a 44px target as the rest of the page's (Laws of UX: Fitts's Law) */

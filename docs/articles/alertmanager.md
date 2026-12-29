@@ -2,11 +2,15 @@
 
 Get a Feature for each group of alerts your Prometheus Alertmanager fires. Its Ticket looks for the cause and writes down what it found. It changes no code.
 
-**Use a private Tracker.** Alert labels and links name your namespaces, pods, hosts and internal addresses. On a public Tracker, match only alerts whose labels you are willing to publish.
+> [!WARNING]
+> **Use a private Tracker.** Alert labels and links name your namespaces, pods, hosts and internal addresses. On a public Tracker, match only alerts whose labels you are willing to publish.
 
 ## Set it up
 
-1. Find Alertmanager's address. In Grafana, open its data source under Connections, Data sources: the uid ends the page's address. The `url` is `<your Grafana>/api/alertmanager/<uid>`. Without Grafana, use Alertmanager's own, such as `http://alertmanager:9093`.
+1. Find Alertmanager's address, for the `url` key:
+
+   - **With Grafana**: open its data source under Connections, Data sources. The uid ends the page's address, and the `url` is `<your Grafana>/api/alertmanager/<uid>`.
+   - **Without Grafana**: use Alertmanager's own, such as `http://alertmanager:9093`.
 2. In Grafana, under Administration, Service accounts, add an account with the **Viewer** role and a token.
 3. Add the [Source](sources.md) to `factory.json`:
 

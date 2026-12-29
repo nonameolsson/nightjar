@@ -10491,6 +10491,113 @@ describe('a Feedback round on the draft pull request', () => {
 		);
 	});
 
+	describe('a piece that needs no change', () => {
+		const NOTE = 'acknowledgment, nothing to do';
+		// the Session answers every piece it is given as one that needs no change
+		const needsNone = (req: FeedbackRequest): FeedbackOutcome => ({
+			kind: 'answered',
+			sessionId: req.sessionId,
+			costUsd: 0.5,
+			summary: 'Nothing to change.',
+			items: req.feedback.map((f) => ({ id: f.id, answered: true, noChange: true, note: NOTE }))
+		});
+
+		it.each([
+			['a plain reply in a Review thread', { path: 'src/marks.ts', line: 3 }],
+			['a plain conversation comment', {}]
+		])(
+			'lands %s as a commit with no change that names it, says so, and starts no round at the next Go',
+			async (_, place) => {
+				const world = makeGitWorld();
+				const { pull, again } = await opened(world);
+				const id = world.host.give(pull, {
+					kind: 'comment',
+					author: 'ann',
+					trusted: true,
+					body: 'fixed in abc123',
+					...place
+				});
+				world.feedbackWrites = false;
+				world.feedbackAgent = needsNone;
+
+				await again();
+				expect(
+					git(world, tree(), 'log', '-1', '--format=%s%n%(trailers:key=Factory-Feedback)')
+				).toBe(`Answer feedback on the pull request\nFactory-Feedback: ${id}`);
+				expect(git(world, tree(), 'show', '--name-only', '--format=', 'HEAD')).toBe('');
+				expect(world.tracker.signalsOf('1')).not.toContain('needsInfo');
+				expect(loggedOf(world, 'feedbackRound')).toMatchObject([
+					{ end: 'answered', answered: [id], noChange: [id] }
+				]);
+				const replies = [
+					...world.host.threads.map((t) => t.body),
+					...(world.host.pulls[0]?.comments ?? [])
+				].filter((c) => c.includes('Answered in'));
+				expect(replies).toHaveLength(1);
+				expect(replies[0]).toMatch(
+					new RegExp(`Answered in [0-9a-f]{7,}, no change was needed: ${NOTE}`)
+				);
+				expect(world.tracker.note('1')).toContain('answered 1 reply: no change was needed.');
+
+				await again();
+				expect(rounds(world)).toHaveLength(1);
+			}
+		);
+
+		it('throws the round away when another piece claims a change and no file changed', async () => {
+			const world = makeWorld();
+			const { pull, again } = await opened(world);
+			const ack = lineComment(world, pull, { body: 'thanks' });
+			const asked = lineComment(world, pull);
+			const before = subjects(world);
+			world.feedbackWrites = false;
+			world.feedbackAgent = (req) => ({
+				...answerAll(req),
+				items: [
+					{ id: ack, answered: true, noChange: true, note: NOTE },
+					{ id: asked, answered: true, note: 'Renamed it.' }
+				]
+			});
+
+			await again();
+			expect(subjects(world)).toEqual(before);
+			expect(world.tracker.signalsOf('1')).toContain('needsInfo');
+			expect(world.tracker.said('1').at(-1)).toContain(
+				'it said it answered feedback but changed no file'
+			);
+			expect(world.host.threads).toEqual([]);
+		});
+
+		it('commits the change of a mixed round, its trailer naming both pieces', async () => {
+			const world = makeGitWorld();
+			const { pull, again } = await opened(world);
+			const ack = lineComment(world, pull, { body: 'thanks' });
+			const asked = lineComment(world, pull);
+			world.feedbackAgent = (req) => ({
+				...answerAll(req),
+				items: [
+					{ id: ack, answered: true, noChange: true, note: NOTE },
+					{ id: asked, answered: true, note: 'Renamed it.' }
+				]
+			});
+
+			await again();
+			expect(git(world, tree(), 'log', '-1', '--format=%(trailers:key=Factory-Feedback)')).toBe(
+				`Factory-Feedback: ${ack}, ${asked}`
+			);
+			expect(git(world, tree(), 'show', '--name-only', '--format=', 'HEAD')).toMatch(
+				/^feedback-.*\.txt$/
+			);
+			expect(world.host.threads.map((t) => t.body)).toEqual([
+				expect.stringMatching(/^Answered in [0-9a-f]{7,}, no change was needed: /),
+				expect.stringMatching(/^Answered in [0-9a-f]{7,}: Renamed it\./)
+			]);
+			expect(world.tracker.note('1')).toContain(
+				'answered 2 replies; no change was needed for 1 of them.'
+			);
+		});
+	});
+
 	describe('a picked Choice', () => {
 		const CHOICES: Choice[] = [
 			{
@@ -11895,7 +12002,90 @@ describe('a Review round', () => {
 		world.asked.length = 0;
 
 		await buildFeature(d, s, '1');
-		expect(kinds(world)).toEqual(['review', 'reviewRound', 'review']);
+		// the first round is on what the last build handed over, before any Review
+		expect(kinds(world)).toEqual(['reviewRound', 'review']);
+	});
+
+	describe('the issues the last build handed over (docs/adr/0077)', () => {
+		const OTHER: ReviewIssue = { ...ISSUE, line: 9, problem: 'It drops the last mark.' };
+
+		// a build whose one round ran out on `issues`
+		const handedOver = async (issues: ReviewIssue[] = [ISSUE, OTHER]) => {
+			const world = makeWorld();
+			changesFor(world, 2, issues);
+			const d = deps(world);
+			await buildFeature(d, setup(world, roundOf({ fixRounds: 1 })), '1');
+			expect(world.tracker.signalsOf('1')).toContain('human');
+			world.asked.length = 0;
+			return { world, d };
+		};
+
+		it('are what the new build fixes first, then the Review reads the branch and can approve it', async () => {
+			const { world, d } = await handedOver();
+			await buildFeature(d, setup(world), '1');
+			expect(kinds(world)).toEqual(['reviewRound', 'review']);
+			const [round] = askedOf(world, 'reviewRound');
+			expect(round?.carried).toBe(true);
+			expect(round?.issues).toEqual([
+				{ ...ISSUE, axis: 'spec' },
+				{ ...OTHER, axis: 'spec' }
+			]);
+			expect(publishMarkOf(body(world))).toMatchObject({ approved: true });
+		});
+
+		it('go to the first round alone: a later one is given what the new Review found', async () => {
+			const { world, d } = await handedOver();
+			const NEW: ReviewIssue = { ...ISSUE, line: 40, problem: 'It lost a space.' };
+			changesFor(world, 1, [NEW]);
+			await buildFeature(d, setup(world), '1');
+			const rounds = askedOf(world, 'reviewRound');
+			expect(rounds.map((r) => r.issues.map((i) => i.problem))).toEqual([
+				[ISSUE.problem, OTHER.problem],
+				[NEW.problem]
+			]);
+			expect(rounds[1]).not.toHaveProperty('carried');
+		});
+
+		it('tell the Review after them what the round declined, and why', async () => {
+			const { world, d } = await handedOver([ISSUE]);
+			world.reviewRoundAgent = (req) => ({
+				kind: 'fixed',
+				summary: 'Nothing to change.',
+				declined: req.issues.map((i) => ({ ...i, reason: 'A person fixed it since.' })),
+				sessionId: req.sessionId,
+				costUsd: 0.1
+			});
+			await buildFeature(d, setup(world), '1');
+			expect(askedOf(world, 'review')[0]?.declined.map((i) => i.reason)).toEqual([
+				'A person fixed it since.'
+			]);
+		});
+
+		it('are left alone where no Review round runs: review.fixRounds 0', async () => {
+			const none = await handedOver();
+			await buildFeature(none.d, setup(none.world, roundOf({ fixRounds: 0 })), '1');
+			expect(kinds(none.world)).toEqual(['review']);
+		});
+
+		it('are still open after a round on them that was thrown away', async () => {
+			const { world, d } = await handedOver([ISSUE]);
+			const fixes = world.reviewRoundAgent;
+			world.reviewRoundAgent = (req) => ({
+				kind: 'blocked',
+				blocker: 'No idea.',
+				sessionId: req.sessionId,
+				costUsd: 0.1
+			});
+			await buildFeature(d, setup(world), '1');
+			expect(kinds(world)).toEqual(['reviewRound']);
+			expect(world.tracker.signalsOf('1')).toContain('human');
+			world.asked.length = 0;
+			world.reviewRoundAgent = fixes;
+			await buildFeature(d, setup(world), '1');
+			expect(askedOf(world, 'reviewRound')[0]?.issues.map((i) => i.problem)).toEqual([
+				ISSUE.problem
+			]);
+		});
 	});
 
 	it('starts no round with review.fixRounds 0, nor with the review off', async () => {

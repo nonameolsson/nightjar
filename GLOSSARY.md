@@ -377,7 +377,7 @@ One of the 2 to 4 ways a **Review** offers to settle a person's issue, lettered,
 _Avoid_: option, answer, vote, pick (as a noun)
 
 **Review round**:
-A **Session** that answers the issues of a **Review** that a Session should fix, before the draft pull request opens, after which the Review runs again. It is never given a person's issues, and may decline one with a reason.
+A **Session** that answers the issues of a **Review** that a Session should fix, before the draft pull request opens, after which the Review runs again. It is never given a person's issues, and may decline one with a reason. The first one of a build from the **Go** is given the **Open issues** the last build left a Session (ADR 0077).
 _Avoid_: review fix, self-fix, second pass
 
 **Open issue**:
@@ -496,9 +496,9 @@ _Avoid_: guide page, doc page, post
 The Articles that each teach one idea a user must hold, in the order a reader needs them: the home of what an idea is and why it exists.
 _Avoid_: concepts, explanation, overview
 
-**Handbook**:
-The **Articles** as `nightjar ui` shows them, read from the copy installed with Nightjar (ADR 0045).
-_Avoid_: help center, docs page, manual
+**Docs**:
+The **Articles** as `nightjar ui` shows them at `/docs`, read from the copy installed with Nightjar, so they match the version that runs (ADR 0045). The docs site is the same Articles on the web, from the newest `main`. The code and older ADRs call the Docs the Handbook.
+_Avoid_: Handbook, help center, manual
 
 **How this works**:
 The box a page's **?** button opens: what that page is for, read from the **Articles** and never written apart from them (ADR 0045).

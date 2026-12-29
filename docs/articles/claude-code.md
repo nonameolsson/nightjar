@@ -31,7 +31,7 @@ Set up Nightjar and build one small Feature in a Claude Code conversation. Claud
 
 5. **Agree on a small first Feature.** Claude suggests one, shows it with its Ticket, and makes both on your Tracker when you say yes.
 
-6. **Give the Go yourself.** Open the link Claude gives you, assign the Feature to yourself and add [`factory-go`](reference/signals.md#factory-go). It is a label on GitHub and a tag on Azure DevOps. Then tell Claude it is done: Claude never gives the Go for you.
+6. **Give the Go yourself.** Open the link Claude gives you, assign the Feature to yourself and add [`factory-go`](reference/signals.md#factory-go), a label on GitHub and a tag on Azure DevOps. Then tell Claude it is done: Claude never gives the Go for you.
 
 7. **Let it build.** Claude runs [`nightjar --once`](reference/cli.md#nightjar-build) and gives you the link to the draft pull request. If Claude Code's own sandbox stops the command, run it in a terminal in the repo:
 

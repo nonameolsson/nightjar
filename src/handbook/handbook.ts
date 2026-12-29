@@ -1,4 +1,4 @@
-// The Handbook: the Articles of docs/articles, shipped with Nightjar and read by its own reader, as `nightjar ui` shows them at /handbook. Each Article is known by its file's name without `.md` (`ui`, `cli`), as the docs site names its page, the index (README.md) by ''. How this works, the dialog a page's ? button opens, is read from it and never written: the page's section of its Article, that section's first paragraph, its headings, and Read more at the section.
+// The Handbook: the Articles of docs/articles, shipped with Nightjar and read by its own reader, as `nightjar ui` shows them at /docs, under the name Docs. Each Article is known by its file's name without `.md` (`ui`, `cli`), as the docs site names its page, the index (README.md) by ''. How this works, the dialog a page's ? button opens, is read from it and never written: the page's section of its Article, that section's first paragraph, its headings, and Read more at the section.
 import { existsSync, readFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,7 +17,9 @@ import { WORDS, readTerms, type Term } from './terms.js';
 
 export const ARTICLES = 'docs/articles';
 export const INDEX = `${ARTICLES}/README.md`;
-export const HANDBOOK_PATH = '/handbook';
+export const HANDBOOK_PATH = '/docs';
+// where it was before the page called it Docs, which leads there so a kept address still opens
+export const OLD_HANDBOOK_PATH = '/handbook';
 // the Changelog's file: the index may list it (its Help group does), but it is no Article, so the Handbook leaves it out and the docs site writes its page apart
 export const CHANGELOG = 'CHANGELOG.md';
 

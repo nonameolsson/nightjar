@@ -1441,6 +1441,17 @@ describe('a Review round', () => {
 		expect(lone.sent[0]?.prompt).not.toContain('# Its Tickets built on this branch');
 	});
 
+	it("tells a round given an earlier build's issues that the branch may have changed since, and no other round", async () => {
+		const said = 'the branch may have changed since';
+		const carried = fakeSession(done(fixedIt));
+		await codingAgent(SETUP, carried.session).reviewRound(reviewRoundRequest({ carried: true }));
+		expect(carried.sent[0]?.prompt).toContain(said);
+
+		const own = fakeSession(done(fixedIt));
+		await codingAgent(SETUP, own.session).reviewRound(reviewRoundRequest());
+		expect(own.sent[0]?.prompt).not.toContain(said);
+	});
+
 	it('names no declined issues when there are none', async () => {
 		const { sent, session } = fakeSession(done(fixedIt));
 		await codingAgent(SETUP, session).reviewRound(reviewRoundRequest());

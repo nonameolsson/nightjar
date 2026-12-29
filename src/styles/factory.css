@@ -177,9 +177,6 @@ body.factory { background: var(--bg); display: block; height: auto; min-height: 
 	/* why a read failed opens in its place, as a box beside its line would reach past a narrow window's edge */
 	.fy-reads .stale > p { box-shadow: none; max-width: 100%; position: static; width: auto; }
 	.fy-open .stepsbar { flex-wrap: wrap; }
-	/* where an Open issue stands ("To pick", "B picked, not sent") has a line of its own under the question, before a pick as after it, so a pick never makes the question taller and the Choices stay under the thumb */
-	.fy-open .lb-list > li > details > summary { display: grid; gap: var(--space-0_5) var(--space-2_5); grid-template-columns: auto minmax(0, 1fr) auto; }
-	.fy-open .lb-list > li > details > summary > .lb-st { grid-column: 2; grid-row: 2; max-width: none; overflow: visible; white-space: normal; }
 	.fy-groups { column-gap: var(--space-6); }
 	/* a quiet group (Pull request, Queue, Shelf, Merged) is its name and its count, so the list starts higher. Its windows are out of the Tab order and unheard with it, so its name is the one way in, and is underlined as a link; the listed group's line stays the thicker one */
 	.fy-group[data-quiet] > :is(.fy-windows, .fy-more) { display: none; }

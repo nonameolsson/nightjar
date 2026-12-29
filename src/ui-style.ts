@@ -1,4 +1,4 @@
-// The page's one stylesheet, inlined by the Board, the Session page, the Logbook page and the Workflows page.
+// The page's one stylesheet, which every page links to and the browser keeps (src/stylesheet.ts).
 // A quiet workspace in the register of Linear, Notion and Claude: one content panel inset on a warm neutral Canvas, the sidebar on the Canvas with drawn icons, a Board of cards on quiet column fields (six columns where the Board is wide, stacked where it is not), a Table of one line per Feature, a 13px platform face with tabular figures.
 // A Standing is told by its mark's shape, its hue and its words; only Waiting on you keeps a field of its hue. One indigo accent for focus and selection.
 // Every colour is a token on :root, light first and dark second by the machine's scheme, then the same two under a theme the switch holds, so a line outside :root holds no literal. The Dusk look (dusk.css, ADR 0063) holds its own two token sets the same way, over the same rules, and Dusk 2 (dusk2.css, ADR 0068) lays its own over Dusk's.

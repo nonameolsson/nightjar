@@ -19,6 +19,7 @@ import {
 	askedFirst,
 	causeStep,
 	changeHtml,
+	conflictLink,
 	conflictStep,
 	conflictTaken,
 	drawerIssues,
@@ -738,5 +739,18 @@ describe('the drawer’s stylesheet', () => {
 
 	it('shows the Feature’s own title once: the fetched panel’s is hidden under the drawer’s', () => {
 		expect(rule('#feature-body > h2')).toContain('display: none');
+	});
+});
+
+describe('where a conflict is settled', () => {
+	it('is GitHub’s own page for it, else the pull request, and nowhere without a web address', () => {
+		expect(conflictLink('https://github.com/o/app/pull/9')).toMatchObject({
+			href: 'https://github.com/o/app/pull/9/conflicts',
+			words: 'Resolve on GitHub'
+		});
+		const other = 'https://example.test/pullrequest/9';
+		expect(conflictLink(other)).toMatchObject({ href: other, words: 'See the conflict' });
+		expect(conflictLink(undefined)).toBeNull();
+		expect(conflictLink('javascript:alert(1)')).toBeNull();
 	});
 });

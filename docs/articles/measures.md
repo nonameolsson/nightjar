@@ -4,7 +4,7 @@ Is a Feature that keeps stopping the Feature, the machine or the factory? The **
 
 ## Read the tab in a minute
 
-1. Pick a period. On the tab, the keys 7, 3 and 9 pick 7, 30 and 90 days. The period is in the URL, so you can bookmark it.
+1. Pick a period: on the tab, the keys 7, 3 and 9 pick 7, 30 and 90 days. The period is in the URL, so you can bookmark it.
 2. Read the top line: how much was lost or reworked, and how much of that is yours to fix.
 3. Follow **Change first** to the row that costs you most, and do what it says.
 
@@ -88,7 +88,7 @@ Open the **Conflict fixes** row. Under its Features are two lists:
 - **Costliest pull requests** of the period, each with its Conflict work, such as `3 Conflict fixes, $4.20, 1 gave up`. The costliest is first.
 - **Most conflicted files** of the period, each with how many Conflict fixes it was in. The one in most fixes is first.
 
-Each list shows up to 8. A pull request's Conflict work counts all its Conflict fixes, those from before the period too, so it matches [the drawer](ui.md#conflict-work). The files count only the period's fixes. A [Base merge](run.md#when-the-base-has-moved-on) costs nothing and is in neither list.
+Each list shows up to 8. A pull request's Conflict work counts all its Conflict fixes, those from before the period too, so it matches [the drawer](feature-page.md#conflict-work). The files count only the period's fixes. A [Base merge](run.md#when-the-base-has-moved-on) costs nothing and is in neither list.
 
 A Conflict fix that gave up counts its dollars in the first row, with the Builds that did not land. Its pull request and files are still listed here.
 

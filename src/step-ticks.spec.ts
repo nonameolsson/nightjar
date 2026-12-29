@@ -3,6 +3,7 @@ import { FakeTracker } from './fakes/tracker.js';
 import type { Decision, LogbookEntry } from './logbook.js';
 import { statusNoteText } from './status-note.js';
 import type { HandBackStep, OpenIssue } from './status-shape.js';
+import { answerKey } from './step-state.js';
 import { handedSteps, noteStepsOf, settledSteps, tickSteps } from './step-ticks.js';
 
 const PULL = 'https://github.com/o/app/pull/9';
@@ -103,6 +104,21 @@ describe("a hand-back's steps as its Status note lists them", () => {
 
 		expect(await tick([HANDED, call('package.json'), call('factory.json')])).toBe(true);
 		expect(boxes()).toEqual(['☑', '☑']);
+	});
+
+	it('ticks a Review whose issue with no Choices has its answer in words', async () => {
+		const { tick, boxes } = await noted();
+		const words: OpenIssue = { text: 'Say why.', fix: 'person' };
+		const handed = entry({
+			kind: 'handed',
+			to: 'human',
+			why: 'w',
+			steps: [...STEPS],
+			open: [...OPEN.slice(0, 1), words]
+		});
+		expect(await tick([handed], ['q1'])).toBe(false);
+		expect(await tick([handed], ['q1', answerKey(words)])).toBe(true);
+		expect(boxes()).toEqual(['☑', '☐']);
 	});
 
 	it('neither holds the Go for a Review nor calls it done while an issue with no Choices is left', async () => {

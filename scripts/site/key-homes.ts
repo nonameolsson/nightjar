@@ -65,6 +65,44 @@ export const KEY_HOMES: Readonly<Record<string, string>> = {
 	publish: 'configure.md#publish-take-ready-drafts-out-of-draft'
 };
 
+// What each top-level key sets, in a few words: its row in the table that opens factory-json.md. Its entry there has the rest, from the schema.
+export const KEY_SUMMARIES: Readonly<Record<string, string>> = {
+	$schema: 'Completion and errors in your editor',
+	nightjar: 'The oldest Nightjar that may read the file',
+	tracker: 'Where the Features and Tickets live',
+	codeHost: 'Where the pull requests open',
+	check: 'The command that says the work is good',
+	quickCheck: 'A fast command to run before the check',
+	gate: 'What the agent is told about a red check',
+	tests: 'Your test files, to prove that new tests can fail',
+	tripwires: 'More files to guard',
+	allowedCommands: 'What the agent may run',
+	rules: 'One more text file for the agent to read',
+	plugins: 'Plugin folders every Session loads',
+	model: 'The model every Session starts from',
+	effort: 'How hard that model thinks',
+	review: 'The review of the whole change, before the draft opens',
+	limits: 'What a Ticket may spend, and how many rounds it gets',
+	preflight: 'A look at the Feature before its first Ticket',
+	verifier: 'A test of each acceptance criterion',
+	survey: 'Which files the Survey counts as source and tests',
+	explore: 'What an Exploration may spend, and the app it may use',
+	signals: 'Your own names for the labels',
+	mark: "The label that marks Nightjar's work",
+	issueStatus: 'Whether the issue shows its progress as a status',
+	workflows: 'Work you add to a build',
+	sources: 'What makes Features besides a person',
+	defaultWorkflow: 'The Workflow of a Feature that names none',
+	trusted: 'Whose comments and Go count',
+	branchPrefix: "How Nightjar's branches start",
+	serveReadySeconds: 'How long your app may take to start',
+	setup: 'The command that installs what a build needs',
+	ports: 'Ports kept for each run',
+	pullChecks: 'Fixes for red CI on the drafts',
+	conflicts: 'Fixes for drafts that conflict with their base',
+	publish: 'Whether a ready draft is taken out of draft'
+};
+
 // The Learn section that teaches the idea behind a top-level key, which its entry links to after its home. A key no Learn section teaches has none, and a nested key leaves it to its parent.
 export const KEY_IDEAS: Readonly<Record<string, string>> = {
 	tracker: 'learn/features-and-tickets.md#where-the-work-lives-the-tracker-and-the-code-host',
@@ -89,7 +127,7 @@ export const KEY_IDEAS: Readonly<Record<string, string>> = {
 };
 
 // The parent of a key's path: `limits.ticketUsd` to `limits`, `tests[]` to `tests`; '' for a top-level key.
-const parentOf = (path: string): string => {
+export const parentOf = (path: string): string => {
 	const parent = path.replace(/(?:\[\]|\.[^.]+)$/, '');
 	return parent === path ? '' : parent;
 };

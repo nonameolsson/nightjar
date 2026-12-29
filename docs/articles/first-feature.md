@@ -31,7 +31,9 @@ Set up Nightjar in your repo and watch it build one small Feature, start to fini
 
 5. **Take the skills, or not.** `init` asks whether to copy the `nightjar-setup`, `nightjar-feature`, `nightjar-diagnose` and `nightjar-today` skills into `.claude/skills`, so your Coding agent can write Features with you. A no copies nothing.
 
-6. **Type one sentence.** `init` asks what to build and offers a safe first one: *"Add a short 'Built with Nightjar' note to the README"*. Press Enter to take it. It shows the Feature and its one Ticket, and asks before it makes them on your Tracker.
+6. **Type one sentence.** `init` asks what to build and offers a safe first one: *"Add a short 'Built with Nightjar' note to the README"*. Press Enter to take it.
+
+   `init` shows the Feature and its one Ticket, and asks before it makes them on your Tracker.
 
 7. **Give the Go.** `init` prints a link to the new Feature. Open it on GitHub and:
    - assign it to yourself;

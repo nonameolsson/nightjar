@@ -48,6 +48,8 @@ export type FeedbackRoundEnd =
 				readonly feedback: Feedback;
 				readonly note: string;
 				readonly choice?: Choice;
+				// the Session said this piece needed no change
+				readonly noChange?: boolean;
 			}[];
 			readonly left: readonly Unanswered[];
 	  }
@@ -228,8 +230,6 @@ export async function feedbackRound(ctx: FeedbackRoundContext): Promise<Feedback
 			: [];
 	const picks = picksIn(todo, listed);
 	const { given, actsFor, picked } = picks;
-	// a round whose every piece is a pick may land with no change: agreeing with the code as it is needs none
-	const onlyPicks = todo.every((f) => picked(f) !== undefined);
 
 	const cap = setup.limits.ticketUsd;
 	const before = await tree.head();
@@ -302,6 +302,7 @@ export async function feedbackRound(ctx: FeedbackRoundContext): Promise<Feedback
 	// an earlier pick on an issue stands or falls with the latest, which the Session answered
 	const saidOf = (f: Feedback) => said.get(actsFor(f).id);
 	const isAnswered = (f: Feedback) => saidOf(f)?.answered === true;
+	const needsNoChange = (f: Feedback) => isAnswered(f) && saidOf(f)?.noChange === true;
 	const noteOf = (f: Feedback) => {
 		const note = saidOf(f)?.note.trim() ?? '';
 		return note === '' ? 'the Session said nothing of it' : note;
@@ -322,6 +323,9 @@ export async function feedbackRound(ctx: FeedbackRoundContext): Promise<Feedback
 			...(o.commit === undefined ? {} : { commit: o.commit }),
 			...(o.why === undefined ? {} : { why: o.why }),
 			answered: (o.answered ?? []).map((f) => f.id),
+			...((o.answered ?? []).some(needsNoChange)
+				? { noChange: (o.answered ?? []).filter(needsNoChange).map((f) => f.id) }
+				: {}),
 			// only a round that landed keeps the text; a failed one keeps nothing new
 			...(end === 'answered' && o.answered !== undefined && o.answered.length > 0
 				? {
@@ -418,7 +422,9 @@ export async function feedbackRound(ctx: FeedbackRoundContext): Promise<Feedback
 	}
 	const summary = summaries.join('\n\n');
 	const ids = yes.map((f) => f.id);
-	const commit = await tree.commitFeedback(ids, summary, got.sessionId, ctx.asked, onlyPicks);
+	// a round may land with no change when no piece it answers claims one: a picked Choice can agree with the code as it is
+	const mayBeEmpty = yes.every((f) => picked(f) !== undefined || needsNoChange(f));
+	const commit = await tree.commitFeedback(ids, summary, got.sessionId, ctx.asked, mayBeEmpty);
 	if (commit === null) return failed('it said it answered feedback but changed no file');
 	ctx.say(`${name}: ${commit} answers ${ids.join(', ')}`);
 	const left = todo.filter((f) => !isAnswered(f)).map((f) => ({ feedback: f, why: noteOf(f) }));
@@ -431,7 +437,12 @@ export async function feedbackRound(ctx: FeedbackRoundContext): Promise<Feedback
 		commit,
 		answered: replied.map((f) => {
 			const choice = picked(f)?.choice;
-			return { feedback: f, note: noteOf(f), ...(choice === undefined ? {} : { choice }) };
+			return {
+				feedback: f,
+				note: noteOf(f),
+				...(choice === undefined ? {} : { choice }),
+				...(needsNoChange(f) ? { noChange: true } : {})
+			};
 		}),
 		left
 	};
@@ -516,11 +527,13 @@ export function feedbackLine(u: Unanswered): string {
 	return `- \`${f.id}\` by ${f.author}${at}: ${u.why}`;
 }
 
-// What a reply to answered feedback says, naming the Choice a pick acted on; the Code host adds the footer.
-export const replyText = (commit: string, note: string, choice?: Choice) =>
-	choice === undefined
-		? `Answered in ${commit}: ${note}`
-		: `Answered in ${commit}: ${choice.letter}, ${bareLabel(choice.label)}. ${note}`;
+// What a reply to answered feedback says, naming the Choice a pick acted on, and that the piece needed no change when the Session said so; the Code host adds the footer.
+export const replyText = (commit: string, note: string, choice?: Choice, noChange = false) => {
+	if (choice === undefined)
+		return `Answered in ${commit}${noChange ? ', no change was needed' : ''}: ${note}`;
+	const none = noChange ? 'No change was needed. ' : '';
+	return `Answered in ${commit}: ${choice.letter}, ${bareLabel(choice.label)}. ${none}${note}`;
+};
 
 // What a Feature whose round was thrown away tells a person: why, in the sentence the comment and the Status note open with, and each piece left unanswered. The pull request's Feedback section holds the rest.
 export function thrownAwayAsk(

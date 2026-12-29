@@ -201,12 +201,15 @@ export const running = (view: FactoryView) => {
 };
 
 // The Feature the next --watch poll waits for, or null when no Feature is being built under --watch.
-export function pollAfter(view: FactoryView): string | null {
+export function pollAfter(
+	view: FactoryView,
+	named: (id: string) => string = idText
+): string | null {
 	const doing = view.status?.doing;
 	return view.status?.watching === true &&
 		doing?.kind === 'building' &&
 		running(view) &&
 		pauseOf(view) === null
-		? idText(doing.feature)
+		? named(doing.feature)
 		: null;
 }

@@ -22,7 +22,7 @@ Start with **Your move**, what the build left for you to do. Then read **Check t
 4. **Check these choices**, each Ticket's [Assumptions](learn/one-build.md#assumptions-where-the-agent-guessed).
 5. **Tests no Ticket asked to change**, each existing test the branch edits or deletes unasked. It stops nothing, so check that each one still tests what it did.
 6. **The Workflow**, when the Feature ran one: how each Step ended, and [what it left for you](workflows.md#see-what-a-step-left-for-you).
-7. **The Review**, when it is on: its last summary and the acceptance criteria. **Still open** lists the issues left, and **Settled** those you picked a Choice on. The rest is folded under **Review history**.
+7. **The Review**, when it is on: its last summary and the acceptance criteria. **Still open** lists the issues left, and **Settled** those you picked a Choice on; the rest is folded under **Review history**.
 8. **[Tripwires](#tripwires)**, when there are any.
 9. **Cost**, folded, for each Ticket, Step and Review.
 
@@ -48,7 +48,7 @@ The last line says how to hand the Feature back, such as "remove [`ready-for-hum
 
 A Tripwire holds the Feature for you when its branch changes what judges it, and no Ticket asked for that ([why](learn/trusting-the-check.md#a-tripwire-the-branch-changed-what-judges-it)). The Feature gets [`ready-for-human`](reference/signals.md#ready-for-human), and the draft's **Tripwires** section lists each file or line.
 
-**To lift one**, open the Feature's page in [`nightjar ui`](reference/cli.md#nightjar-ui), then its **To settle** tab and the Tripwire's step. Press a button for each file ([A Feature's page: its steps](ui.md#a-features-page-its-steps)):
+**To lift one**, open the Feature's page in [`nightjar ui`](reference/cli.md#nightjar-ui), then its **To settle** tab and the Tripwire's step. Press a button for each file ([A Feature's page: its steps](feature-page.md#settle-its-steps)):
 
 - **Keep this change** accepts the file as it is. A later change to it raises the Tripwire again.
 - **Undo it** has the next build put the file back as the base has it, before any Ticket. If no Ticket is left, Nightjar runs the check on the result.
@@ -89,7 +89,7 @@ Nightjar does not scan for secrets itself, so [turn push protection on](troubles
 Comment on the draft as you would for a colleague, then give the Feature the Go again. A [Feedback round](learn/talk-back.md#a-feedback-round-nightjar-answers-you) answers your comments in one commit and replies to each. You resolve the threads.
 
 - **Only trusted people's comments count:** the [`trusted`](configure.md#every-key) list when it is set, else people with write access. On Azure Repos that is the project's Contributors group.
-- **A comment in a resolved thread does not count**, nor does a reply such as "fixed in abc1234" there. Reopen the thread, and it counts again. In a thread left open, such a reply starts a round.
+- **A comment in a resolved thread does not count**, nor does a reply such as "fixed in abc1234" there. Reopen the thread, and it counts again and starts a round. See [Feedback that needs no change](learn/talk-back.md#a-feedback-round-nightjar-answers-you).
 
 When a round cannot be finished, the Feature gets [`needs-info`](reference/signals.md#needs-info) and a comment that says what is unanswered. The work is kept on the side branch that ends in `-attempt-feedback`.
 

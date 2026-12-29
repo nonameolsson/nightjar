@@ -31,7 +31,9 @@ On GitHub, set [`tracker.reach`](reference/factory-json.md#trackerreach) in the 
 - `"repo"`, the default, is one run for the Home repo.
 - `"owner"` is one run for every repo of the Home repo's owner, a user or an organization.
 
-With `"owner"`, a Feature builds in the repo its issue lives in, so each team keeps its work in its own issues. A `**Repo:**` line still sends it elsewhere, so a shared issues repo works too. An issue of another repo is named `o/other#12` in the run's lines and on the page.
+With `"owner"`, a Feature builds in the repo its issue lives in, so each team keeps its work in its own issues. A `**Repo:**` line still sends it elsewhere, so a shared issues repo works too. The run's lines name an issue of another repo `o/other#12`.
+
+On the page, every Feature's id then starts with its repo's name, such as `app#7` and `other#12`. The Home repo's Features do too.
 
 With a [Nightjar App](nightjar-app.md), the run sees the repos the App is installed on, so install it on each repo that holds Features.
 

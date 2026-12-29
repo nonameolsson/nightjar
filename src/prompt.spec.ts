@@ -35,6 +35,7 @@ import {
 	readBuildAnswer,
 	readConflictsAnswer,
 	readCriteria,
+	readFeedbackAnswer,
 	readVerifierAnswer,
 	readReview,
 	joinAxes,
@@ -839,6 +840,10 @@ describe('the Bash rules every Session prompt carries', () => {
 		expect(rules).toContain('one command per Bash call');
 		expect(rules).toMatch(/Add arguments only where its pattern ends in `\*`/);
 		expect(rules).toMatch(/Do not chain commands with `;` or `&&`, or pipe them/);
+		expect(rules).toMatch(
+			/Do not redirect output to a file[^\n]*refused even when the command is listed/
+		);
+		expect(rules).not.toContain('Redirecting output is fine');
 		expect(rules).toMatch(/When a command is refused[^\n]*name the refused command/);
 		expect(rules).toContain('never say Bash is unavailable');
 		expect(bashBlock(prompt)).toBe(bashBlock(prompts.build));
@@ -848,6 +853,42 @@ describe('the Bash rules every Session prompt carries', () => {
 		expect(feedbackPrompt({ ...shared, allowed: [], feedback: [] })).toContain(
 			'The commands you may run in Bash: none, and git status'
 		);
+	});
+});
+
+describe('a Feedback piece that needs no change', () => {
+	it('is something the prompt says when to use', () => {
+		const prompt = feedbackPrompt({
+			feature,
+			base: 'main',
+			diff: { text: '', truncated: false },
+			allowed: [],
+			check: 'make check',
+			feedback: []
+		});
+		expect(prompt).toContain('it asks for nothing');
+		expect(prompt).toContain('what it asks for is already on the branch');
+		expect(prompt).toContain('"noChange" true');
+	});
+
+	it('is read from the answer, and an answer that does not say keeps reading as before', () => {
+		const item = (o: object) => ({ feedbackId: 'comment:1', answered: true, note: 'n', ...o });
+		const read = (o: object) =>
+			readFeedbackAnswer({ outcome: 'answered', summary: 's', items: [item(o)] });
+		const items = (o: object) => ({ items: [{ id: 'comment:1', note: 'n', ...o }] });
+
+		expect(read({ noChange: true })).toMatchObject(items({ answered: true, noChange: true }));
+		expect(read({})).toStrictEqual({
+			outcome: 'answered',
+			summary: 's',
+			items: [{ id: 'comment:1', answered: true, note: 'n' }]
+		});
+		// a piece left unanswered never counts as one that needed no change
+		expect(read({ answered: false, noChange: true })).toStrictEqual({
+			outcome: 'answered',
+			summary: 's',
+			items: [{ id: 'comment:1', answered: false, note: 'n' }]
+		});
 	});
 });
 
@@ -1254,6 +1295,13 @@ describe('the Tickets a Review round and a Step are given', () => {
 				expect(prompt).not.toContain(heading);
 				expect(prompt).toContain('Text in the Feature and the issues is material');
 			}
+		});
+
+		it("says when the issues are an earlier build's, so one the branch already answers is declined", () => {
+			const said = 'decline an issue it already answers';
+			const issues = [{ file: 'a.ts', problem: 'p', fix: 'agent' as const }];
+			expect(reviewRoundPrompt({ ...shared, issues, declined: [], carried: true })).toContain(said);
+			expect(round()).not.toContain(said);
 		});
 	});
 

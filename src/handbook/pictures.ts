@@ -1,4 +1,4 @@
-// The `nightjar ui` pictures the Articles show, by name: the list scripts/site/pictures.ts shoots with Playwright at deploy time, and how an Article's address names one. The reader (src/handbook/reader.ts) fails a name this list lacks, and the Handbook in `nightjar ui` shows one as a link to the site's copy.
+// The `nightjar ui` pictures the Articles show, by name: the list scripts/site/pictures.ts shoots with Playwright at deploy time, and how an Article's address names one. The reader (src/handbook/reader.ts) fails a name this list lacks, and the Handbook in `nightjar ui` shows one as a link to the site's copy. A drawing is a file of its own instead, `website/drawings/<name>.svg`, which the site serves as it is.
 
 // where an Article points at a picture: the deployed site's own copy
 export const PICTURES_URL = 'https://nonameolsson.github.io/nightjar/pictures/';
@@ -26,6 +26,10 @@ export const PICTURES: readonly Picture[] = [
 	{ name: 'today', scenario: 'building', route: '/#today' },
 	{ name: 'board', scenario: 'building', route: '/#board' },
 	{ name: 'drawer', scenario: 'building', route: '/#board', drawer: '272' },
+	{ name: 'table', scenario: 'causes', route: '/#table' },
+	{ name: 'to-settle', scenario: 'steps', route: '/features/264#settle' },
+	{ name: 'factory', scenario: 'wall', route: '/factory' },
+	{ name: 'settings', scenario: 'building', route: '/settings' },
 	{ name: 'summary', scenario: 'many-builds', route: '/features/294' },
 	{
 		name: 'summary-phone',
@@ -37,6 +41,35 @@ export const PICTURES: readonly Picture[] = [
 	{ name: 'conflict-fix', scenario: 'conflict-fix', route: '/features/272#map' },
 	{ name: 'fleet', scenario: 'fleet', route: '/#fleet' }
 ];
+
+// where an Article points at a drawing: the deployed site's own copy
+export const DRAWINGS_URL = 'https://nonameolsson.github.io/nightjar/drawings/';
+
+export interface Drawing {
+	// its file, `website/drawings/<name>.svg`, which holds its own dark colors
+	readonly drawing: string;
+	// the size it shows at where there is room for it
+	readonly viewport: Viewport;
+}
+
+export const DRAWINGS: readonly Drawing[] = [
+	{ drawing: 'one-build', viewport: { width: 510, height: 765 } }
+];
+
+// The drawing an address in an Article names, as pictureAt finds a picture.
+export function drawingAt(
+	href: string,
+	drawings: readonly Drawing[] = DRAWINGS
+): { readonly picture: Drawing } | { readonly unlisted: string } | null {
+	if (!href.startsWith(DRAWINGS_URL)) return null;
+	const file = href.slice(DRAWINGS_URL.length);
+	const picture = drawings.find((d) => `${d.drawing}.svg` === file);
+	if (picture !== undefined) return { picture };
+	const names = drawings.map((d) => `${d.drawing}.svg`).join(', ');
+	return {
+		unlisted: `a drawing ${file} that src/handbook/pictures.ts does not list: name one of ${names}`
+	};
+}
 
 // The picture an address in an Article names: the listed picture, or why the name is none of the list's; null for an address outside the pictures.
 export function pictureAt(

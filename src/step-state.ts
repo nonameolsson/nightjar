@@ -1,4 +1,5 @@
 // Where each Hand-back step stands (GLOSSARY.md), by what the page knows a person did since the hand-back, and which of them hold Give the Go (docs/adr/0066). The cards, the drawer, the Feature page's To settle tab and its status all ask here, so none of them counts a step another calls done. It draws nothing.
+import { createHash } from 'node:crypto';
 import type { HandBackStep } from './cause.js';
 import type { OpenIssue, ReviewRounds } from './status-shape.js';
 import { personsOf, stepFiles, stepName } from './step-words.js';
@@ -13,7 +14,7 @@ export interface CallMade {
 
 // What the page knows a person has done on a hand-back's steps. `picked` and `called` are null where the page cannot learn it, or cannot take it, so it holds no Go that nothing on it could free.
 export interface Settled {
-	// the ids of the questions a person has picked a Choice on: sent from the page, or read back from the Code host
+	// the questions a person has answered, by `answerKey`: sent from the page, or a pick read back from the Code host
 	readonly picked?: ReadonlySet<string> | null;
 	// the files a person has pressed Keep this change or Undo it on
 	readonly called?: ReadonlySet<string> | null;
@@ -39,10 +40,22 @@ export function stepStands(
 	return person.length > 0 && person.every((i) => isPicked(i, picked)) ? 'done' : 'todo';
 }
 
-export const isPicked = (issue: OpenIssue, picked: Settled['picked']) =>
-	issue.question !== undefined && picked?.has(issue.question) === true;
+// What starts the key of an answer to an issue the Code host names no question for
+export const WORDS_KEY = 'issue:';
 
-// Whether a step holds Give the Go until it is settled (docs/adr/0066): the person's Open issues of a Review that have Choices, until each has a pick, and a Tripwire until each of its files has Keep or Undo. A Review's issue with no question to pick on can't be seen settled, and a Ticket's question is answered on the Tracker, where the page can't see it done, so neither holds anything, as on the Tracker (`settledSteps`, src/step-ticks.ts). Any other step only a build can settle, so it does not hold it either.
+// What a person's answer to an issue is kept under: the question the Code host names it by, else, for an issue answered in words, one made of what it says and where. Unlike a question's id that one does not name its Review, so a reply from before the last hand-back is left out as it is read (`sentReplies`).
+export const answerKey = (issue: OpenIssue): string =>
+	issue.question ??
+	`${WORDS_KEY}${createHash('sha256')
+		.update(JSON.stringify([issue.text, issue.path ?? '', issue.line ?? 0]))
+		.digest('hex')
+		.slice(0, 16)}`;
+
+// Whether a person's issue has its answer: a pick on its question, or words the page posted on one with no Choices
+export const isPicked = (issue: OpenIssue, picked: Settled['picked']) =>
+	picked?.has(answerKey(issue)) === true;
+
+// Whether a step holds Give the Go until it is settled (docs/adr/0066): the person's Open issues of a Review that have Choices, until each has a pick, and a Tripwire until each of its files has Keep or Undo. A Review's issue with no question to pick on is seen settled only where the page posted the answer, and a Ticket's question is answered on the Tracker, where the page can't see it done, so neither holds anything, as on the Tracker (`settledSteps`, src/step-ticks.ts). Any other step only a build can settle, so it does not hold it either.
 function holdsTheGo(
 	step: HandBackStep,
 	open: readonly OpenIssue[],

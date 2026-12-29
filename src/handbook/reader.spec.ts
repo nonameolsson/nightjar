@@ -215,6 +215,33 @@ describe('readArticle', () => {
 		]);
 	});
 
+	it('reads what follows the language of a code block', () => {
+		expect(readArticle('a.md', '# T\n\n```json not factory.json: mine\n{}\n```\n').blocks).toEqual([
+			{ kind: 'code', line: 3, lang: 'json', info: 'not factory.json: mine', code: '{}' }
+		]);
+	});
+
+	it('reads a note, a tip and a warning, as GitHub draws them', () => {
+		for (const callout of ['note', 'tip', 'warning'])
+			expect(
+				readArticle('a.md', `# T\n\n> [!${callout.toUpperCase()}]\n> Mind this.\n`).blocks
+			).toEqual([
+				{
+					kind: 'quote',
+					line: 3,
+					callout,
+					blocks: [{ kind: 'paragraph', line: 4, text: [text('Mind this.')] }]
+				}
+			]);
+	});
+
+	it('refuses a box of another kind, an empty one, and one where GitHub draws none', () => {
+		const read = (md: string) => () => readArticle('a.md', `# T\n\n${md}\n`);
+		expect(read('> [!CAUTION]\n> x')).toThrow(/^a\.md:3: a \[!CAUTION\] box: an Article has/);
+		expect(read('> [!NOTE]')).toThrow(/^a\.md:3: a \[!NOTE\] box with nothing in it/);
+		expect(read('- one\n\n  > [!NOTE]\n  > x')).toThrow(/^a\.md:5: a \[!NOTE\] box inside a list/);
+	});
+
 	it('reads a blockquote and an image on a line of its own', () => {
 		const article = readArticle(
 			'a.md',
@@ -242,6 +269,16 @@ describe('readArticle', () => {
 				picture: { name: 'board', scenario: 'building', route: '/#board' }
 			}
 		]);
+	});
+
+	it('reads an image of a listed drawing as that drawing, and fails a name the list lacks', () => {
+		const at = 'https://nonameolsson.github.io/nightjar/drawings/';
+		expect(readArticle('a.md', `# A\n\n![One build](${at}one-build.svg)\n`).blocks).toMatchObject([
+			{ kind: 'picture', src: `${at}one-build.svg`, picture: { drawing: 'one-build' } }
+		]);
+		expect(() => readArticle('a.md', `# A\n\n![x](${at}gone.svg)\n`)).toThrow(
+			/^a\.md:3: a drawing gone\.svg/
+		);
 	});
 
 	it('fails a picture name the list lacks, as an image or a link, with its file and line', () => {

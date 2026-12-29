@@ -1,11 +1,10 @@
 // The trail in the head of a Logbook, Session or Workflow page: the way back to where the person came from, now that the sidebar holds the views and the pages hold no "Back to the Board". It starts at the view a link named in `?from=` (the Board when none, or one the page does not have), goes through the Feature's Logbook, and ends at the page itself, as text.
 import { escape, html, joinHtml, type Html } from './html.js';
 import { sessionFeatureLink, sessionLogbookLink } from './ui-session-head.js';
-import { featureHref, sessionHref } from './ui-links.js';
+import { featureHref, namedId, sessionHref, type Links } from './ui-links.js';
 import { TRAIL_START, viewWord, type View } from './ui-views.js';
 import type { SessionWhere } from './session-where.js';
 import { TEMPLATES_HREF, WORKFLOWS_PATH } from './ui-workflows.js';
-import { idText } from './view-text.js';
 
 // One part of a trail: its words and where it goes; no `href` is the page itself
 interface Crumb {
@@ -34,21 +33,21 @@ const start = (from: View | undefined): Crumb => {
 };
 
 // The Feature, by its id and its title where the page knows one
-const featureText = (feature: string, title: string | undefined) =>
-	title === undefined ? idText(feature) : `${idText(feature)} ${title}`;
+const featureText = (feature: string, title: string | undefined, links: Links) =>
+	title === undefined ? namedId(feature, links) : `${namedId(feature, links)} ${title}`;
 
 // A Feature's Logbook: `Today › #264 SSO › Logbook`. `repo` names another repo the run builds in, whose Logbook it is.
 export function logbookTrail(
 	feature: string,
 	title: string | undefined,
-	from: View | undefined,
-	repo?: string,
-	// the way back to a page that is no view, which stands where the view would
-	back?: { readonly text: string; readonly href: string }
+	links: Links,
+	repo?: string
 ): Html {
+	// `back` is the way back to a page that is no view, which stands where the view would
+	const { from, back } = links;
 	return trail([
 		back === undefined ? start(from) : { text: back.text, href: escape(back.href) },
-		{ text: featureText(feature, title), href: featureHref(feature, repo, from) },
+		{ text: featureText(feature, title, links), href: featureHref(feature, repo, from) },
 		{ text: 'Logbook' }
 	]);
 }
@@ -57,13 +56,14 @@ export function logbookTrail(
 export function sessionTrail(
 	where: SessionWhere | null,
 	title: string | undefined,
-	from: View | undefined
+	links: Links
 ): Html {
+	const { from } = links;
 	const feature = where?.feature ?? null;
 	if (feature === null) return trail([start(from), { text: 'Session' }]);
 	return trail([
 		start(from),
-		{ text: featureText(feature, title), href: sessionFeatureLink(feature, where, from) },
+		{ text: featureText(feature, title, links), href: sessionFeatureLink(feature, where, from) },
 		{ text: 'Logbook', href: sessionLogbookLink(feature, where, from) },
 		{ text: 'Session' }
 	]);
@@ -73,15 +73,16 @@ export function sessionTrail(
 export function compareTrail(
 	where: SessionWhere | null,
 	title: string | undefined,
-	from: View | undefined,
+	links: Links,
 	session: string
 ): Html {
+	const { from } = links;
 	const feature = where?.feature ?? null;
 	const own = { text: 'Session', href: sessionHref(session, from) };
 	if (feature === null) return trail([start(from), own, { text: 'Compare' }]);
 	return trail([
 		start(from),
-		{ text: featureText(feature, title), href: sessionFeatureLink(feature, where, from) },
+		{ text: featureText(feature, title, links), href: sessionFeatureLink(feature, where, from) },
 		{ text: 'Logbook', href: sessionLogbookLink(feature, where, from) },
 		own,
 		{ text: 'Compare' }

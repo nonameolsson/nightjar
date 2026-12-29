@@ -2,7 +2,9 @@
 
 Your repo needs more than build and check: a bug repro first, a changelog entry, a design review.
 
-Nightjar's build is the same for every Feature: the Tickets, the check, the Review, the draft. But a bug fix should start with a test that shows the bug. Every Feature should leave a line in your changelog. A change to a screen wants a second look. You could write each of these into every Ticket, and forget it once.
+Nightjar's build is the same for every Feature: the Tickets, the check, the Review, the draft. But a bug fix should start with a test that shows the bug. Every Feature should leave a line in your changelog. A change to a screen wants a second look.
+
+You could write each of these into every Ticket, and forget it once.
 
 So you write it down once, in `factory.json`, and each Feature picks what it needs. That is a **Workflow**.
 
@@ -95,20 +97,29 @@ Each Take may spend as much as the Ticket's whole cap ([The caps on a Ticket](sp
 
 Every Session runs on a **model**, at an **effort**: how hard the model thinks before it answers. A stronger model and more effort do better on hard work, and cost more. You can set them in several places, and the most specific wins.
 
-For each Session, the model is the first of these that is set:
+For each Session, Nightjar reads this table from the top and takes the first model that is set. It picks the effort the same way, on its own:
 
-1. [`--model`](../reference/cli.md#nightjar-build) on the command line, for a one-off run. It wins over everything, the Review included.
-2. For a Take, its model from the Ticket's own `**Takes:**` list.
-3. The Ticket's `**Model:**` line, or a Step's own [`model`](../reference/factory-json.md#workflowsnamestepsmodel).
-4. For a Take, its model from the Workflow's [`takes`](../reference/factory-json.md#workflowsnametakes) list.
-5. The Workflow's [`model`](../reference/factory-json.md#workflowsnamemodel).
-6. `factory.json`'s top-level [`model`](../reference/factory-json.md#model).
-
-Effort is picked the same way, on its own: [`--effort`](../reference/cli.md#nightjar-build), the Ticket's `**Effort:**` line or a Step's [`effort`](../reference/factory-json.md#workflowsnamestepseffort), the Workflow's [`effort`](../reference/factory-json.md#workflowsnameeffort), then `factory.json`'s top-level [`effort`](../reference/factory-json.md#effort). A Ticket's `**Effort:**` line holds for each of its Takes.
+| | The model | The effort |
+| --- | --- | --- |
+| **1. The command line**, for a one-off run | [`--model`](../reference/cli.md#nightjar-build) | [`--effort`](../reference/cli.md#nightjar-build) |
+| **2. A Take**, from the Ticket's own list | `**Takes:**` | |
+| **3. The Ticket** | `**Model:**` | `**Effort:**`, for each of its Takes too |
+| **3. A Step** | [`model`](../reference/factory-json.md#workflowsnamestepsmodel) | [`effort`](../reference/factory-json.md#workflowsnamestepseffort) |
+| **4. A Take**, from the Workflow's list | [`takes`](../reference/factory-json.md#workflowsnametakes) | |
+| **5. The Workflow** | [`model`](../reference/factory-json.md#workflowsnamemodel) | [`effort`](../reference/factory-json.md#workflowsnameeffort) |
+| **6. The top of `factory.json`** | [`model`](../reference/factory-json.md#model) | [`effort`](../reference/factory-json.md#effort) |
 
 A Workflow's model and effort reach every Session that builds its Feature: the Tickets, their Takes, the Steps, Feedback rounds, Pull-check fixes and Conflict fixes. A Ticket's fix rounds and Quick rounds stay on the model the Ticket was built with.
 
-The Review, its rounds and the judge of Takes never use a Workflow's model. They use `factory.json`'s [`review.model`](../reference/factory-json.md#reviewmodel) and [`review.effort`](../reference/factory-json.md#revieweffort), else the top-level ones. The Preflight and the [Verifier](../verifier.md) use their own settings in the same way. So a Workflow can make the build stronger without changing who reads it. The [Preflight](../preflight.md) has its own too: [`preflight.model`](../reference/factory-json.md#preflightmodel) and [`preflight.effort`](../reference/factory-json.md#preflighteffort).
+The Sessions that read the build have settings of their own, and never use a Workflow's. So a Workflow can make the build stronger without changing who reads it:
+
+| The Session | Its model | Its effort |
+| --- | --- | --- |
+| The Review, its rounds and the judge of Takes | [`review.model`](../reference/factory-json.md#reviewmodel) | [`review.effort`](../reference/factory-json.md#revieweffort) |
+| The [Preflight](../preflight.md) | [`preflight.model`](../reference/factory-json.md#preflightmodel) | [`preflight.effort`](../reference/factory-json.md#preflighteffort) |
+| The [Verifier](../verifier.md) | [`verifier.model`](../reference/factory-json.md#verifiermodel) | [`verifier.effort`](../reference/factory-json.md#verifiereffort) |
+
+Where one is not set, the top of `factory.json` counts. The command line wins over all of them.
 
 To see what a Feature will run on before you give the Go, run [`nightjar create --dry-run`](../reference/cli.md#nightjar-create) on its file: it prints `on the Workflow security, on opus at high`. The Workflows page of [`nightjar ui`](../reference/cli.md#nightjar-ui) shows it as **Runs on**, and the draft's Workflow section names it.
 

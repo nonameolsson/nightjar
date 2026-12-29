@@ -753,6 +753,22 @@ describe('the Logbook file', () => {
 		expect(logbook.read('1')).toEqual([kept, old]);
 	});
 
+	it("reads a Feedback round's entry that names the pieces that needed no change", () => {
+		const none: LogbookEntry = {
+			at: at(1),
+			feature: '1',
+			kind: 'feedbackRound',
+			end: 'answered',
+			commit: 'c0ffee3',
+			answered: ['comment:1'],
+			noChange: ['comment:1'],
+			left: []
+		};
+		const logbook = fileLogbook(join(dir, 'app'));
+		logbook.write(none);
+		expect(logbook.read('1')).toEqual([none]);
+	});
+
 	it("reads a Preflight's entry with its questions or reason, and one written before it kept them", () => {
 		const root = join(dir, 'app');
 		const old = { at: at(1), feature: '1', kind: 'preflight', answer: 'questions' };

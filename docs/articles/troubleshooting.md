@@ -124,6 +124,7 @@ See which commands were refused: run [`nightjar logbook 42`](reference/cli.md#ni
 
 - **An install, such as `npm install`.** The agent has no network. Put installs in [`setup`](configure.md#setup-install-what-the-build-needs).
 - **A test command with a file name.** `npm test` allows only exactly `npm test`. Add `npm test *` to `allowedCommands`.
+- **A command that ends in `> file`.** You need not do anything: a Session may not write output to a file, and can run the command without it.
 
 ## My comments are ignored
 
@@ -151,11 +152,15 @@ Each look at GitHub then takes longer. The calls are counted by files in `~/.nig
 
 ## Nothing is happening, and the terminal says it paused
 
-**The daily limit, or your Claude plan's limit, was reached.** Nightjar [pauses](learn/spending-and-waiting.md#a-pause-the-run-waits-and-loses-nothing) and carries on by itself. To let it spend more each day, raise `dailyUsd` in [your own settings](settings.md). A running [`--watch`](reference/cli.md#nightjar-build) [picks the change up](settings.md#when-a-change-counts) and goes on.
+**The daily limit, or your Claude plan's limit, was reached.** Nightjar [pauses](learn/spending-and-waiting.md#a-pause-the-run-waits-and-loses-nothing) and carries on by itself. The same page has a table of how to go on sooner.
 
-**The Claude Code login failed to authenticate.** It expired or was signed out, and a [`--watch`](reference/cli.md#nightjar-build) run stops on it. Your labels are as they were. Run `claude auth login`, then start Nightjar again. For unattended runs, see [Keep the login](unattended.md#keep-the-login).
+**The Claude Code login failed to authenticate.** It expired or was signed out, and a [`--watch`](reference/cli.md#nightjar-build) run stops on it. Your labels are as they were.
 
-**No login in your Login pool is signed in any more.** Each one expired or was signed out, so the run ended. The terminal gives the command for each. Sign one in, then start Nightjar again. While only some are signed out, the run goes on with the others: see [When a login is signed out](unattended.md#when-a-login-is-signed-out).
+[Sign in again](unattended.md#sign-in-again), then start Nightjar again. For unattended runs, see [Keep the login](unattended.md#keep-the-login).
+
+**No login in your Login pool is signed in any more.** Each one expired or was signed out, so the run ended.
+
+The terminal gives the command for each. Sign one in, then start Nightjar again. While only some are signed out, the run goes on with the others: see [When a login is signed out](unattended.md#when-a-login-is-signed-out).
 
 **It names a limit you think your account has not reached.** See [Nightjar says my usage is out, but it is not](#nightjar-says-my-usage-is-out-but-it-is-not).
 
@@ -180,7 +185,7 @@ the profiles personal and work are signed in to one Claude account, ann@work.exa
 Once one of them reaches Claude's usage limit, the other has reached it too. If you meant them to be two accounts, sign one in again:
 
 1. Pick the profile that is on the wrong account. `doctor` shows each one's folder.
-2. [Sign it in to the right account](unattended.md#which-account-each-profile-uses). The warning ends with the command for one of the two.
+2. [Sign it in to the right account](unattended.md#sign-in-again). The warning ends with the command for one of the two.
 3. Run [`nightjar doctor`](reference/cli.md#nightjar-doctor) again. The warning is gone.
 4. If a run is going on that profile, [stop it and start it again](run.md#stop-and-restart-a-run). A run keeps the account it started with.
 

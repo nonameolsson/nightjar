@@ -1,5 +1,5 @@
-// An Article read into a typed tree of blocks, which the docs site, its search and its link check read as data rather than as Markdown (docs/adr/0041-an-article-is-markdown-read-by-nightjars-own-reader.md). It reads the Markdown the Articles are written in, as GitHub shows it: a title, `##` and `###` headings with GitHub's anchors, paragraphs, lists and task lists, fenced code, tables, quotes and images, with inline code, links, bold and emphasis, and a closed `<details>` with its `<summary>`, the one HTML it reads (docs/adr/0059-an-article-may-hold-a-closed-details-block.md). Any other block, such as other raw HTML, fails with the file and line, so the site never shows a page GitHub would show another way. An image or link to a `nightjar ui` picture on the site must name one src/handbook/pictures.ts lists, or it fails the same way.
-import { pictureAt, type Picture } from './pictures.js';
+// An Article read into a typed tree of blocks, which the docs site, its search and its link check read as data rather than as Markdown (docs/adr/0041-an-article-is-markdown-read-by-nightjars-own-reader.md). It reads the Markdown the Articles are written in, as GitHub shows it: a title, `##` and `###` headings with GitHub's anchors, paragraphs, lists and task lists, fenced code, tables, quotes and images, with inline code, links, bold and emphasis, and a closed `<details>` with its `<summary>`, the one HTML it reads (docs/adr/0059-an-article-may-hold-a-closed-details-block.md). Any other block, such as other raw HTML, fails with the file and line, so the site never shows a page GitHub would show another way. An image or link to a `nightjar ui` picture or a drawing on the site must name one src/handbook/pictures.ts lists, or it fails the same way.
+import { drawingAt, pictureAt, type Drawing, type Picture } from './pictures.js';
 
 export class ArticleError extends Error {
 	constructor(
@@ -32,6 +32,10 @@ export interface ListItem {
 	readonly blocks: readonly Block[];
 }
 
+// the boxes an Article may hold, of the five GitHub has
+const CALLOUTS = ['note', 'tip', 'warning'] as const;
+export type Callout = (typeof CALLOUTS)[number];
+
 export type Block =
 	| {
 			readonly kind: 'heading';
@@ -48,7 +52,14 @@ export type Block =
 			readonly start: number;
 			readonly items: readonly ListItem[];
 	  }
-	| { readonly kind: 'code'; readonly line: number; readonly lang: string; readonly code: string }
+	| {
+			readonly kind: 'code';
+			readonly line: number;
+			readonly lang: string;
+			// what follows the language on the fence's line, such as which file a `json` block is; left out where nothing does
+			readonly info?: string;
+			readonly code: string;
+	  }
 	| {
 			readonly kind: 'table';
 			readonly line: number;
@@ -56,7 +67,13 @@ export type Block =
 			readonly head: readonly (readonly Inline[])[];
 			readonly rows: readonly (readonly (readonly Inline[])[])[];
 	  }
-	| { readonly kind: 'quote'; readonly line: number; readonly blocks: readonly Block[] }
+	| {
+			readonly kind: 'quote';
+			readonly line: number;
+			// the box GitHub draws a quote as that opens with `[!NOTE]` (docs/adr/0078-an-article-may-hold-a-note-a-tip-or-a-warning.md); left out on a plain quote
+			readonly callout?: Callout;
+			readonly blocks: readonly Block[];
+	  }
 	// depth a first-time reader can skip, shown closed: its summary's plain words, then the blocks it opens to
 	| {
 			readonly kind: 'details';
@@ -70,13 +87,13 @@ export type Block =
 			readonly alt: string;
 			readonly src: string;
 	  }
-	// an image of a `nightjar ui` picture the site shoots (scripts/site/pictures.ts), by its name in that list
+	// an image of a `nightjar ui` picture the site shoots (scripts/site/pictures.ts), or of a drawing it serves, by its name in their list
 	| {
 			readonly kind: 'picture';
 			readonly line: number;
 			readonly alt: string;
 			readonly src: string;
-			readonly picture: Picture;
+			readonly picture: Picture | Drawing;
 	  };
 
 export interface Article {
@@ -137,21 +154,23 @@ interface Context {
 
 const fail = (ctx: Context, line: number, why: string) => new ArticleError(ctx.file, line, why);
 
-// The `nightjar ui` picture an image or a link points at, or null for any other address; a name the pictures' list lacks fails.
-function pictureOf(ctx: Context, line: number, href: string): Picture | null {
-	const at = pictureAt(href);
+// The `nightjar ui` picture or the drawing an image or a link points at, or null for any other address; a name their list lacks fails.
+function pictureOf(ctx: Context, line: number, href: string): Picture | Drawing | null {
+	const at = pictureAt(href) ?? drawingAt(href);
 	if (at === null) return null;
 	if ('unlisted' in at) throw fail(ctx, line, at.unlisted);
 	return at.picture;
 }
 
-const FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*([^`\s]*)[^`]*$/;
+const FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*([^`\s]*)([^`]*)$/;
 const CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
 const HEADING = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/;
 const RULE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
 const SETEXT = /^ {0,3}(=+|-+)[ \t]*$/;
 const ITEM = /^( {0,3})([-*+]|\d{1,9}[.)])([ \t]+)(\S.*)$/;
 const QUOTE = /^ {0,3}>[ \t]?(.*)$/;
+// the line that makes a quote a box: `[!WARNING]`
+const CALLOUT = /^\[!(\w+)\][ \t]*$/;
 const TASK = /^\[([ xX])\][ \t]+(.*)$/;
 // an HTML tag or comment at the start of a block, or anywhere in a line of text
 const HTML = /^<(?:[a-zA-Z][\w-]*(?:[\s/>]|$)|\/[a-zA-Z]|!--)/;
@@ -499,7 +518,14 @@ function readBlocks(ctx: Context, lines: readonly Line[], top: boolean): Block[]
 				code.push(dedent(lines[j]?.text ?? '', indent));
 			}
 			if (j === lines.length) throw fail(ctx, line, 'a code fence that is never closed');
-			out.push({ kind: 'code', line, lang: fence[2] ?? '', code: code.join('\n') });
+			const info = (fence[3] ?? '').trim();
+			out.push({
+				kind: 'code',
+				line,
+				lang: fence[2] ?? '',
+				...(info === '' ? {} : { info }),
+				code: code.join('\n')
+			});
 			i = j + 1;
 			continue;
 		}
@@ -538,7 +564,23 @@ function readBlocks(ctx: Context, lines: readonly Line[], top: boolean): Block[]
 				if (m === null) break;
 				quoted.push({ text: m[1] ?? '', line: lines[i]?.line ?? 0 });
 			}
-			out.push({ kind: 'quote', line, blocks: readBlocks(ctx, quoted, false) });
+			const name = CALLOUT.exec(quoted[0]?.text ?? '')?.[1];
+			if (name === undefined) {
+				out.push({ kind: 'quote', line, blocks: readBlocks(ctx, quoted, false) });
+				continue;
+			}
+			const callout = CALLOUTS.find((c) => c.toUpperCase() === name);
+			if (callout === undefined)
+				throw fail(ctx, line, `a [!${name}] box: an Article has [!NOTE], [!TIP] and [!WARNING]`);
+			if (!top)
+				throw fail(
+					ctx,
+					line,
+					`a [!${name}] box inside a list, a quote or a <details>, where GitHub draws none`
+				);
+			const blocks = readBlocks(ctx, quoted.slice(1), false);
+			if (blocks.length === 0) throw fail(ctx, line, `a [!${name}] box with nothing in it`);
+			out.push({ kind: 'quote', line, callout, blocks });
 			continue;
 		}
 		const head = splitRow(text);

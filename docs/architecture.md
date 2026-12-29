@@ -160,12 +160,12 @@ The branch is the record of what is built, not the Tracker: a Ticket stays open 
 - **In the browser:** `src/browser/` is the page's scripts. `src/browser-script.ts` puts them in the page, and `src/browser/morph.ts` swaps in new content so focus and scroll stay. `src/browser/go.ts` is Give the Go on Today, the Board, the Table and the drawer, `src/browser/rows.ts` their keys. `src/browser/fleet-post.ts` posts an action for all of them, the Fleet and the factory.
 - **When it draws:** a drawing holds the server, so `src/ui-redraw.ts` draws the live pages only when what they read changed, and rests after each drawing. `src/ledger.ts` and `src/logbook.ts` keep each file as they last parsed it. The figures of the Measures are drawn only for a page that has their tab open (`/events?view=measures`).
 - **What it sends:** `src/ui-streams.ts` sends a live page its updates, and `src/ui-gzip.ts` packs pages and updates for a browser that takes gzip.
-- **Styles:** `src/styles/`, inlined as one stylesheet by `src/ui-style.ts`. See [DESIGN.md](../DESIGN.md) and ADR 0052.
+- **Styles:** `src/styles/`, joined into one stylesheet by `src/ui-style.ts`. Every page links to it at an address named for what it holds, so the browser keeps it (`src/stylesheet.ts`). See [DESIGN.md](../DESIGN.md) and ADR 0052.
 - **The Dusk looks:** `src/styles/dusk.css` holds Dusk, and Dusk 2 too; `src/styles/dusk2.css` adds Dusk 2's sizes, spacing and shapes. `src/ui-look.ts` serves their typefaces and bird under `/look/`. See ADR 0063 and ADR 0068.
 
 ## The docs
 
-- `src/handbook/` reads the Articles as data, for the docs site and the page's Handbook alike. ADR 0041, ADR 0045.
+- `src/handbook/` reads the Articles as data, for the docs site and the page's Handbook alike. ADR 0041, ADR 0045, ADR 0078.
 - `src/changelog.ts` is the one reader of the Changelog: `CHANGELOG.md`, and the entry files in `changelog/` that no release holds yet. ADR 0057, ADR 0071.
 - `scripts/site/` builds the site and generates the Reference. The checks on the docs are in `scripts/`.
 

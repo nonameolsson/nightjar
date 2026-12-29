@@ -43,7 +43,8 @@ A Workflow can add a prompt to every Ticket, Steps after them, or both. This one
 
 `point` says when the Step runs: `afterEachTicket`, or `afterAllTickets` with the whole Feature's diff. Every key a Step takes, such as its `model` and `budgetUsd`, is under [`workflows`](reference/factory-json.md#workflows) in the Reference.
 
-Run [`nightjar doctor`](reference/cli.md#nightjar-doctor) after you change a Workflow. It also checks that a skill you name in a prompt, such as `/impeccable critique`, loads with nobody at the keyboard.
+> [!TIP]
+> Run [`nightjar doctor`](reference/cli.md#nightjar-doctor) after you change a Workflow. It also checks that a skill you name in a prompt, such as `/impeccable critique`, loads with nobody at the keyboard.
 
 ### What happens when a Step runs
 
@@ -57,7 +58,9 @@ Give the Step an `until`, a condition in plain words. Nightjar runs it again, in
 
 ### See what a Step left for you
 
-A Step may finish with something only you can decide, such as a bug older than the Feature. It names each one in its answer, and the draft lists them under the Step. A Step that ran out of rounds lists what is still to do there too. The draft's [Your move](pull-request.md#your-move) box counts them in one line. They hold nothing back: the Feature stays complete, and [Publish](learn/talk-back.md#publish-out-of-draft) goes on as before.
+A Step may finish with something only you can decide, such as a bug older than the Feature. It names each one in its answer, and the draft lists them under the Step. A Step that ran out of rounds lists what is still to do there too.
+
+The draft's [Your move](pull-request.md#your-move) box counts them in one line. They hold nothing back: the Feature stays complete, and [Publish](learn/talk-back.md#publish-out-of-draft) goes on as before.
 
 ### Pass findings to the next Step
 

@@ -4,6 +4,43 @@ Every key of `factory.json`, by its full path. `<name>` stands for a name you ch
 
 An item marked Unreleased is on `main` but not in the latest release yet.
 
+| Key | What it sets | Keys inside it |
+| --- | --- | --- |
+| [`$schema`](#schema) | Completion and errors in your editor |  |
+| [`nightjar`](#nightjar) | The oldest Nightjar that may read the file |  |
+| [`tracker`](#tracker) | Where the Features and Tickets live | [`type`](#trackertype), [`repo`](#trackerrepo), [`reach`](#trackerreach), [`organization`](#trackerorganization), [`project`](#trackerproject), [`featureType`](#trackerfeaturetype), [`ticketType`](#trackertickettype), [`path`](#trackerpath), [`options`](#trackeroptions) |
+| [`codeHost`](#codehost) | Where the pull requests open | [`type`](#codehosttype), [`repo`](#codehostrepo), [`trustedChecks`](#codehosttrustedchecks), [`organization`](#codehostorganization), [`project`](#codehostproject), [`path`](#codehostpath), [`options`](#codehostoptions) |
+| [`check`](#check) | The command that says the work is good |  |
+| [`quickCheck`](#quickcheck) | A fast command to run before the check |  |
+| [`gate`](#gate) | What the agent is told about a red check | [`failingTest`](#gatefailingtest), [`ignore`](#gateignore), [`loadFailure`](#gateloadfailure), [`stages`](#gatestages) |
+| [`tests`](#tests) | Your test files, to prove that new tests can fail | [`files`](#testsfiles), [`run`](#testsrun), [`support`](#testssupport) |
+| [`tripwires`](#tripwires) | More files to guard |  |
+| [`allowedCommands`](#allowedcommands) | What the agent may run |  |
+| [`rules`](#rules) | One more text file for the agent to read |  |
+| [`plugins`](#plugins) | Plugin folders every Session loads |  |
+| [`model`](#model) | The model every Session starts from |  |
+| [`effort`](#effort) | How hard that model thinks |  |
+| [`review`](#review) | The review of the whole change, before the draft opens | [`enabled`](#reviewenabled), [`model`](#reviewmodel), [`effort`](#revieweffort), [`standards`](#reviewstandards), [`fixRounds`](#reviewfixrounds), [`usd`](#reviewusd), [`minutes`](#reviewminutes) |
+| [`limits`](#limits) | What a Ticket may spend, and how many rounds it gets | [`ticketUsd`](#limitsticketusd), [`ticketMinutes`](#limitsticketminutes), [`fixRounds`](#limitsfixrounds), [`questionRounds`](#limitsquestionrounds), [`quickRounds`](#limitsquickrounds), [`feedbackRounds`](#limitsfeedbackrounds) |
+| [`preflight`](#preflight) | A look at the Feature before its first Ticket | [`enabled`](#preflightenabled), [`usd`](#preflightusd), [`minutes`](#preflightminutes), [`model`](#preflightmodel), [`effort`](#preflighteffort) |
+| [`verifier`](#verifier) | A test of each acceptance criterion | [`enabled`](#verifierenabled), [`usd`](#verifierusd), [`minutes`](#verifierminutes), [`model`](#verifiermodel), [`effort`](#verifiereffort) |
+| [`survey`](#survey) | Which files the Survey counts as source and tests | [`sourceFiles`](#surveysourcefiles), [`testFiles`](#surveytestfiles) |
+| [`explore`](#explore) | What an Exploration may spend, and the app it may use | [`usd`](#exploreusd), [`minutes`](#exploreminutes), [`serve`](#exploreserve) |
+| [`signals`](#signals) | Your own names for the labels | [`go`](#signalsgo), [`ready`](#signalsready), [`working`](#signalsworking), [`needsInfo`](#signalsneedsinfo), [`human`](#signalshuman), [`explore`](#signalsexplore) |
+| [`mark`](#mark) | The label that marks Nightjar's work |  |
+| [`issueStatus`](#issuestatus) | Whether the issue shows its progress as a status |  |
+| [`workflows`](#workflows) | Work you add to a build | [`description`](#workflowsnamedescription), [`prompt`](#workflowsnameprompt), [`output`](#workflowsnameoutput), [`steps`](#workflowsnamesteps), [`serve`](#workflowsnameserve), [`allowedCommands`](#workflowsnameallowedcommands), [`allowedTools`](#workflowsnameallowedtools), [`localNetwork`](#workflowsnamelocalnetwork), [`takes`](#workflowsnametakes), [`model`](#workflowsnamemodel), [`effort`](#workflowsnameeffort), [`capture`](#workflowsnamecapture) |
+| [`sources`](#sources) | What makes Features besides a person | [`type`](#sourcesnametype), [`cron`](#sourcesnamecron), [`url`](#sourcesnameurl), [`tokenEnv`](#sourcesnametokenenv), [`receiver`](#sourcesnamereceiver), [`matchers`](#sourcesnamematchers), [`branchPrefixes`](#sourcesnamebranchprefixes), [`template`](#sourcesnametemplate), [`key`](#sourcesnamekey), [`secretEnv`](#sourcesnamesecretenv), [`maxPerDay`](#sourcesnamemaxperday), [`go`](#sourcesnamego), [`owner`](#sourcesnameowner) |
+| [`defaultWorkflow`](#defaultworkflow) | The Workflow of a Feature that names none |  |
+| [`trusted`](#trusted) | Whose comments and Go count |  |
+| [`branchPrefix`](#branchprefix) | How Nightjar's branches start |  |
+| [`serveReadySeconds`](#servereadyseconds) | How long your app may take to start |  |
+| [`setup`](#setup) | The command that installs what a build needs |  |
+| [`ports`](#ports) | Ports kept for each run | [`count`](#portscount), [`env`](#portsenv) |
+| [`pullChecks`](#pullchecks) | Fixes for red CI on the drafts | [`enabled`](#pullchecksenabled), [`fixRounds`](#pullchecksfixrounds), [`fixUsd`](#pullchecksfixusd), [`fixMinutes`](#pullchecksfixminutes) |
+| [`conflicts`](#conflicts) | Fixes for drafts that conflict with their base | [`enabled`](#conflictsenabled), [`fixRounds`](#conflictsfixrounds), [`fixUsd`](#conflictsfixusd), [`fixMinutes`](#conflictsfixminutes) |
+| [`publish`](#publish) | Whether a ready draft is taken out of draft | [`enabled`](#publishenabled), [`noChecksMinutes`](#publishnochecksminutes) |
+
 ## `$schema`
 
 Type: `string`
@@ -32,15 +69,11 @@ More in [`tracker` and `codeHost`](../configure.md#tracker-and-codehost), in Con
 
 Type: `"github" | "azure-devops" | "module"`
 
-More in [`tracker` and `codeHost`](../configure.md#tracker-and-codehost), in Configure `factory.json`.
-
 ### `tracker.repo`
 
 Type: `string`
 
 owner/name on GitHub; when left out, read from the origin remote
-
-More in [`tracker` and `codeHost`](../configure.md#tracker-and-codehost), in Configure `factory.json`.
 
 ### `tracker.reach`
 
@@ -56,15 +89,11 @@ Type: `string`
 
 The organization, as in dev.azure.com/`<organization>`
 
-More in [`tracker` and `codeHost`](../configure.md#tracker-and-codehost), in Configure `factory.json`.
-
 ### `tracker.project`
 
 Type: `string`
 
 The project that holds the Features
-
-More in [`tracker` and `codeHost`](../configure.md#tracker-and-codehost), in Configure `factory.json`.
 
 ### `tracker.featureType`
 
@@ -72,15 +101,11 @@ Type: `string`
 
 The work item type that plays the Feature, such as Feature, Epic or Product Backlog Item
 
-More in [`tracker` and `codeHost`](../configure.md#tracker-and-codehost), in Configure `factory.json`.
-
 ### `tracker.ticketType`
 
 Type: `string`
 
 The work item type nightjar create makes each Ticket as, such as User Story, Product Backlog Item or Issue. Left out, nightjar create makes no Tickets.
-
-More in [`tracker` and `codeHost`](../configure.md#tracker-and-codehost), in Configure `factory.json`.
 
 ### `tracker.path`
 
@@ -88,15 +113,11 @@ Type: `string`
 
 The module that builds the Tracker, as a path from the repo's root
 
-More in [`tracker` and `codeHost`](../configure.md#tracker-and-codehost), in Configure `factory.json`.
-
 ### `tracker.options`
 
 Type: `object of any`
 
 Handed to the module as it is, for its own settings
-
-More in [`tracker` and `codeHost`](../configure.md#tracker-and-codehost), in Configure `factory.json`.
 
 ## `codeHost`
 
@@ -112,15 +133,11 @@ More in [`tracker` and `codeHost`](../configure.md#tracker-and-codehost), in Con
 
 Type: `"github" | "azure-devops" | "module"`
 
-More in [`tracker` and `codeHost`](../configure.md#tracker-and-codehost), in Configure `factory.json`.
-
 ### `codeHost.repo`
 
 Type: `string`
 
 owner/name on GitHub; when left out, read from the origin remote
-
-More in [`tracker` and `codeHost`](../configure.md#tracker-and-codehost), in Configure `factory.json`.
 
 ### `codeHost.trustedChecks`
 
@@ -128,15 +145,11 @@ Type: `array of string`
 
 The slugs of the GitHub Apps whose failed checks on the pull request reach the agent as feedback, besides GitHub Actions, whose checks always do. A check from any other app is left out.
 
-More in [`tracker` and `codeHost`](../configure.md#tracker-and-codehost), in Configure `factory.json`.
-
 ### `codeHost.organization`
 
 Type: `string`
 
 The organization, as in dev.azure.com/`<organization>`
-
-More in [`tracker` and `codeHost`](../configure.md#tracker-and-codehost), in Configure `factory.json`.
 
 ### `codeHost.project`
 
@@ -144,23 +157,17 @@ Type: `string`
 
 The project that holds the repo
 
-More in [`tracker` and `codeHost`](../configure.md#tracker-and-codehost), in Configure `factory.json`.
-
 ### `codeHost.path`
 
 Type: `string`
 
 The module that builds the Code host, as a path from the repo's root
 
-More in [`tracker` and `codeHost`](../configure.md#tracker-and-codehost), in Configure `factory.json`.
-
 ### `codeHost.options`
 
 Type: `object of any`
 
 Handed to the module as it is, for its own settings
-
-More in [`tracker` and `codeHost`](../configure.md#tracker-and-codehost), in Configure `factory.json`.
 
 ## `check`
 
@@ -194,15 +201,11 @@ Type: `string`
 
 A regular expression, tried on each line of the check output and of each red stage log, whose first group names a failing test. Left out, a line of the form "FAIL name" matches.
 
-More in [When the check is red](../red-check.md).
-
 ### `gate.ignore`
 
 Type: `string`
 
 A regular expression for lines that say nothing about why the check is red, such as notes about slow tests; they are left out of the report
-
-More in [When the check is red](../red-check.md).
 
 ### `gate.loadFailure`
 
@@ -210,15 +213,11 @@ Type: `string`
 
 A regular expression, tried on each failing test name the gate reads, that matches a file failing to load rather than a test failing; its first group is the file. The Proof run does not count such a name as proof. Left out, Vitest's "x.spec.ts [ x.spec.ts ]" matches.
 
-More in [When the check is red](../red-check.md).
-
 ### `gate.stages`
 
 Type: `object`
 
 How to find the red stages when the check is split into stages. Left out, the report names none.
-
-More in [When the check is red](../red-check.md).
 
 ### `gate.stages.red`
 
@@ -228,15 +227,11 @@ Required.
 
 A regular expression, tried on each line of the check output, whose first group names a red stage
 
-More in [When the check is red](../red-check.md).
-
 ### `gate.stages.log`
 
 Type: `string`
 
 Where a red stage leaves its whole log, relative to the worktree, with {stage} for its name; its failing tests join the report
-
-More in [When the check is red](../red-check.md).
 
 ## `tests`
 
@@ -254,8 +249,6 @@ Required.
 
 One runner: its test files and the command that runs them
 
-More in [Proof: a Ticket's tests run on the base](../proof.md).
-
 ### `tests[].files`
 
 Type: `array of string`
@@ -263,8 +256,6 @@ Type: `array of string`
 Required.
 
 Globs of the test files this entry runs, from the repo root, such as "src/**/*.spec.ts"
-
-More in [Proof: a Ticket's tests run on the base](../proof.md).
 
 ### `tests[].run`
 
@@ -274,15 +265,11 @@ Required.
 
 The shell command that runs some of these test files, with {files} where they go: each file quoted for the shell and relative to the worktree's root, such as "npx vitest run {files}". It runs as the check does, in the check's environment with the reserved ports, and its output is read with gate.
 
-More in [Proof: a Ticket's tests run on the base](../proof.md).
-
 ### `tests[].support`
 
 Type: `array of string`
 
 Globs of the files a test needs beside it, such as fixtures, stand-ins and page objects: each one the Feature changed is copied onto the base with the tests. A Ticket that changes only test and support files gets no Proof run.
-
-More in [Proof: a Ticket's tests run on the base](../proof.md).
 
 ## `tripwires`
 
@@ -348,15 +335,11 @@ Type: `boolean`
 
 false switches the review off; on by default
 
-More in [`review`](../configure.md#review), in Configure `factory.json`.
-
 ### `review.model`
 
 Type: `string`
 
 The review session's own model; else the default model
-
-More in [`review`](../configure.md#review), in Configure `factory.json`.
 
 ### `review.effort`
 
@@ -364,15 +347,11 @@ Type: `string`
 
 The review session's own effort; else the default effort
 
-More in [`review`](../configure.md#review), in Configure `factory.json`.
-
 ### `review.standards`
 
 Type: `string`
 
 The coding standards the review holds the diff to: a text file, relative to the repo root, read from the base branch. Left out, CODING_STANDARDS.md when the base branch has one, else none. A file named here that the checkout lacks stops Nightjar at start, and one the base branch lacks fails the Review.
-
-More in [`review`](../configure.md#review), in Configure `factory.json`.
 
 ### `review.fixRounds`
 
@@ -382,8 +361,6 @@ Allowed: at least 0, at most 5.
 
 How many Review rounds a build gets: on a complete Feature, while the review says changes, a Session fixes what it found and the review runs again. 3 when left out; 0 keeps the review advisory
 
-More in [`review`](../configure.md#review), in Configure `factory.json`.
-
 ### `review.usd`
 
 Type: `number`
@@ -392,8 +369,6 @@ Allowed: more than 0.
 
 The most the review may cost in dollars, and the Retro and the judge of a Ticket's Takes too; 3 when left out. A Review round spends as a Ticket does
 
-More in [`review`](../configure.md#review), in Configure `factory.json`.
-
 ### `review.minutes`
 
 Type: `number`
@@ -401,8 +376,6 @@ Type: `number`
 Allowed: more than 0.
 
 The most minutes the review may run, and the Retro and the judge of a Ticket's Takes too; 10 when left out
-
-More in [`review`](../configure.md#review), in Configure `factory.json`.
 
 ## `limits`
 
@@ -420,8 +393,6 @@ Allowed: more than 0.
 
 The most one Ticket's build may cost in dollars, its fix rounds and Quick rounds too (each of its Takes has its own); also the cap of each Review round, Feedback round and Step with no budgetUsd. 15 when left out. Your own dailyUsd still bounds the day
 
-More in [Every limit, its default and its key](../limits.md#every-limit-its-default-and-its-key), in Limits.
-
 ### `limits.ticketMinutes`
 
 Type: `number`
@@ -429,8 +400,6 @@ Type: `number`
 Allowed: more than 0.
 
 The most minutes one Ticket's build may run, its fix rounds too; also each Review round's and Feedback round's. 60 when left out
-
-More in [Every limit, its default and its key](../limits.md#every-limit-its-default-and-its-key), in Limits.
 
 ### `limits.fixRounds`
 
@@ -440,8 +409,6 @@ Allowed: at least 0, at most 10.
 
 How many fix rounds a red check gets after a build Session, a Review round, a Feedback round or a Step; 3 when left out. 0 hands a red check to a person at once
 
-More in [Every limit, its default and its key](../limits.md#every-limit-its-default-and-its-key), in Limits.
-
 ### `limits.questionRounds`
 
 Type: `integer`
@@ -449,8 +416,6 @@ Type: `integer`
 Allowed: at least 0, at most 10.
 
 How many times a Ticket may be handed back with questions and built again before it goes to a person; 2 when left out
-
-More in [Every limit, its default and its key](../limits.md#every-limit-its-default-and-its-key), in Limits.
 
 ### `limits.quickRounds`
 
@@ -460,8 +425,6 @@ Allowed: at least 0, at most 10.
 
 How many Quick rounds one piece of work gets while quickCheck is red, before the check runs anyway; 2 when left out
 
-More in [Every limit, its default and its key](../limits.md#every-limit-its-default-and-its-key), in Limits.
-
 ### `limits.feedbackRounds`
 
 Type: `integer`
@@ -469,8 +432,6 @@ Type: `integer`
 Allowed: at least 0, at most 50.
 
 How many automatic Feedback rounds requests for changes may start on one pull request, after which only a Go starts another; 5 when left out
-
-More in [Every limit, its default and its key](../limits.md#every-limit-its-default-and-its-key), in Limits.
 
 ## `preflight`
 
@@ -486,8 +447,6 @@ Type: `boolean`
 
 true has the Preflight run before the first Ticket of each Feature is built; off by default
 
-More in [Check a Feature before the Go: `nightjar preflight`](../preflight.md).
-
 ### `preflight.usd`
 
 Type: `number`
@@ -495,8 +454,6 @@ Type: `number`
 Allowed: more than 0.
 
 The most the Preflight may cost in dollars; 1 when left out
-
-More in [Check a Feature before the Go: `nightjar preflight`](../preflight.md).
 
 ### `preflight.minutes`
 
@@ -506,23 +463,17 @@ Allowed: more than 0.
 
 The most minutes the Preflight may run; 10 when left out
 
-More in [Check a Feature before the Go: `nightjar preflight`](../preflight.md).
-
 ### `preflight.model`
 
 Type: `string`
 
 The Preflight session's own model; else the default model
 
-More in [Check a Feature before the Go: `nightjar preflight`](../preflight.md).
-
 ### `preflight.effort`
 
 Type: `string`
 
 The Preflight session's own effort; else the default effort
-
-More in [Check a Feature before the Go: `nightjar preflight`](../preflight.md).
 
 ## `verifier`
 
@@ -538,8 +489,6 @@ Type: `boolean`
 
 true has the Verifier write and run a spec for each acceptance criterion before the Review; off by default. It runs the specs with the `tests` entries, so it needs `tests`
 
-More in [`verifier`: test each acceptance criterion](../configure.md#verifier-test-each-acceptance-criterion), in Configure `factory.json`.
-
 ### `verifier.usd`
 
 Type: `number`
@@ -547,8 +496,6 @@ Type: `number`
 Allowed: more than 0.
 
 The most the Verifier session may cost in dollars; 2 when left out
-
-More in [`verifier`: test each acceptance criterion](../configure.md#verifier-test-each-acceptance-criterion), in Configure `factory.json`.
 
 ### `verifier.minutes`
 
@@ -558,23 +505,17 @@ Allowed: more than 0.
 
 The most minutes the Verifier session may run; 15 when left out
 
-More in [`verifier`: test each acceptance criterion](../configure.md#verifier-test-each-acceptance-criterion), in Configure `factory.json`.
-
 ### `verifier.model`
 
 Type: `string`
 
 The Verifier session's own model; else the default model
 
-More in [`verifier`: test each acceptance criterion](../configure.md#verifier-test-each-acceptance-criterion), in Configure `factory.json`.
-
 ### `verifier.effort`
 
 Type: `string`
 
 The Verifier session's own effort; else the default effort
-
-More in [`verifier`: test each acceptance criterion](../configure.md#verifier-test-each-acceptance-criterion), in Configure `factory.json`.
 
 ## `survey`
 
@@ -590,15 +531,11 @@ Type: `array of string`
 
 Globs relative to the repo's root, such as ["src/**/*.ts"], naming the source files a Survey lists as untested when no test file names them. Left out, Nightjar guesses from common extensions, and the Survey says it guessed.
 
-More in [Find code that is hard to change: `nightjar survey`](../survey.md).
-
 ### `survey.testFiles`
 
 Type: `array of string`
 
 Globs relative to the repo's root, such as ["**/*.spec.ts"], naming the test files a Survey looks in for a source file's name. Left out, Nightjar guesses from common test names, and the Survey says it guessed.
-
-More in [Find code that is hard to change: `nightjar survey`](../survey.md).
 
 ## `explore`
 
@@ -616,8 +553,6 @@ Allowed: more than 0.
 
 The most an Exploration may cost in dollars; 3 when left out
 
-More in [What it costs](../explore.md#what-it-costs), in Find a bug's cause: `nightjar explore`.
-
 ### `explore.minutes`
 
 Type: `number`
@@ -626,15 +561,11 @@ Allowed: more than 0.
 
 The most minutes an Exploration may run; 20 when left out
 
-More in [What it costs](../explore.md#what-it-costs), in Find a bug's cause: `nightjar explore`.
-
 ### `explore.serve`
 
 Type: `string`
 
 A command started in the background in an Exploration's worktree before its Session and stopped after it, such as a dev server, which the Session may then reach on localhost. It reads its port from the variables of ports.env, so it needs ports.
-
-More in [What it costs](../explore.md#what-it-costs), in Find a bug's cause: `nightjar explore`.
 
 ## `signals`
 
@@ -654,8 +585,6 @@ Default: `"factory-go"`
 
 The Go: put on a Feature assigned to you to have it built. Give it the name of ready to use one mark for both
 
-More in [`signals`: rename the labels](../configure.md#signals-rename-the-labels), in Configure `factory.json`.
-
 ### `signals.ready`
 
 Type: `string`
@@ -663,8 +592,6 @@ Type: `string`
 Default: `"ready-for-agent"`
 
 A Ticket that is ready to be built
-
-More in [`signals`: rename the labels](../configure.md#signals-rename-the-labels), in Configure `factory.json`.
 
 ### `signals.working`
 
@@ -674,8 +601,6 @@ Default: `"agent-working"`
 
 Nightjar is working on it
 
-More in [`signals`: rename the labels](../configure.md#signals-rename-the-labels), in Configure `factory.json`.
-
 ### `signals.needsInfo`
 
 Type: `string`
@@ -683,8 +608,6 @@ Type: `string`
 Default: `"needs-info"`
 
 Nightjar needs an answer to go on
-
-More in [`signals`: rename the labels](../configure.md#signals-rename-the-labels), in Configure `factory.json`.
 
 ### `signals.human`
 
@@ -694,8 +617,6 @@ Default: `"ready-for-human"`
 
 A person has to take it from here
 
-More in [`signals`: rename the labels](../configure.md#signals-rename-the-labels), in Configure `factory.json`.
-
 ### `signals.explore`
 
 Type: `string`
@@ -703,8 +624,6 @@ Type: `string`
 Default: `"factory-explore"`
 
 The explore Signal: put on any open issue assigned to you to have it investigated and its cause written up, without building
-
-More in [`signals`: rename the labels](../configure.md#signals-rename-the-labels), in Configure `factory.json`.
 
 ## `mark`
 
@@ -740,8 +659,6 @@ Type: `object`
 
 A named list of Steps, and a prompt for each Ticket, that a Feature picks with a **Workflow:** line
 
-More in [Write your own](../workflows.md#write-your-own), in Workflows.
-
 ### `workflows.<name>.description`
 
 Type: `string`
@@ -772,15 +689,11 @@ Type: `array of object`
 
 Default: `[]`
 
-More in [Write your own](../workflows.md#write-your-own), in Workflows.
-
 ### `workflows.<name>.steps[]`
 
 Type: `object`
 
 Required.
-
-More in [Write your own](../workflows.md#write-your-own), in Workflows.
 
 ### `workflows.<name>.steps[].name`
 
@@ -790,8 +703,6 @@ Required.
 
 The name of the Step; its commit and the pull request body name it
 
-More in [Write your own](../workflows.md#write-your-own), in Workflows.
-
 ### `workflows.<name>.steps[].prompt`
 
 Type: `string`
@@ -800,15 +711,11 @@ Required.
 
 What the agent is told to do, such as "/some-skill critique"; it may name any skill. Starting with @, it is a path from the repo's root to a Markdown file that holds the prompt, such as "@factory/steps/design-review.md", read from the Feature's worktree when the Step runs; the path must stay inside the repo. Nightjar adds the rule that nobody is at the keyboard.
 
-More in [Write your own](../workflows.md#write-your-own), in Workflows.
-
 ### `workflows.<name>.steps[].description`
 
 Type: `string`
 
 What the Step does, in plain words for a person; nightjar ui shows it on the Step's box. The agent is never given it
-
-More in [Write your own](../workflows.md#write-your-own), in Workflows.
 
 ### `workflows.<name>.steps[].point`
 
@@ -818,23 +725,17 @@ Required.
 
 afterEachTicket runs after each Ticket is built; afterAllTickets runs once, after every Ticket, before the review
 
-More in [Write your own](../workflows.md#write-your-own), in Workflows.
-
 ### `workflows.<name>.steps[].model`
 
 Type: `string`
 
 The Step's own model; else its Workflow's model, else the default model
 
-More in [Write your own](../workflows.md#write-your-own), in Workflows.
-
 ### `workflows.<name>.steps[].effort`
 
 Type: `string`
 
 The Step's own effort; else its Workflow's effort, else the default effort
-
-More in [Write your own](../workflows.md#write-your-own), in Workflows.
 
 ### `workflows.<name>.steps[].budgetUsd`
 
@@ -844,15 +745,11 @@ Allowed: more than 0.
 
 The most one run of the Step may cost in dollars; else a Ticket's budget
 
-More in [Write your own](../workflows.md#write-your-own), in Workflows.
-
 ### `workflows.<name>.steps[].until`
 
 Type: `string`
 
 A condition in plain words. After each round the agent reports whether it holds, and Nightjar runs the Step again until it does or maxRounds is reached
-
-More in [Write your own](../workflows.md#write-your-own), in Workflows.
 
 ### `workflows.<name>.steps[].maxRounds`
 
@@ -861,8 +758,6 @@ Type: `integer`
 Allowed: at least 1, at most 10.
 
 The most rounds of a Step with an until; 3 when left out
-
-More in [Write your own](../workflows.md#write-your-own), in Workflows.
 
 ### `workflows.<name>.serve`
 
@@ -878,15 +773,11 @@ Type: `array of string`
 
 Commands the Workflow's Steps may run besides the top-level allowedCommands, as Bash permission patterns without Bash( )
 
-More in [Write your own](../workflows.md#write-your-own), in Workflows.
-
 ### `workflows.<name>.allowedTools`
 
 Type: `array of string`
 
 Tools the Workflow's Steps may use besides the usual ones, as Claude Code permission rules. Committing, pushing, switching branches, the outside network and gh stay denied.
-
-More in [Write your own](../workflows.md#write-your-own), in Workflows.
 
 ### `workflows.<name>.localNetwork`
 
@@ -936,8 +827,6 @@ Default: `[]`
 
 Paths on the served app to capture on every build, such as "/" or "/settings"; each Ticket's Session may name more
 
-More in [Screenshots as Evidence: `capture`](../running-app.md#screenshots-as-evidence-capture), in Show the running app to a build.
-
 ### `workflows.<name>.capture.viewports`
 
 Type: `array of object`
@@ -946,15 +835,11 @@ Default: `[{"name":"desktop","width":1280,"height":800},{"name":"phone","width":
 
 The screen sizes each page is captured at; desktop (1280×800) and phone (390×844) when left out
 
-More in [Screenshots as Evidence: `capture`](../running-app.md#screenshots-as-evidence-capture), in Show the running app to a build.
-
 ### `workflows.<name>.capture.viewports[]`
 
 Type: `object`
 
 Required.
-
-More in [Screenshots as Evidence: `capture`](../running-app.md#screenshots-as-evidence-capture), in Show the running app to a build.
 
 ### `workflows.<name>.capture.viewports[].name`
 
@@ -963,8 +848,6 @@ Type: `string`
 Required.
 
 The viewport's name, in each screenshot's file name, such as phone
-
-More in [Screenshots as Evidence: `capture`](../running-app.md#screenshots-as-evidence-capture), in Show the running app to a build.
 
 ### `workflows.<name>.capture.viewports[].width`
 
@@ -976,8 +859,6 @@ Allowed: at least 200, at most 4000.
 
 Its width in pixels
 
-More in [Screenshots as Evidence: `capture`](../running-app.md#screenshots-as-evidence-capture), in Show the running app to a build.
-
 ### `workflows.<name>.capture.viewports[].height`
 
 Type: `integer`
@@ -988,15 +869,11 @@ Allowed: at least 200, at most 4000.
 
 Its height in pixels
 
-More in [Screenshots as Evidence: `capture`](../running-app.md#screenshots-as-evidence-capture), in Show the running app to a build.
-
 ### `workflows.<name>.capture.changed`
 
 Type: `array of string`
 
 Globs relative to the repo's root, such as ["src/ui/**", "src/**/*.css"], naming the files of the app's UI: Nightjar captures only when the Feature changes one. Left out, every build captures.
-
-More in [Screenshots as Evidence: `capture`](../running-app.md#screenshots-as-evidence-capture), in Show the running app to a build.
 
 ## `sources`
 
@@ -1012,8 +889,6 @@ Type: `object`
 
 Makes Features with nobody writing them: a schedule or a signed webhook, each from a template. nightjar intake runs it.
 
-More in [Make Features from Sources](../sources.md).
-
 ### `sources.<name>.type`
 
 Type: `"schedule" | "webhook" | "sentry" | "botPulls" | "alertmanager"`
@@ -1021,8 +896,6 @@ Type: `"schedule" | "webhook" | "sentry" | "botPulls" | "alertmanager"`
 Required.
 
 schedule fires from a cron time, webhook takes a signed webhook of the Standard Webhooks scheme, sentry takes a Sentry alert, botPulls reads the red pull requests of a dependency bot at a cron time, alertmanager reads Alertmanager's firing alert groups at a cron time
-
-More in [Make Features from Sources](../sources.md).
 
 ### `sources.<name>.cron`
 
@@ -1184,8 +1057,6 @@ Allowed: at least 1, at most 100.
 
 How many ports to reserve
 
-More in [`ports`: reserve ports for a run](../configure.md#ports-reserve-ports-for-a-run), in Configure `factory.json`.
-
 ### `ports.env`
 
 Type: `array of string`
@@ -1193,8 +1064,6 @@ Type: `array of string`
 Required.
 
 The environment variables that carry the ports to every session, the check and the setup command: the first name gets the first reserved port, the next name the next port, and so on
-
-More in [`ports`: reserve ports for a run](../configure.md#ports-reserve-ports-for-a-run), in Configure `factory.json`.
 
 ## `pullChecks`
 
@@ -1210,8 +1079,6 @@ Type: `boolean`
 
 true has Nightjar fix the failed Pull checks of its own draft pull requests before it takes the next Feature; off by default
 
-More in [`pullChecks`: fix red CI on the drafts](../configure.md#pullchecks-fix-red-ci-on-the-drafts), in Configure `factory.json`.
-
 ### `pullChecks.fixRounds`
 
 Type: `integer`
@@ -1219,8 +1086,6 @@ Type: `integer`
 Allowed: at least 1, at most 10.
 
 How many Pull-check fix rounds one pull request may get, counted from its branch's commits; 2 when left out. After them, the Feature gets the needs-a-person Signal
-
-More in [`pullChecks`: fix red CI on the drafts](../configure.md#pullchecks-fix-red-ci-on-the-drafts), in Configure `factory.json`.
 
 ### `pullChecks.fixUsd`
 
@@ -1230,8 +1095,6 @@ Allowed: more than 0.
 
 The most one Pull-check fix round may cost in dollars, its check's fix rounds too; 5 when left out
 
-More in [`pullChecks`: fix red CI on the drafts](../configure.md#pullchecks-fix-red-ci-on-the-drafts), in Configure `factory.json`.
-
 ### `pullChecks.fixMinutes`
 
 Type: `number`
@@ -1239,8 +1102,6 @@ Type: `number`
 Allowed: more than 0.
 
 The most minutes one Pull-check fix round may run, its check's fix rounds too; 30 when left out
-
-More in [`pullChecks`: fix red CI on the drafts](../configure.md#pullchecks-fix-red-ci-on-the-drafts), in Configure `factory.json`.
 
 ## `conflicts`
 
@@ -1256,8 +1117,6 @@ Type: `boolean`
 
 true has Nightjar, under --watch, merge the base into its own draft pull requests that conflict with it, resolve the conflicts and push one merge commit; off by default
 
-More in [A Conflict fix: Nightjar merges your base in](../learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in), in Talk back on the draft.
-
 ### `conflicts.fixRounds`
 
 Type: `integer`
@@ -1265,8 +1124,6 @@ Type: `integer`
 Allowed: at least 1, at most 10.
 
 How many Conflict fixes that worked one pull request may get, counted from its branch's commits; one that gives up hands the Feature back at once; 6 when left out
-
-More in [A Conflict fix: Nightjar merges your base in](../learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in), in Talk back on the draft.
 
 ### `conflicts.fixUsd`
 
@@ -1276,8 +1133,6 @@ Allowed: more than 0.
 
 The most one Conflict fix may cost in dollars, its check's fix rounds too; 5 when left out
 
-More in [A Conflict fix: Nightjar merges your base in](../learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in), in Talk back on the draft.
-
 ### `conflicts.fixMinutes`
 
 Type: `number`
@@ -1285,8 +1140,6 @@ Type: `number`
 Allowed: more than 0.
 
 The most minutes one Conflict fix may run, its check's fix rounds too; 30 when left out
-
-More in [A Conflict fix: Nightjar merges your base in](../learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in), in Talk back on the draft.
 
 ## `publish`
 
@@ -1302,8 +1155,6 @@ Type: `boolean`
 
 true switches Publish on, as publish: true does; off by default
 
-More in [`publish`: take ready drafts out of draft](../configure.md#publish-take-ready-drafts-out-of-draft), in Configure `factory.json`.
-
 ### `publish.noChecksMinutes`
 
 Type: `number`
@@ -1311,7 +1162,5 @@ Type: `number`
 Allowed: more than 0.
 
 How long after a draft opened a head commit with no Pull checks counts as green, for a Code host that registers its checks late; 10 when left out
-
-More in [`publish`: take ready drafts out of draft](../configure.md#publish-take-ready-drafts-out-of-draft), in Configure `factory.json`.
 
 Generated by `npm run reference` from `src/config.ts`, through `schema/factory.schema.json`. Do not edit.

@@ -304,7 +304,7 @@ export const conflictTaken = (pull: string): Html => {
 };
 
 // Where a conflict is settled: GitHub's own page for it, else the pull request, which lists the files; nothing with no pull request known
-function conflictLink(
+export function conflictLink(
 	pull: string | undefined
 ): { href: string; words: string; also: string } | null {
 	if (pull === undefined || !safeUrl(pull)) return null;

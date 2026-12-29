@@ -8,6 +8,7 @@ import {
 	DEFAULT_CONFLICTS,
 	DEFAULT_EXPLORE,
 	DEFAULT_PREFLIGHT,
+	DEFAULT_PULL_CHECKS,
 	DEFAULT_REACH,
 	DEFAULT_REVIEW_FIX_ROUNDS,
 	DEFAULT_VERIFIER
@@ -83,6 +84,16 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 		'LIMITS.ticketMinutes',
 		`\`ticketMinutes\` (default ${String(LIMITS.ticketMinutes)})`
 	],
+	[
+		'configure.md',
+		'LIMITS.ticketUsd, LIMITS.ticketMinutes, LIMITS.fixRounds',
+		`$${String(LIMITS.ticketUsd)}, ${String(LIMITS.ticketMinutes)} minutes and ${String(LIMITS.fixRounds)} fix rounds`
+	],
+	[
+		'learn/talk-back.md',
+		'LIMITS.feedbackRounds, DEFAULT_PULL_CHECKS, DEFAULT_CONFLICTS',
+		`| ${String(LIMITS.feedbackRounds)} without a Go, any number with one | ${String(DEFAULT_PULL_CHECKS.fixRounds)} | ${String(DEFAULT_CONFLICTS.fixRounds)} that worked |`
+	],
 	['configure.md', 'LIMITS.fixRounds', `(0 to 10, default ${String(LIMITS.fixRounds)})`],
 	[
 		'configure.md',
@@ -97,13 +108,17 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 	['run.md', 'UI_PORT', `<http://127.0.0.1:${String(UI_PORT)}>`],
 	['measures.md', 'CHANGES_LISTED', `The list shows up to ${String(CHANGES_LISTED)} changes`],
 	['measures.md', 'ITEMS_SHOWN', `Each list shows up to ${String(ITEMS_SHOWN)}.`],
-	['ui.md', 'WINDOWS_SHOWN', `Each shows at most ${String(WINDOWS_SHOWN)} windows`],
+	['try-the-factory.md', 'WINDOWS_SHOWN', `Each shows at most ${String(WINDOWS_SHOWN)} windows`],
 	['learn/one-build.md', 'UI_PORT', `The page links use port ${String(UI_PORT)}.`],
-	['nightjar-app.md', 'APP_PORT', `serves a page on \`http://127.0.0.1:${String(APP_PORT)}\``],
 	[
 		'nightjar-app.md',
 		'APP_PORT',
-		`\`ssh -L ${String(APP_PORT)}:127.0.0.1:${String(APP_PORT)} server\`), then open \`http://127.0.0.1:${String(APP_PORT)}\``
+		`a page on your own machine, \`http://127.0.0.1:${String(APP_PORT)}\``
+	],
+	[
+		'nightjar-app.md',
+		'APP_PORT',
+		`\`ssh -L ${String(APP_PORT)}:127.0.0.1:${String(APP_PORT)} server\`. Then open \`http://127.0.0.1:${String(APP_PORT)}\``
 	],
 	[
 		'nightjar-app.md',
@@ -113,7 +128,7 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 	[
 		'preflight.md',
 		'DEFAULT_PREFLIGHT',
-		`($${String(DEFAULT_PREFLIGHT.usd)} and ${String(DEFAULT_PREFLIGHT.minutes)} by default)`
+		`By default it may spend $${String(DEFAULT_PREFLIGHT.usd)} and ${String(DEFAULT_PREFLIGHT.minutes)} minutes.`
 	],
 	['retro.md', 'RETRO_DAYS', `the last ${String(RETRO_DAYS)} days`],
 	['the-go.md', 'MERGED_DAYS', `with nothing kept it looks ${String(MERGED_DAYS)} days back`],
@@ -129,11 +144,11 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 		`| Tries of a build a Passing fault stops (a Retry) | ${String(PASSING_TRIES)} (the next ${firstWait} min later, then ${secondWait} min) |`
 	],
 	[
-		'limits.md',
+		'troubleshooting.md',
 		'FIRST_WAIT_MS, WAIT_GROWTH',
-		`its next try comes ${firstWait} minutes later, then ${secondWait}.`
+		`tries the Feature again on its own, ${firstWait} and then ${secondWait} minutes later`
 	],
-	['limits.md', 'PASSING_TRIES', `The ${lastTry} passing fault in a row hands the Feature back`],
+	['troubleshooting.md', 'PASSING_TRIES', `If the ${lastTry} try fails too`],
 	[
 		'limits.md',
 		'DEFAULT_VERIFIER',

@@ -18,7 +18,7 @@ Give a Feature the Go, start Nightjar, and review the draft pull request it open
    | [`nightjar --once`](reference/cli.md#nightjar-build)   | Builds the oldest Feature in your Queue, then stops. |
    | [`nightjar --watch`](reference/cli.md#nightjar-build)  | Builds your Queue, oldest first, and looks again every 2 minutes. Leave it running overnight. |
 
-   Not sure your machine is ready? Run [`nightjar doctor`](reference/cli.md#nightjar-doctor) first. Every command and flag is in [CLI commands](reference/cli.md).
+   If you are not sure your machine is ready, run [`nightjar doctor`](reference/cli.md#nightjar-doctor) first. Every command and flag is in [CLI commands](reference/cli.md).
 
 3. **Follow along**, if you like:
 
@@ -26,7 +26,7 @@ Give a Feature the Go, start Nightjar, and review the draft pull request it open
    nightjar ui
    ```
 
-   This opens a page at <http://127.0.0.1:4545> with what is building, your Queue, what is **waiting on you**, and your Shelf. It works even when Nightjar is not running. See [`nightjar ui`](ui.md), or [open it on your phone](phone.md).
+   This opens a page at <http://127.0.0.1:4545> with what is building, your Queue, what is **waiting on you**, and your Shelf. It works even when Nightjar is not running: see [`nightjar ui`](ui.md), or [open it on your phone](phone.md).
 
    ![Today in nightjar ui while a Feature builds](https://nonameolsson.github.io/nightjar/pictures/today.png)
 
@@ -38,7 +38,7 @@ Give a Feature the Go, start Nightjar, and review the draft pull request it open
 
    ![The detail panel of a building Feature in nightjar ui, over the Board](https://nonameolsson.github.io/nightjar/pictures/drawer.png)
 
-4. **Review the draft pull request** when it opens. Read its **Your move** box first, then **Check these choices**, where the agent guessed. See [The draft pull request](pull-request.md).
+4. **Review the [draft pull request](pull-request.md)** when it opens. Read its **Your move** box first, then **Check these choices**, where the agent guessed.
 
 ## What Nightjar does
 

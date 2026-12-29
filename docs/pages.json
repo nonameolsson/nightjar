@@ -177,7 +177,8 @@
 		"measures-retros-and-surveys",
 		"runsjsonl-the-ledger",
 		"the-factory-folder",
-		"the-run"
+		"the-run",
+		"where-nightjar-builds"
 	],
 	"factory-json": [
 		"allowedcommands",
@@ -332,6 +333,17 @@
 		"workflowsnamestepsuntil",
 		"workflowsnametakes"
 	],
+	"feature-page": [
+		"a-feature-with-more-than-one-step",
+		"a-features-drawer-and-page",
+		"conflict-work",
+		"copy-the-case-file",
+		"failed-pull-checks",
+		"settle-its-steps",
+		"the-drawer",
+		"the-page",
+		"what-nightjar-does-without-you"
+	],
 	"features-and-tickets": [
 		"a-feature-at-work",
 		"a-feature-split-into-tickets",
@@ -365,7 +377,12 @@
 		"when-a-feature-leaves-the-fleet",
 		"why-a-build-ended-and-what-to-do"
 	],
-	"github-project": ["see-your-features-in-a-github-project"],
+	"github-project": [
+		"save-a-filter-for-your-team",
+		"see-your-features-in-a-github-project",
+		"set-it-up",
+		"use-a-board-with-columns"
+	],
 	"going-further": [
 		"another-tracker-or-code-host",
 		"build-several-features-at-once",
@@ -425,6 +442,7 @@
 		"the-day-and-tries-after-a-fault",
 		"the-review-and-the-draft",
 		"what-no-setting-changes",
+		"when-a-limit-is-reached",
 		"when-one-build-waits",
 		"when-the-run-pauses"
 	],
@@ -489,18 +507,29 @@
 	],
 	"nightjar-app": [
 		"add-a-permission-the-app-lacks",
+		"change-how-it-looks-on-github",
+		"give-it-nightjars-logo",
 		"how-the-push-signs-in",
+		"if-something-goes-wrong",
 		"one-owner-per-run",
+		"rename-it",
 		"set-it-up-on-a-company-server",
 		"set-it-up-on-your-laptop",
 		"the-nightjar-app",
 		"the-servers-commits",
 		"what-changes-on-github",
 		"what-doctor-checks",
+		"what-stays-the-same",
 		"when-a-token-cannot-be-had",
 		"without-nightjar-app"
 	],
-	"onboard": ["agents-that-do-not-know-nightjar", "onboard-a-repo", "steps"],
+	"onboard": [
+		"agents-that-do-not-know-nightjar",
+		"check-the-feature",
+		"onboard-a-repo",
+		"steps",
+		"turn-an-old-issue-into-a-feature"
+	],
 	"one-build": [
 		"a-build-from-the-go-to-the-draft",
 		"assumptions-where-the-agent-guessed",
@@ -771,6 +800,7 @@
 		"before-the-preflight",
 		"check-a-feature-before-the-go-nightjar-preflight",
 		"run-it-before-every-build",
+		"run-it-once",
 		"what-it-answers",
 		"what-it-does"
 	],
@@ -841,7 +871,28 @@
 		"set-it-up",
 		"when-no-feature-is-made"
 	],
-	"settings": ["change-a-setting", "every-key", "when-a-change-counts", "your-own-settings"],
+	"settings": [
+		"change-a-setting",
+		"end-a-pause-early",
+		"every-key",
+		"money",
+		"waiting-after-a-limit",
+		"warnings-in-the-fleet",
+		"what-a-run-builds-and-how-often-it-looks",
+		"when-a-change-counts",
+		"your-claude-login",
+		"your-own-settings"
+	],
+	"settings-page": [
+		"after-the-merge",
+		"change-repo-settings",
+		"change-your-settings",
+		"if-you-cannot-save-repo-settings",
+		"if-you-cannot-save-your-settings",
+		"the-settings-page",
+		"what-has-a-field",
+		"while-the-pull-request-is-open"
+	],
 	"shape-the-build": [
 		"a-workflow-at-work",
 		"a-workflow-your-own-work-picked-per-feature",
@@ -917,10 +968,12 @@
 		"a-pause-the-run-waits-and-loses-nothing",
 		"a-retry-the-build-tries-again-later",
 		"one-night-four-stops",
+		"paid-overage-past-your-plan",
 		"the-caps-on-a-ticket-what-one-ticket-may-spend",
 		"the-daily-limit-what-one-day-may-spend",
 		"the-usage-limit-what-your-claude-plan-allows",
 		"the-usage-reserve-room-you-keep-for-yourself",
+		"two-stops-that-need-you",
 		"what-it-may-spend-and-when-it-waits",
 		"what-it-unlocks"
 	],
@@ -946,6 +999,7 @@
 		"publish-out-of-draft",
 		"pull-checks-your-ci-on-the-draft",
 		"talk-back-on-the-draft",
+		"three-kinds-of-round-side-by-side",
 		"until-you-step-in",
 		"what-a-fixs-check-passed-on",
 		"what-it-unlocks"
@@ -1049,9 +1103,19 @@
 		"the-report-feature-a-red-base-told-once",
 		"what-it-unlocks"
 	],
+	"try-the-factory": [
+		"leave-it-open",
+		"the-list",
+		"the-open-feature",
+		"the-wall",
+		"try-the-factory",
+		"work-through-what-needs-you",
+		"your-answers"
+	],
 	"ui": [
 		"a-card-with-an-open-pull-request-outside-pull-request",
 		"a-feature-with-more-than-one-step",
+		"a-features-drawer",
 		"a-features-page-copy-case-file",
 		"a-features-page-its-steps",
 		"a-handed-back-pull-request",
@@ -1067,6 +1131,7 @@
 		"its-marks",
 		"keys",
 		"last-build",
+		"leave-it-open",
 		"measures",
 		"nightjar-ui",
 		"running",
@@ -1075,21 +1140,27 @@
 		"survey",
 		"templates",
 		"the-board",
+		"the-docs-on-your-machine",
 		"the-fleet",
 		"the-handbook",
+		"the-list",
 		"the-marks-of-a-pull-request",
 		"the-merge-order",
+		"the-open-feature",
 		"the-overview",
 		"the-page-in-a-window-of-its-own",
 		"the-runs-header",
 		"the-table",
+		"the-wall",
 		"the-workflows-page",
 		"today",
 		"try-the-factory",
 		"what-the-drawer-leaves-to-nightjar",
+		"what-the-page-changes",
 		"what-the-page-shows",
 		"when-a-conflict-is-your-move",
 		"when-a-merge-conflict-is-gone",
+		"your-answers",
 		"your-move"
 	],
 	"unattended": [
@@ -1098,7 +1169,9 @@
 		"keep-the-login",
 		"run-unattended",
 		"see-which-login-a-session-runs-on",
+		"sign-in-again",
 		"use-more-than-one-claude-login",
+		"what-happens-when-a-login-cannot-go-on",
 		"what-to-know-about-the-pool",
 		"when-a-login-is-signed-out",
 		"when-a-login-reaches-its-limit",
@@ -1113,9 +1186,12 @@
 		"what-it-leaves-alone"
 	],
 	"verifier": [
+		"turn-it-on",
 		"verifier-each-acceptance-criterion-tested-by-a-spec",
+		"what-it-costs",
 		"what-it-does",
-		"what-the-draft-shows"
+		"what-the-draft-shows",
+		"when-a-criterion-has-no-spec"
 	],
 	"watching": [
 		"a-slot-one-feature-at-a-time",
@@ -1209,6 +1285,8 @@
 		"the-easy-way-one-file",
 		"the-nightjar-skills",
 		"tips",
+		"without-the-marketplace",
+		"without-the-plugin",
 		"write-a-feature"
 	]
 }

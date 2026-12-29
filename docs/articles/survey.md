@@ -63,13 +63,17 @@ A Survey is one session of at most $3 and 10 minutes, the Review's limits. It co
 
 The tab shows the newest Survey. Older ones stay as files in `.factory/plans/`.
 
-- **The chart** places each measured file by its lines and its commits. Files to the top right are both large and busy. A hollow one has no test named after it. A number is a candidate, and links to its card. A key under the chart says the same.
+- **The chart** places each measured file by its lines and its commits. Files to the top right are both large and busy.
+
+  A hollow one has no test named after it. A number is a candidate, and links to its card.
 - **A card** for each candidate says why it ranks there, and lists its files and Tickets.
 - **The tables** list the large and busy files, the pairs that change together, and the files no test names.
 
 ### Make this the Feature
 
-The button first says what it makes, such as **Make 1 Feature and 3 Tickets?** Press it again, and it makes them on your Tracker, as [`nightjar create`](reference/cli.md#nightjar-create) does. Escape calls it off. The card then links to the Feature. It works for any candidate, where [`--create`](reference/cli.md#nightjar-survey) makes only the top one.
+The button first says what it makes, such as **Make 1 Feature and 3 Tickets?** Press it again, and it makes them on your Tracker, as [`nightjar create`](reference/cli.md#nightjar-create) does. Escape calls it off.
+
+The card then links to the Feature. It works for any candidate, where [`--create`](reference/cli.md#nightjar-survey) makes only the top one.
 
 - **It failed part way.** The card says what was made before it stopped. Close what you do not want on the Tracker, then press again.
 - **It names a fault in `factory.json`.** Nothing was made. Fix the file and press again.

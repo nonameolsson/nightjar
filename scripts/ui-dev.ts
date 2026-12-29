@@ -2896,6 +2896,10 @@ const ui = await startUi({
 						answer: (_pull: unknown, _question: string, body: string) =>
 							slowly(1000).then(() => {
 								console.log(`posted on the pull request: ${body}`);
+							}),
+						comment: (_pull: unknown, body: string) =>
+							slowly(1000).then(() => {
+								console.log(`commented on the pull request: ${body}`);
 							})
 					})
 			}

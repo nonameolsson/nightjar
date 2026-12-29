@@ -221,7 +221,7 @@ A quiet workspace in the register of Linear, Notion and Claude: Linear's frame, 
 
 Colour is wayfinding, not territory. The five state hues and the Indigo accent are the only hues, and they sit on marks, counts and a faint 5% field, so the one region that keeps a full field of its hue is Waiting on you, the person's move. One button is filled, Give the Go; every other action is an outlined button on Paper. Depth is a 1px soft shadow on the panel, a card and a pressed switch; only the drawer is lifted. The page rejects the removed night-shift HUD look (no banner image, glow, corner brackets, grid texture, uppercase tracked labels or coloured left edge), and since December 2026 it also rejects "The Colourful Ledger" it replaced, where each Standing washed the whole region it held.
 
-The same stylesheet (the CSS files in `src/styles/`, joined in `src/ui-style.ts`) draws every page: Today, the Board, the Table, the Overview, the Fleet, Measures and the Survey, the Feature drawer, the Session page, the Logbook page, the Workflows pages and the Handbook. A person who moves from the Board to a Logbook stays in one tool.
+The same stylesheet (the CSS files in `src/styles/`, joined in `src/ui-style.ts`) draws every page: Today, the Board, the Table, the Overview, the Fleet, Measures and the Survey, the Feature drawer, the Session page, the Logbook page, the Workflows pages and the Docs. A person who moves from the Board to a Logbook stays in one tool.
 
 **Key Characteristics:**
 
@@ -240,7 +240,7 @@ Each Mat, band and Table group sets its hue once, through `--h`, and its field, 
 
 ### Primary
 
-- **Indigo** (`accent`; `on-accent` for words on it): Give the Go, the page's only filled button (6:1 in both schemes; its hover mixes 12% Ink in); the 2px focus ring on every control; text selection (`--accent-bg`, the accent at 20%); the current sidebar entry's icon and the app mark's crescent tile; the Handbook's Read more; the stroke of a hovered or focused Survey candidate. Nothing decorative.
+- **Indigo** (`accent`; `on-accent` for words on it): Give the Go, the page's only filled button (6:1 in both schemes; its hover mixes 12% Ink in); the 2px focus ring on every control; text selection (`--accent-bg`, the accent at 20%); the current sidebar entry's icon and the app mark's crescent tile; the Docs' Read more; the stroke of a hovered or focused Survey candidate. Nothing decorative.
 
 ### Secondary
 
@@ -260,7 +260,7 @@ Each Mat, band and Table group sets its hue once, through `--h`, and its field, 
 - **Paper** (`bg`): the content panel, cards, rows, Today's lists, the drawer and every outlined button.
 - **Surface 2, Paper Wash** (`surface-2`): the Mats' columns, a Table group head's ground, a hovered row, meters, the drawer's move box, code blocks.
 - **Surface 3, Paper Shade** (`surface-3`): the theme switch's track, the run header's state chip, a pressed chip, the `default` pill, inline code.
-- **Sidebar Hover and Sidebar On** (`side-hover`, `side-on`): a sidebar entry under the pointer, and a current entry with no hue of its own (a Handbook Article); a view's current entry takes its own hue's wash instead.
+- **Sidebar Hover and Sidebar On** (`side-hover`, `side-on`): a sidebar entry under the pointer, and a current entry with no hue of its own (a Docs Article); a view's current entry takes its own hue's wash instead.
 - **Sidebar hues** (`nav-orange`, `nav-blue`, `nav-teal`, `nav-purple`, `nav-green`, `nav-rose`, `nav-brown`): one per place in the sidebar, its icon's colour and, at `--nav-wash`, its current entry's field. Wayfinding only: no state is told by them.
 - **Ink** (`ink`): text, the Merged disc and the person's next-mover disc. **Muted** (`muted`): secondary text, labels, meta, the sidebar's icons.
 - **Hairline** (`line`): every rule and border. **Hairline Strong** (`line-strong`): an outlined button's edge, a card's hover edge and the **?** button's ring. **Pending** (`pending`): the dashed ring of a waiting Ticket, the not-reached and not-needed Steps-bar segments, the dashed edge of a map box the repo turns off.
@@ -294,7 +294,7 @@ The other mixes are derived, not new colours: `--ask-bg` of Needs-Person Amber, 
 - **Body** (400, 13px, 1.45): everything else; secondary lines are 12 to 13.5px in Muted.
 - **Label** (500, 12px, 1.4, Muted): a Mat's name beside its mark (600, 13px, Ink), the next-mover word, section and column heads, the run header's facts, meter captions (11.5px). No text a person reads to act on is under 12px. Sentence case, never uppercase, never tracked.
 - **Code** (400, 12px, 1.5, mono): code, commands, Tool calls and Transcripts.
-- **Read surfaces** set their type a step larger, as they are read rather than glanced at: the Measures tab a 14px body and 13px secondary lines; the Handbook's prose 14px at a 46rem measure.
+- **Read surfaces** set their type a step larger, as they are read rather than glanced at: the Measures tab a 14px body and 13px secondary lines; the Docs' prose 14px at a 46rem measure.
 
 ### Type ramp
 
@@ -322,7 +322,7 @@ The tab says who waits: its title leads with the your move count ("(2) nightjar 
 
 **The Table is for comparing**: one 40px line per Feature under a 32px group head per Standing (its name a fold button, its hue at `--wash`), no cell wraps, the title cut with an ellipsis (the whole text in its `title`), time and cost right-aligned (The Quiet Table Row Rule). **The Overview** is a section of plain lines per Standing, Waiting on you first, under a 13px, 600 heading led by the Mat's mark and its count; only Waiting on you's section keeps its full field. **The Fleet is for the Builds**, read by their Features: a shelf per repo, one 32px line per Feature in the Table's style (see Fleet).
 
-The sidebar says where a person is needed before they press anything: Today's entry carries the Your move count beside Waiting on you's amber diamond, the Fleet's the Features to look at, each count in Ink at the entry's right and nothing at zero. A run that builds in more than one repo adds **Repos** between the views and Workflows. The Session page, the Logbook page and the Workflows pages share the sidebar and the panel; the Handbook keeps the panel with a sidebar of its own.
+The sidebar says where a person is needed before they press anything: Today's entry carries the Your move count beside Waiting on you's amber diamond, the Fleet's the Features to look at, each count in Ink at the entry's right and nothing at zero. A run that builds in more than one repo adds **Repos** between the views and Workflows. The Session page, the Logbook page and the Workflows pages share the sidebar and the panel; the Docs keeps the panel with a sidebar of its own.
 
 ## Elevation & Depth
 
@@ -352,7 +352,7 @@ Native and restrained: every control is the platform face on Paper, a text butto
 
 ### Navigation
 
-One sidebar on every page, drawn by one function given the page it is on, so a person reading a Logbook can still go to any view. It is one `nav` landmark, after the skip link and before the panel. In source order: the mark (the app icon's crescent cut from an 8px-radius tile in the accent, 20px, beside "nightjar" at 14px, 600); the views under no label (Today, Board, Table, Overview, Fleet, Measures, Survey), each a link to its view's own URL (`/#today` … `/#survey`), so a view can be bookmarked and Back returns to the last one; then, only when the run builds in more than one repo, **Repos** (the one labelled section, 12px, 500 Muted), each repo's name with its need-you count, opening the Fleet filtered to it, a long list scrolling in its own section and a native select below 1100px; then Workflows; and at its foot the Tracker and pull requests, led away by the opens-elsewhere mask and read as "opens in a new tab", over the theme switch. The Handbook (`/handbook`) has its own sidebar on the Canvas: the way back first, then the Articles by group.
+One sidebar on every page, drawn by one function given the page it is on, so a person reading a Logbook can still go to any view. It is one `nav` landmark, after the skip link and before the panel. In source order: the mark (the app icon's crescent cut from an 8px-radius tile in the accent, 20px, beside "nightjar" at 14px, 600); the views under no label (Today, Board, Table, Overview, Fleet, Measures, Survey), each a link to its view's own URL (`/#today` … `/#survey`), so a view can be bookmarked and Back returns to the last one; then, only when the run builds in more than one repo, **Repos** (the one labelled section, 12px, 500 Muted), each repo's name with its need-you count, opening the Fleet filtered to it, a long list scrolling in its own section and a native select below 1100px; then Workflows; and at its foot the Tracker and pull requests, led away by the opens-elsewhere mask and read as "opens in a new tab", over the theme switch. The Docs (`/docs`) has its own sidebar on the Canvas: the way back first, then the Articles by group.
 
 An entry is 30px high (44px on touch), 8px side padding (14px on touch), 6px radius, 10px between its icon and its words, in Ink; hover steps to Sidebar Hover in 120ms; the current entry (`aria-current="page"`) is on a wash of its own hue at 500, its words in Ink. Each entry carries a 16px line icon on one 1.5 stroke, drawn as a CSS mask in its place's hue (The Drawn Icon Rule); the same icon in the same hue marks the place wherever it is named (the open view's head in the run header, a trail's start, How this works, a link to a pull request or the Tracker), so the markup stays the entry's words; no emoji or glyph stands in for an icon. The sidebar has no collapse button and no rule of its own; only the window's width changes its shape.
 

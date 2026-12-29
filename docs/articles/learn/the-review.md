@@ -17,7 +17,7 @@ The Review lists **issues**. It changes no file itself. What happens to each iss
 The Review is two Sessions, each fresh, each with its own cap. Each reads the diff on one **axis**:
 
 - **Standards** holds the diff to your repo's rules, such as `CODING_STANDARDS.md` and `CLAUDE.md`. It never sees the Feature, so it judges the code, not the intent.
-- **Spec** holds the diff to the Feature and its Tickets. Does the code do what they ask, correctly, and is it tested? It never sees your rules.
+- **Spec** asks whether the code does what the Feature and its Tickets ask, correctly and with tests. It never sees your rules.
 
 Kept apart, neither colours the other. A spec that asks for a shortcut cannot talk Standards out of a rule. A tidy diff cannot talk Spec out of a missing behaviour.
 
@@ -82,7 +82,12 @@ The draft opens anyway. Its Review section lists every issue still open under **
 
 If any issue is still open, the Feature gets [needs a person](signals-and-the-go.md#needs-info-and-needs-a-person-nightjar-hands-it-back) with the Cause **Review not satisfied** ([Every Cause](the-cause.md#five-families-what-kind-of-move)). A `person` issue goes straight there, with no round. An open issue also keeps the draft from being [Published](talk-back.md#publish-out-of-draft) on its own.
 
-Then the move is yours. Settle each `person` issue on the draft. For the `agent` issues left, give the Go: a Session fixes what it can, then the Review reads again.
+Then the move is yours:
+
+1. Settle each `person` issue on the draft.
+2. For the `agent` issues left, give the Go.
+
+The new build starts with a Review round that fixes the `agent` issues. If you already fixed one, the round says so and leaves it. Then the Review reads the whole change again.
 
 ## Choices: a decision only you can make
 

@@ -90,6 +90,63 @@ describe('how a Feature stands', () => {
 		expect(statusOf([])).toBeNull();
 	});
 
+	describe('with no Build of it recorded here', () => {
+		it('is said by where the Board has it', () => {
+			expect(read([], { stands: { at: 'shelf' }, go: 'offered' })).toMatchObject({
+				headline: 'Yours to start',
+				move: 'giveGo'
+			});
+			expect(read([], { stands: { at: 'queue', place: 2 } })).toEqual({
+				headline: 'In the Queue',
+				why: 'It has the Go, and is 2nd in the Queue.',
+				move: null,
+				after: 'Nightjar builds it when its turn comes. Nothing waits on you.',
+				toSettle: 0
+			});
+			expect(
+				read([], {
+					stands: { at: 'waiting', why: 'Which currency?', cause: 'question' },
+					asks: true
+				})
+			).toMatchObject({ headline: 'Waiting on you', why: 'Which currency?', move: 'answer' });
+		});
+
+		it('is said by its pull request, with no word of a Build', () => {
+			const pulled = (page: PageKnows) => read(logged(opened), page);
+			expect(pulled({ pull: { conflict: true } })).toMatchObject({
+				headline: 'Draft pull request open',
+				why: 'It conflicts with its base branch.',
+				move: 'pull: Open pull request #240'
+			});
+			expect(pulled({ pull: {} }).why).not.toContain('last Build');
+			// one handed to the person for its conflict is theirs to resolve
+			const stands = { at: 'waiting', why: 'It conflicts.', cause: 'conflict' } as const;
+			expect(pulled({ stands, pull: { conflict: true } }).move).toBe('conflict');
+		});
+	});
+
+	it.each([
+		['off', 'Nightjar is off, so it builds this only once you start it.'],
+		['stopped', 'Nightjar stopped, so it builds this only once you start it again.']
+	] as const)('never says nothing waits with the Go on while Nightjar is %s', (halted, after) => {
+		const page = { go: 'on', halted } as const;
+		expect(statusOf(forReview(agents), page)).toMatchObject({
+			mark: 'handed',
+			headline: 'The Go is on',
+			move: { kind: 'start' },
+			after
+		});
+		for (const entries of [
+			logged(go, { kind: 'stopped' }),
+			logged(go, { kind: 'paused', why: 'the day is over' })
+		])
+			expect(read(entries, page)).toMatchObject({ move: 'start' });
+		expect(read([], { ...page, stands: { at: 'queue' } })).toMatchObject({ move: 'start', after });
+		const draft = logged(go, ...built('1'), approved, opened);
+		expect(read(draft, { ...page, pull: {} }).after).toContain('nightjar --watch');
+		expect(read(draft, { ...page, pull: { closed: true } }).move).toBe('start');
+	});
+
 	it('says it is building, and by its place where it had a Build before', () => {
 		const alive = { kind: 'build', startedAt: '2026-10-30T09:00:00.000Z' } as const;
 		expect(read(logged(go), {}, { alive })).toEqual({
@@ -247,9 +304,9 @@ describe('a Feature handed back for its Review', () => {
 	it('opens To settle for the person’s question, then the Go', () => {
 		expect(read(forReview(question(), agents), { go: 'offered' })).toEqual({
 			headline: 'Waiting on you',
-			why: 'After 2 of 2 Review rounds, the Review asks you 1 question.',
-			move: 'settle: Pick a Choice',
-			after: 'Then give the Go.',
+			why: 'The Review asks you 1 question.',
+			move: 'settle: Answer the question',
+			after: 'Then give the Go. A new build also fixes the other Open issue.',
 			toSettle: 1
 		});
 	});
@@ -257,14 +314,16 @@ describe('a Feature handed back for its Review', () => {
 	it('counts down as picks are in, and says the Go is all that is left once every one is', () => {
 		const entries = forReview(question(1), question(2));
 		expect(read(entries, { settled: { picked: new Set(['q1']) } })).toMatchObject({
-			why: 'After 2 of 2 Review rounds, the Review asked you 2 questions, and 1 still waits for you.',
-			move: 'settle: Pick a Choice',
+			why: 'The Review asked you 2 questions, and 1 still waits for you.',
+			move: 'settle: Answer the questions',
 			toSettle: 1
 		});
 		const all = { settled: { picked: new Set(['q1', 'q2']) }, go: 'offered' } as const;
 		expect(read(entries, all)).toMatchObject({
 			headline: 'Ready for the Go',
+			why: 'Your answers are in.',
 			move: 'giveGo',
+			after: 'A new build acts on your answers, then the Review runs again.',
 			toSettle: 0
 		});
 		expect(statusOf(entries, all)?.move).toEqual({ kind: 'giveGo', alone: true });
@@ -291,27 +350,114 @@ describe('a Feature handed back for its Review', () => {
 		});
 	});
 
-	it('is one Go away where a Session can fix all that is left', () => {
-		expect(read(forReview(agents), { go: 'offered' })).toMatchObject({
-			headline: 'Waiting on you',
-			why: 'After 2 of 2 Review rounds, the Review left 1 issue that a Session can fix.',
+	it('is ready for the Go where a Session can fix all that is left, and says what the Go does', () => {
+		expect(read(forReview(agents, agents), { go: 'offered' })).toEqual({
+			headline: 'Ready for the Go',
+			why: 'Nothing here needs an answer from you. The Review left 2 Open issues, and a Session can fix them all.',
 			move: 'giveGo',
+			after: 'A new build fixes the 2 Open issues, then the Review runs again.',
 			toSettle: 0
+		});
+		expect(statusOf(forReview(agents), { go: 'offered' })?.folds).toBe('ways');
+	});
+
+	it('puts the reply before the Go for a question only the Review’s own entry holds', () => {
+		const asks: Logged = {
+			kind: 'review',
+			verdict: 'changes',
+			summary: null,
+			issues: [
+				{ file: 'src/a.ts', problem: 'Keep 30 days?', fix: 'person' },
+				{ file: 'src/a.ts', problem: 'no test', fix: 'agent' }
+			]
+		};
+		const old = logged(go, asks, opened, handed({}));
+		expect(statusOf(old, { go: 'elsewhere' })).toMatchObject({
+			headline: 'Waiting on you',
+			why: 'The Review asks you 1 question.',
+			move: { kind: 'pull', words: 'Reply on pull request #240' },
+			thenGo: true
+		});
+		expect(statusOf(old)).not.toHaveProperty('thenGo');
+	});
+
+	it('promises no fix of the Open issues where the build has no Review rounds', () => {
+		const none = logged(go, opened, handed({ open: [agents], rounds: { used: 0, limit: 0 } }));
+		expect(read(none, { go: 'offered' }).after).toBe('A new build runs the Review again.');
+		expect(read(none, { go: 'on' }).why).toBe('The next run builds it again.');
+	});
+
+	it('is no Go away where the Go can be given nowhere', () => {
+		expect(read(forReview(agents))).toMatchObject({
+			headline: 'Waiting on you',
+			move: null,
+			after: 'Fix it on the branch yourself, or mark the pull request ready as it is.'
 		});
 	});
 
-	it('asks to merge the base in first where the draft conflicts with it', () => {
-		expect(read(forReview(agents), { go: 'offered', pull: { conflict: true } })).toMatchObject({
-			move: 'settle: Merge the base branch into the branch',
+	it('leaves a conflict a Conflict fix takes until after the Go', () => {
+		const pull = { conflict: true, fixesConflict: true };
+		const said = read(forReview(agents), { go: 'offered', pull });
+		expect(said).toMatchObject({ headline: 'Ready for the Go', move: 'giveGo', toSettle: 0 });
+		expect(said.after).toMatch(
+			/^A new build fixes the Open issue, .* The conflict with the base branch can wait: `nightjar --watch` resolves it when its turn comes, if the build leaves nothing for you\.$/
+		);
+	});
+
+	it('says where the move is while To settle is open, in the word of what is asked', () => {
+		const below = (...open: readonly OpenIssue[]) => {
+			const move = statusOf(forReview(...open), { go: 'offered' })?.move;
+			return move?.kind === 'settle' ? move.below : null;
+		};
+		expect(below(question())).toBe('Answer it below.');
+		expect(below(question(1), question(2))).toBe('Answer them below.');
+	});
+
+	it('asks the person to resolve any other conflict before the Go, on the Code host', () => {
+		const pull = { conflict: true };
+		const clash = statusOf(forReview(agents), { go: 'offered', pull });
+		expect(clash).toMatchObject({
+			headline: 'Waiting on you',
+			fact: 'conflict',
+			move: { kind: 'conflict', url: PULL },
 			after: 'Then give the Go.',
+			toSettle: 0
+		});
+		// a question comes first, and says that the conflict follows
+		const asked = { go: 'offered', pull } as const;
+		expect(read(forReview(question()), asked)).toMatchObject({
+			move: 'settle: Answer the question',
+			after: 'Then resolve the conflict, then give the Go.',
 			toSettle: 1
+		});
+		// To settle lists it too, but for a conflict a Conflict fix takes
+		expect(statusOf(forReview(question()), asked)?.thenConflict).toBe(true);
+		const taken = { conflict: true, fixesConflict: true };
+		expect(statusOf(forReview(question()), { pull: taken })).not.toHaveProperty('thenConflict');
+		const picked = { ...asked, settled: { picked: new Set(['q1']) } };
+		expect(read(forReview(question()), picked).move).toBe('conflict');
+		expect(read(forReview(question()), { ...picked, watching: true }).after).toBe(
+			'Then Nightjar goes on by itself, with no Go.'
+		);
+		// the person gave the Go all the same
+		expect(read(forReview(agents), { go: 'on', pull }).headline).toBe('The Go is on');
+	});
+
+	it('says the next run starts with the Open issues once the Go is on', () => {
+		const on = statusOf(forReview(agents, agents), { go: 'on' });
+		expect(on).toMatchObject({
+			headline: 'The Go is on',
+			why: 'The next run builds it, and starts with the 2 Open issues.',
+			move: null,
+			after: 'Nothing waits on you.',
+			folds: 'issues'
 		});
 	});
 
 	it('keeps a question open while the Go is on, as it holds the Go, and says nothing waits once it is picked', () => {
 		const entries = forReview(question());
 		expect(read(entries, { go: 'on' })).toMatchObject({
-			move: 'settle: Pick a Choice',
+			move: 'settle: Answer the question',
 			after: 'The Go is on already: the next run builds it and acts on what you settle by then.',
 			toSettle: 1
 		});
@@ -353,6 +499,20 @@ describe('a Feature handed back with several steps', () => {
 			move: 'settle: Read the note',
 			after: 'Then give the Go.',
 			toSettle: 1
+		});
+	});
+
+	it('says the person’s conflict before the Go, once the steps are settled too', () => {
+		const page = { go: 'offered', pull: { conflict: true } } as const;
+		expect(statusOf(entries, page)).toMatchObject({
+			after: 'Then 3 more steps, then give the Go.',
+			thenConflict: true
+		});
+		const one = logged(go, opened, handed({ cause: 'tripwire', steps: [tripwire] }));
+		expect(read(one, { ...page, settled: kept('keep') })).toMatchObject({
+			headline: 'Waiting on you',
+			move: 'conflict',
+			after: 'Then give the Go.'
 		});
 	});
 
@@ -407,11 +567,31 @@ describe('the answers To settle still needs', () => {
 			})
 		);
 		expect(statusOf(entries)).toMatchObject({ toSettle: 2, answers: 1 });
-		// a conflict to merge is a step, and asks nothing
-		expect(statusOf(forReview(agents), { pull: { conflict: true } })).toMatchObject({
-			toSettle: 1,
-			answers: 0
+	});
+});
+
+describe('a Feature handed back for a red check', () => {
+	const red: Logged = { kind: 'checkRed', report: 'lint failed', round: 1, rounds: 3 };
+	const why = 'the check failed after 3 fix rounds';
+	const back = handed({ why, cause: 'check' });
+
+	it('leads to what failed, with the Go after it, and names the branch that holds the work', () => {
+		const aside: Logged = { kind: 'thrownAway', branch: 'factory/231-attempt-1', why };
+		expect(statusOf(logged(go, red, aside, back), { go: 'offered' })).toMatchObject({
+			move: { kind: 'failed' },
+			thenGo: true,
+			workOn: 'factory/231-attempt-1',
+			after: "Make the repo's check pass on the branch, then give the Go again."
 		});
+		expect(statusOf(logged(go, red, back), { go: 'offered' })?.workOn).toBe('factory/231');
+	});
+
+	it('has the Go alone where no output was recorded, and none where it can be given nowhere', () => {
+		const bare = statusOf(logged(go, back), { go: 'offered' });
+		expect(bare?.move).toEqual({ kind: 'giveGo', alone: false });
+		expect(bare).not.toHaveProperty('thenGo');
+		expect(statusOf(logged(go, red, back))).not.toHaveProperty('thenGo');
+		expect(statusOf(logged(go, red, back), { go: 'on' })?.move).toBeNull();
 	});
 });
 
