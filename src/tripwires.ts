@@ -131,16 +131,25 @@ export const GUARDED_PATTERNS: readonly string[] = PATTERNS.map((p) => p.pattern
 // Prose, where a guarded pattern is written about rather than used: its added lines are not read.
 const PROSE = /\.(md|mdx|markdown|rst|txt|adoc)$/i;
 
-// Text between a pair of quotes on one line, which skips and quiets nothing. A quote right after a letter or digit (an apostrophe) or a backslash opens nothing, and one with no partner stays, so the rest of its line is still read.
-const QUOTED = /(?<![\p{L}\p{N}\\])(['"`])(?:\\.|(?!\1)[^\\])*\1/gu;
+// Text between a pair of quotes on one line, which skips and quiets nothing. A quote right after a letter or digit (an apostrophe) or a backslash opens nothing, and one with no partner stays, so the rest of its line is still read. A block comment, a regex literal (a `/` where a value can start) and a tagged template (a backtick right after a letter or digit) are matched too, and kept whole, so no quote in or at the end of one pairs with a later one and hides the code between.
+const QUOTED =
+	/\/\*[^]*?\*\/|\/(?<=(?:^|[=(,:[!&|?{};>])\s*\/)(?![/*])(?:\\.|\[(?:\\.|[^\]\\])*\]|[^/\\[])+\/|(?<=[\p{L}\p{N}])`(?:\\.|[^`\\])*`|(?<![\p{L}\p{N}\\])(['"`])(?:\\.|(?!\1)[^\\])*\1/gu;
 
-// Outside a test file, `.skip(` and `.only(` are often a method of the code's own, so they count only after a test function's name, through any members, calls and indexes between (`test.describe.skip(`), or where the line starts with the end of a chain whose head is on a line above.
-const AFTER_TEST =
-	/(?:(?<![\w$])(?:it|test|describe|suite|context|bench)(?:\??\.[\w$]+|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)|\[[^\]]*\]|``)*|^\s*[\])}`]*)\??\.(?:skip|only)\(/;
+// A call's parentheses on a test chain, with others nested up to this deep in them
+const NESTED = 8;
+let call = String.raw`\([^()]*\)`;
+for (let deep = 0; deep < NESTED; deep++) call = String.raw`\((?:[^()]|${call})*\)`;
+
+// Outside a test file, `.skip(` and `.only(` are often a method of the code's own, so they count only after a test function's name, through any members, calls, indexes, type arguments and templates between (`test.describe.skip(`), or where the line starts with the end of a chain whose head is on a line above.
+const AFTER_TEST = new RegExp(
+	String.raw`(?:(?<![\w$])(?:it|test|describe|suite|context|bench)(?:\??\.[\w$]+|${call}|\[[^\]]*\]|<(?:[^<>]|<[^<>]*>)*>|${'`[^`]*`'})*|^\s*[\])}${'`'}]*)\??\.(?:skip|only)\(`
+);
 
 // The first pattern an added line of `file` holds outside its quoted text.
 function patternOf(file: string, text: string): string | undefined {
-	const code = text.replace(QUOTED, '$1$1');
+	const code = text.replace(QUOTED, (found: string, quote?: string) =>
+		quote === undefined ? found : quote + quote
+	);
 	const anywhere = isTestFile(file) || AFTER_TEST.test(code);
 	return PATTERNS.find((p) => p.re.test(code) && (anywhere || !p.testCall))?.pattern;
 }

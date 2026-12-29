@@ -139,6 +139,25 @@ describe('a guarded pattern', () => {
 		expect(trips('src/list.spec.ts', text)).toHaveLength(1);
 	});
 
+	// a quote in a comment or a regex literal pairs with none, so it hides no code after it
+	it.each([
+		"/* ' */ it.skip('x')",
+		"const re = /'/; it.skip('x')",
+		'name.replace(/["\']/g, ""); // eslint-disable-line -- "why"',
+		'it.each``.skip(`x`)',
+		'sql`a `; it.skip(`x`)'
+	])('reads the code after a lone quote: %s', (text) => {
+		expect(trips('src/list.spec.ts', text)).toHaveLength(1);
+	});
+
+	it.each([
+		"it.each(rows(rows(rows()))).skip('x')",
+		"it.each<Row>(rows).skip('x')",
+		"it.each`a | b`.only('x')"
+	])('follows a chain outside a test file: %s', (text) => {
+		expect(trips('src/helpers.ts', text)).toHaveLength(1);
+	});
+
 	it.each([
 		'signedOut.skip(login.name);',
 		"if (got.kind === 'signed-out') o.signedOut.skip(login.name);",
