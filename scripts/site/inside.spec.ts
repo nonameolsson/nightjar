@@ -25,7 +25,7 @@ describe('website/inside', () => {
 
 	it('names only files the repo has', () => {
 		const files = all(/'((?:src|docs|schema)\/[^',]*)'/g);
-		const adrs = all(/(\d{4}-[a-z0-9-]+\.md)/g).map((name) => `docs/adr/${name}`);
+		const adrs = all(/(\d{4,}-[a-z0-9-]+\.md)/g).map((name) => `docs/adr/${name}`);
 		expect(files.length).toBeGreaterThan(30);
 		expect(adrs.length).toBeGreaterThan(5);
 		expect([...files, ...adrs].filter((f) => !existsSync(f))).toEqual([]);
