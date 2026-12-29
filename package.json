@@ -68,7 +68,7 @@
 		"lint": "eslint .",
 		"quick": "npm run typecheck && npm run lint && npm run specs:check && npm run design:check && vitest run scripts/docs-links.spec.ts scripts/long-sentences.spec.ts scripts/long-blocks.spec.ts scripts/site/build.spec.ts",
 		"quick:fix": "npm run format && npm run quick",
-		"format": "prettier --write .",
+		"format": "prettier --write --list-different .",
 		"format:check": "prettier --check .",
 		"test": "vitest run",
 		"properties": "vitest run --mode hunt .properties.spec",
