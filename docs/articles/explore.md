@@ -45,7 +45,7 @@ Then Nightjar takes the explore and working Signals off and throws the worktree 
 
 - **The Session fails or gives no readable answer.** Nightjar still takes both Signals off, and the comment says why.
 - **Your plan's usage limit stops it.** That is a pause, not an answer. Nightjar posts no comment and takes only the working Signal off, so [`--watch`](reference/cli.md#nightjar-build) explores the issue again once the limit resets.
-- **Your Claude login fails.** Nightjar posts no comment and takes only the working Signal off, as for a limit. No wait mends a login, so [`--watch`](reference/cli.md#nightjar-build) ends. Sign in and start Nightjar again, and that run explores the issue: see [Keep the login](unattended.md#keep-the-login).
+- **Your Claude login fails.** Nightjar posts no comment and takes only the working Signal off, as for a limit. A [`--watch`](reference/cli.md#nightjar-build) run ends too, and explores the issue once you sign in and start it again: see [Keep the login](unattended.md#keep-the-login).
 - **The run dies.** The working Signal stays on, as it does for a build.
 
 With a [Login pool](unattended.md#use-more-than-one-claude-login), an Exploration under [`--watch`](reference/cli.md#nightjar-build) goes on with the next login instead. A limit stops it only once no login is free, and a failed login only once every login is signed out. [`nightjar explore`](reference/cli.md#nightjar-explore) on its own uses only the first signed-in login.

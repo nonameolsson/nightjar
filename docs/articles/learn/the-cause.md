@@ -2,7 +2,9 @@
 
 "Failed" tells you nothing. You need to know whose move it is, and what the move is.
 
-You open a Feature that stopped overnight. Maybe a Ticket was unclear. Maybe the code broke. Maybe the machine that ran Nightjar ran out of disk. Each needs a different move from you, in a different place. A red mark that only says "failed" sends you digging to find out which.
+You open a Feature that stopped overnight. Maybe a Ticket was unclear. Maybe the code broke. Maybe the machine that ran Nightjar ran out of disk.
+
+Each needs a different move from you, in a different place. A red mark that only says "failed" sends you digging to find out which.
 
 So every time Nightjar hands work back, it names why, in words from a short, fixed list. You read one line and know where to go.
 
@@ -96,7 +98,7 @@ An earlier Ticket of the Feature may have built what a later one asks. Then the 
 Nightjar does not take its word. It runs your check on the branch as it stands:
 
 - **Green**: the Ticket counts as built, and the Build goes on to the next Ticket. The Status note and the draft pull request list it as built.
-- **Red**: the usual fix rounds run. A round that changes a file is committed as the Ticket's ordinary commit. If the rounds leave no change, the Ticket is never marked built: it comes back to you with the Cause Check failed.
+- **Red**: the usual fix rounds run, and a round that changes a file makes the Ticket's ordinary commit. If the rounds change nothing, the Ticket comes back to you with the Cause Check failed.
 
 A Session that says it built the Ticket but changed no file, without answering already done, comes back to you with the Cause Out of reach. Its comment quotes what the Session said, so the reason is on the Ticket.
 

@@ -46,6 +46,14 @@ describe('longBlocks', () => {
 		expect(found(`- **Nightjar** runs. ${says(ITEM_LIMIT)}`)).toHaveLength(1);
 	});
 
+	it('does not count a closing "See" that only points to an Article', () => {
+		const see = 'See [Run it](run.md).';
+		expect(found(`- **Go**: ${says(ITEM_LIMIT)} ${see}`)).toEqual([]);
+		expect(found(`- ${says(ITEM_LIMIT + 1)} ${see}`)).toHaveLength(1);
+		expect(found(`- ${says(ITEM_LIMIT)} See [Run it](run.md) for more.`)).toHaveLength(1);
+		expect(found(`${says(PARAGRAPH_LIMIT)} ${see}`)).toHaveLength(1);
+	});
+
 	it('holds each paragraph of a list item on its own', () => {
 		expect(found(`1. ${says(ITEM_LIMIT)}\n\n   ${says(ITEM_LIMIT)}`)).toEqual([]);
 	});

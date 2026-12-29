@@ -26,10 +26,12 @@ You don't have to use the App. It works on GitHub only, not on Azure DevOps.
 
 ## Set it up on your laptop
 
-1. Run [`nightjar app`](reference/cli.md#nightjar-app). It prints the address of a page on your own machine, `http://127.0.0.1:4547`. To use another port, add `--port`.
+1. Run [`nightjar app`](reference/cli.md#nightjar-app). It prints the address of a page on your own machine, `http://127.0.0.1:4547`.
+
+   To use another port, add `--port`.
 2. Open the page and choose **Create the App on GitHub**.
 3. On GitHub, change the App's name if you like, then choose **Create GitHub App**. The name must be unique on GitHub.
-4. GitHub sends you back to the page. Nightjar saves the App's private key in your Nightjar config folder, where only you can read it. It also adds the App to `~/.config/nightjar/config.json`:
+4. GitHub sends you back to the page, and Nightjar saves the App's private key in your Nightjar config folder, where only you can read it. It also adds the App to `~/.config/nightjar/config.json`:
 
    ```json not factory.json: your own settings, config.json
    {
@@ -48,7 +50,7 @@ The App's ID and key never go in `factory.json` or the repo. Everyone who clones
 
 ### If something goes wrong
 
-- **The page shows an error.** Nightjar has saved nothing. Choose **Start again**. If GitHub had already made the App, delete it first, under **Settings → Developer settings → GitHub Apps**.
+- **The page shows an error.** Nightjar has saved nothing, so choose **Start again**. If GitHub had already made the App, delete it first, under **Settings → Developer settings → GitHub Apps**.
 - **You want to stop.** Press Ctrl-C in the terminal. The page closes.
 - **Nightjar says you have an App already.** To replace it, run [`nightjar app --replace`](reference/cli.md#nightjar-app). The old App stays on GitHub and its key stays on your disk, so delete both yourself.
 
@@ -108,7 +110,9 @@ A run on the server builds one person's Features: those of the `assignee` in `co
 With the App set up, Nightjar pushes with the App's token, not with your git credentials. If GitHub refuses the token, the push fails. Nightjar never tries again as you.
 
 - **Your `origin` does not matter.** Nightjar always pushes to `https://github.com/<owner>/<repo>.git`, even when `origin` uses SSH.
-- **A git rule can block the push.** An `insteadOf` or `pushInsteadOf` rule in your git config can send GitHub addresses to SSH, which would use your key. Nightjar then refuses to push, and the build fails with that reason. Remove the rule, or limit it to other hosts.
+- **A git rule can block the push.** An `insteadOf` or `pushInsteadOf` rule in your git config can send GitHub addresses to SSH, which would use your key. Nightjar then refuses to push, and the build fails with that reason.
+
+  Remove the rule, or limit it to other hosts.
 - **The token is never saved.** Nightjar passes it to git for that one push. It is in no remote URL and no git config file.
 - **When GitHub refuses the token**, check that the App is installed on the repo with write access to its contents.
 

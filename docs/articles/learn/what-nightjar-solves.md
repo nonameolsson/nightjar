@@ -2,7 +2,9 @@
 
 You have a backlog of small, well-understood work. An agent can do it, but only while you sit and watch it, and you can't trust what it says when you don't.
 
-You know the loop. You give the agent a task, and it asks a question. You answer, and it heads off somewhere you did not mean. It says "done", and the tests are red. So you stay at the keyboard, and the agent works only as long as you do.
+You know the loop. You give the agent a task, and it asks a question. You answer, and it heads off somewhere you did not mean. It says "done", and the tests are red.
+
+So you stay at the keyboard, and the agent works only as long as you do.
 
 ## Nightjar: the agent builds, and you don't watch
 

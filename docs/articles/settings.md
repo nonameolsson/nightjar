@@ -92,7 +92,7 @@ A run that is going with [`--watch`](reference/cli.md#nightjar-build) picks up m
 
 - **Work in progress finishes.** A Session keeps the settings it started with. If you lower `parallel`, no new Feature starts until enough of the running ones are done.
 - **A flag wins.** If you started the run with [`--parallel`](reference/cli.md#nightjar-build), [`--poll`](reference/cli.md#nightjar-build), [`--profile`](reference/cli.md#nightjar-build) or [`--use-api-key`](reference/cli.md#nightjar-build), that beats the file until the run ends.
-- **A mistake in the file changes nothing.** The run keeps the last settings that worked. Today and the Settings page say what is wrong until you fix it. A new run refuses to start.
+- **A mistake in the file changes nothing.** The run keeps the last settings that worked, but a new run refuses to start. Today and the Settings page say what is wrong until you fix it.
 
 [`--once`](reference/cli.md#nightjar-build) and [`nightjar <id>`](reference/cli.md#nightjar-build) read the file once, when they start.
 

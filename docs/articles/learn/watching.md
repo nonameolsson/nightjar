@@ -114,7 +114,9 @@ In `acme/widgets`, you gave three Features the Go last night, and left [`nightja
 
 You open [`nightjar ui`](../reference/cli.md#nightjar-ui). Today lists #50 under Your move, with its Cause, Question to answer, and an Answer button. You answer on #52 and hand it back. It waits in the Queue until #57 lets the Slot go.
 
-#42's draft is next. Before you read it, you open its Logbook. Ticket #43 took two fix rounds. You open that Session's Transcript, and see a test that depended on the time of day. Now you know what to look for in the diff.
+#42's draft is next. Before you read it, you open its Logbook. Ticket #43 took two fix rounds.
+
+You open that Session's Transcript, and see a test that depended on the time of day. Now you know what to look for in the diff.
 
 ## What it unlocks
 

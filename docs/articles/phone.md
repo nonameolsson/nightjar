@@ -8,7 +8,7 @@ See your Fleet, and give the Go, from your phone.
 
 - Nightjar and your phone are both signed in to the same Tailscale network (a **tailnet**).
 - HTTPS is turned on for your tailnet (Tailscale admin console, DNS page).
-- The page has **no sign-in**. Keep it to your own devices. Anyone Tailscale lets through can:
+- The page has **no sign-in**, so keep it to your own devices. Anyone Tailscale lets through can:
   - read the Fleet
   - **give the Go**, which starts builds that spend money
   - **reply** to Open issues on your pull requests as you
@@ -44,8 +44,10 @@ See your Fleet, and give the Go, from your phone.
 
 Answer everything that waits on you from one page. [The factory](ui.md#try-the-factory) is a new page of [`nightjar ui`](reference/cli.md#nightjar-ui) to try, beside [Today](reference/cli.md#today).
 
-1. Add `/factory` to the address. The wall and the list of what waits on you come first. **Go to the list**, at the top, skips the wall.
-2. Press a window or a title. Its Feature opens on a screen of its own. Only **Your move** and **Building** have windows on a phone. **Pull request**, **Queue**, **Shelf** and **Merged** show a count: press the name to list its Features.
+1. Add `/factory` to the address. The wall comes first, then the list of what waits on you, which **Go to the list** at the top jumps to.
+2. Press a window or a title. Its Feature opens on a screen of its own.
+
+   Only **Your move** and **Building** have windows on a phone. **Pull request**, **Queue**, **Shelf** and **Merged** show a count: press the name to list its Features.
 3. Do its steps there: pick a Choice, keep or undo a guarded change, and give the Go. The next Feature that waits on you opens on the same screen.
 4. Press **Back to the list**, or use your phone's own Back. You return to the same place in the list.
 
