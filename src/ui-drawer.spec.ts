@@ -591,7 +591,7 @@ describe('the steps of the box', () => {
 		expect(names(drawer)).toEqual(['Keep or undo package.json Done', 'Give the Go']);
 		expect(drawer).toContain('Your move: give the Go');
 		expect(drawer).toContain('A Session fixes the 2 Open issues, then the Review runs again.');
-		expect(drawer).toContain('<code>nightjar --watch</code> resolves that next.');
+		expect(drawer).toContain('<code>nightjar --watch</code> resolves that when its turn comes.');
 		expect(drawer).toContain('class="act ext go" data-alone');
 		expect(drawer).toContain('2 a Session can fix');
 		// the kept file says who kept it, and no longer why it was asked
@@ -612,7 +612,7 @@ describe('the steps of the box', () => {
 		for (const drawer of drawers) {
 			expect(names(drawer)).toContain('Merge the base branch in conflict');
 			expect(drawer).toContain('Your move: 1 step, then the Go');
-			expect(drawer).not.toContain('resolves that next');
+			expect(drawer).not.toContain('resolves that when its turn comes');
 			expect(drawer).not.toContain('data-alone');
 		}
 	});

@@ -299,7 +299,7 @@ export const conflictTaken = (pull: string): Html => {
 			? html``
 			: html` You can also <a class="ext" href="${escape(act.href)}" ${EXTERNAL} data-place="pull">${escape(act.also)}</a>`;
 	return line(
-		html`The pull request conflicts with its base. If the build leaves nothing for you, <code>nightjar --watch</code> resolves that next.${own}`
+		html`The pull request conflicts with its base. If the build leaves nothing for you, <code>nightjar --watch</code> resolves that when its turn comes.${own}`
 	);
 };
 

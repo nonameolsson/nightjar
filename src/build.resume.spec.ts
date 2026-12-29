@@ -17,6 +17,7 @@ import { FakeCodeHost } from './fakes/code-host.js';
 import { FakeCodingAgent } from './fakes/coding-agent.js';
 import { memoryLogbook } from './fakes/logbook.js';
 import { memorySpend } from './fakes/spend.js';
+import { FakeTestMerges } from './fakes/test-merges.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { memoryWorktrees } from './fakes/worktree.js';
 import type { ReviewIssue } from './prompt.js';
@@ -351,11 +352,16 @@ const CONFLICTING: Course = {
 	},
 	run: watching(
 		(w) => {
-			const pass = conflictsPass({ enabled: true }, w.host, async (conflicting) => {
-				const got = await fixConflicts(w.deps, SETUP, conflicting);
-				if (got.kind === 'fixed') w.host.setConflict(conflicting.draft.pull, 'no');
-				return got;
-			});
+			const pass = conflictsPass(
+				{ enabled: true },
+				w.host,
+				async (conflicting) => {
+					const got = await fixConflicts(w.deps, SETUP, conflicting);
+					if (got.kind === 'fixed') w.host.setConflict(conflicting.draft.pull, 'no');
+					return got;
+				},
+				{ name: 'o/app', testMerges: new FakeTestMerges().of }
+			);
 			if (pass === null) throw new Error('the fake Code host cannot list drafts');
 			return { conflicts: pass };
 		},

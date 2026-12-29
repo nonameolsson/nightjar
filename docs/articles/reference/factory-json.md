@@ -1246,7 +1246,7 @@ More in [`pullChecks`: fix red CI on the drafts](../configure.md#pullchecks-fix-
 
 Type: `object`
 
-The pass over Nightjar's own draft pull requests that conflict with their base: it merges the base in and resolves the conflicts until a person engages with the pull request. Never a rebase, and a draft only behind its base is left alone
+The pass over Nightjar's own draft pull requests that conflict with their base: it merges the base in and resolves the conflicts until a person engages with the pull request. In each repo it takes one draft at a time, in the Merge order, and none while an open pull request of Nightjar's merges cleanly. Never a rebase, and a draft only behind its base is left alone
 
 More in [A Conflict fix: Nightjar merges your base in](../learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in), in Talk back on the draft.
 

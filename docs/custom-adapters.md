@@ -366,6 +366,8 @@ Leave out a pull request that is closed, merged or marked ready. Keep one whose 
 
 Add `conflicts(pull)` beside `nightjarDrafts` for [`conflicts.enabled`](articles/reference/factory-json.md#conflictsenabled). It gives `'yes'`, `'no'`, or `'unknown'` while your host has not worked it out. Give the same answer in each draft's `conflicts`, which [`--watch`](articles/reference/cli.md#nightjar-build) picks drafts by.
 
+A draft gets its fix [at its turn](articles/learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in). While one waits, a run lists your pull requests with [`openPulls`](#start-a-round-with-no-new-go), so one you marked ready counts in the order too. It calls `conflicts(pull)` for each that `nightjarDrafts` leaves out. Without `openPulls`, the order holds only the drafts.
+
 [`nightjar ui`](articles/reference/cli.md#nightjar-ui) calls `conflicts(pull)` once a minute for each of your open pull requests that `nightjarDrafts` leaves out, such as one you marked ready. Without it, the page cannot say whether those conflict.
 
 ### Publish a draft

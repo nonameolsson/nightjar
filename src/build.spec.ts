@@ -87,6 +87,7 @@ import type { FakeLineThread } from './fakes/code-host.js';
 import { defined } from './fakes/defined.js';
 import { FOOTER } from './fakes/footer.js';
 import { endsWithFooter, footer, termLink, withoutTermLinks } from './footer.js';
+import { FakeTestMerges } from './fakes/test-merges.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { GitHubCodeHost } from './github/code-host.js';
 import { ok } from './github/fake-gh.js';
@@ -9082,16 +9083,23 @@ describe('the Conflict fix in --watch', () => {
 		return pull;
 	}
 
-	// a new run of --watch that ends on its first idle tick, with the Conflict fix on unless `on` is false
+	// a new run of --watch that ends on its first idle tick, with the Conflict fix on unless `on` is false; `unmerged` leaves the other drafts open
 	function watch(
 		world: World,
-		o: { on?: boolean; deps?: Partial<Deps>; setup?: Partial<Setup> } = {}
+		o: { on?: boolean; unmerged?: boolean; deps?: Partial<Deps>; setup?: Partial<Setup> } = {}
 	): QueueDeps {
 		const d = { ...deps(world), ...o.deps };
 		const s = setup(world, o.setup);
 		const stop = new AbortController();
-		const pass = conflictsPass({ enabled: o.on ?? true }, world.host, (conflicting) =>
-			fixConflicts(d, s, conflicting)
+		// a person merged what an earlier run opened beside Feature 1's draft: a clean one would go before its next Conflict fix
+		if (o.unmerged !== true) {
+			for (const other of world.host.pulls.slice(1)) if (other.open) world.host.merge(other);
+		}
+		const pass = conflictsPass(
+			{ enabled: o.on ?? true },
+			world.host,
+			(conflicting) => fixConflicts(d, s, conflicting),
+			{ name: 'o/app', testMerges: new FakeTestMerges().of }
 		);
 		return {
 			tracker: world.tracker,
@@ -9143,6 +9151,22 @@ describe('the Conflict fix in --watch', () => {
 		expect(asked?.sessionId).not.toBe('session-2');
 		// a Feature on no Workflow gives the Session no Workflow defaults
 		expect(asked).not.toHaveProperty('workflowDefaults');
+	});
+
+	it('starts no Session and pushes nothing while another built draft is clean, and resolves the conflicts once that one is merged', async () => {
+		const world = makeWorld();
+		await conflictingDraft(world);
+		// Feature 10 is built into a clean draft beside the conflicting one
+		await queue(watch(world, { on: false }), false);
+		expect(world.host.pulls.map((p) => p.open)).toEqual([true, true]);
+
+		await queue(watch(world, { unmerged: true }), false);
+		expect(askedOf(world, 'conflicts')).toEqual([]);
+		expect(pushesOf(world)).toBe(1);
+
+		await queue(watch(world), false);
+		expect(askedOf(world, 'conflicts')).toHaveLength(1);
+		expect(pushesOf(world)).toBe(2);
 	});
 
 	it("runs the Conflict fix's Session on the Workflow's model and effort, when the Feature is on a Workflow that sets them", async () => {
