@@ -8,6 +8,10 @@ const API = 'https://api.github.com';
 // where the App's homepage points: Nightjar's docs
 const HOMEPAGE = 'https://nonameolsson.github.io/nightjar/';
 
+// what the App's own page on GitHub says it is
+const DESCRIPTION =
+	'Nightjar builds GitHub issues into draft pull requests. It comments on the issues it works on and never merges on its own.';
+
 // What a Nightjar App may do: read and write the issues, pull requests and contents it acts on; read the checks, commit statuses and Actions logs on its drafts, for the Pull-check pass; and read the metadata every App reads. Nothing more. An App made before a permission was added lacks it until its owner adds it, which `missingPermissions` tells.
 export const APP_PERMISSIONS = {
 	issues: 'write',
@@ -43,6 +47,7 @@ export function missingPermissions(granted: Readonly<Record<string, string>>): s
 export interface AppManifest {
 	readonly name: string;
 	readonly url: string;
+	readonly description: string;
 	// where GitHub sends the person back with the code, once the App is made
 	readonly redirect_url: string;
 	readonly public: false;
@@ -53,6 +58,7 @@ export function appManifest(name: string, callback: string): AppManifest {
 	return {
 		name,
 		url: HOMEPAGE,
+		description: DESCRIPTION,
 		redirect_url: callback,
 		public: false,
 		default_permissions: APP_PERMISSIONS
@@ -67,6 +73,10 @@ export function newAppPage(org: string | undefined, state: string): string {
 			: `https://github.com/organizations/${encodeURIComponent(org)}/settings/apps/new`;
 	return `${page}?state=${encodeURIComponent(state)}`;
 }
+
+// The App's General settings page, under the person's account or the organization `org`: the only place its logo can be set, as GitHub's manifest and API take none.
+export const settingsPage = (org: string | undefined, slug: string): string =>
+	`https://github.com/${org === undefined ? '' : `organizations/${encodeURIComponent(org)}/`}settings/apps/${encodeURIComponent(slug)}`;
 
 // The App GitHub made, as the conversion gives it.
 export interface MadeApp {

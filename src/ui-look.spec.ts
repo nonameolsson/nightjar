@@ -25,6 +25,8 @@ describe('the files of the Dusk look', () => {
 		const pack = readFileSync(new URL('../package.json', import.meta.url), 'utf8');
 		expect(pack).toContain("['website/fonts', 'look']");
 		expect(pack).toContain("['scripts/site/bird.svg', 'look/bird.svg']");
+		// the Nightjar App's logo, which src/app-command.ts reads from the same folder
+		expect(pack).toContain("['website/nightjar-logo.png', 'look/nightjar-logo.png']");
 	});
 });
 

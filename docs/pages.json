@@ -495,9 +495,12 @@
 	],
 	"nightjar-app": [
 		"add-a-permission-the-app-lacks",
+		"change-how-it-looks-on-github",
+		"give-it-nightjars-logo",
 		"how-the-push-signs-in",
 		"if-something-goes-wrong",
 		"one-owner-per-run",
+		"rename-it",
 		"set-it-up-on-a-company-server",
 		"set-it-up-on-your-laptop",
 		"the-nightjar-app",
