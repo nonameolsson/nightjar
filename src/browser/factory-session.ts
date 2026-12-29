@@ -103,6 +103,9 @@ function factorySession(host: SessionHost): OpenedSession {
 			transcript = startTranscript(place, {
 				named: host.line,
 				name: host.name,
+				unname: () => {
+					host.name(null);
+				},
 				follow: (then) => {
 					moved = then;
 				}

@@ -547,7 +547,8 @@ export function transcriptView(
 	const all = details(found, runs, session, first);
 	const shown = pane.kind === 'all' ? all : all.filter((d) => d.at === first);
 	const lines = pane.kind === 'all' ? '' : html` data-lines="${escape(pane.lines)}"`;
-	const under = pane.under === true ? html` data-under` : '';
+	// under its line none is open until the script opens one
+	const under = pane.under === true ? html` hidden data-under` : '';
 	return html`<div class="tx-view">${timeline(found, runs)}<section id="tx-pane" class="tx-pane" role="region" aria-label="The selected line" tabindex="0"${lines}${under}>${joinHtml(shown.map((d) => d.html))}</section></div>`;
 }
 

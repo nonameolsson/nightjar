@@ -5507,6 +5507,7 @@ export function drawFactory(
 		const nth = order.indexOf(id);
 		const beside = {
 			id,
+			at: nth === -1 || order.length < 2 ? '' : `${String(nth + 1)} of ${String(order.length)}`,
 			before: nth === -1 ? null : (order[nth - 1] ?? null),
 			after: nth === -1 ? null : (order[nth + 1] ?? null)
 		};
@@ -5517,6 +5518,8 @@ export function drawFactory(
 				live: false,
 				found: false,
 				stands: '',
+				work: '',
+				failed: '',
 				go: false,
 				body: () => html`<header>${heading}</header><p class="empty">${words}</p>`
 			})
@@ -5557,11 +5560,24 @@ export function drawFactory(
 				const tries = triesOf(readEntries(ledgerPath(at)), followed.session);
 				const lead = html`${offered === undefined ? '' : SESSION_ACTION_RESULT}${copy === null ? '' : resumeHtml(copy)}${compareHtml(id, tries, `from=factory&${back}`)}`;
 				const last = followed.session.runs.at(-1);
+				// a running Session has no ledger line yet, so its Slot says what it works on
+				const of = last ?? where.running;
+				const work =
+					of === null
+						? ''
+						: of.ticket !== null
+							? `Ticket ${namedId(of.ticket, links)}`
+							: of.kind === null
+								? ''
+								: KIND_TEXT[of.kind];
+				const axis = last?.axis === undefined ? '' : `, ${AXIS_NAMES[last.axis]}`;
 				return {
 					...beside,
 					live,
 					found: true,
 					stands: live ? 'running' : last === undefined ? '' : outcomeText(last),
+					work: `${work}${axis}`,
+					failed: failuresShort(session.found),
 					go: offered?.includes('giveGo') === true || links.canGo?.(feature) === true,
 					body: (filled) =>
 						html`<div id="session-head">${filled ? head : ''}</div>${lead}<div id="session-view"${live ? ' class="live"' : ''}>${filled ? view : ''}</div>${live ? FOLLOW_BAR : ''}`

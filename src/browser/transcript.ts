@@ -24,12 +24,15 @@ interface LineAddress {
 	readonly name: (at: string) => void;
 	// calls `moved` each time the address changes, until `ended`
 	readonly follow: (moved: () => void, ended: AbortSignal | undefined) => void;
+	// takes the line out of the address, on a page whose pane stands under its line and so can be shut
+	readonly unname?: () => void;
 }
 interface TranscriptPart {
 	readonly stop: () => void;
 }
 
 // The line the address names is selected on load, its fold opened, as a jump from the bar does; a click or Enter selects one, Up, Down, Home and End move through them, and Escape goes back from the pane to the timeline. "Copy as text" copies a line's text and says so.
+// A pane that stands under its line opens and shuts as a fold does: none is open where the address names no line, a second click or Escape shuts it, and a line the person chooses stays where it was on the screen.
 // A running Session's page draws its Transcript again on each push (src/browser/session.ts), so the script listens on `panels`, which stays, and finds the lines anew each time. It hears `transcript-drawn` (the line to select once the view is new) and says `line-chosen` when the person, not the page, selects one, which stops following.
 // Starting it in the same element again, for another Session, first ends the one before.
 function startTranscript(panels: HTMLElement, address: LineAddress): TranscriptPart {
@@ -137,11 +140,36 @@ function startTranscript(panels: HTMLElement, address: LineAddress): TranscriptP
 			link.closest('.tx-fold > details:not([open])') ?? link.closest('.tx-words') ?? link;
 		if (line.nextElementSibling !== pane) line.after(pane);
 	};
+	// no line is open: Tab comes back to `kept`
+	const shut = (pane: HTMLElement, kept: HTMLElement | undefined) => {
+		wanted = null;
+		pane.hidden = true;
+		pane.removeAttribute('aria-busy');
+		for (const a of links()) {
+			a.tabIndex = a === kept ? 0 : -1;
+			a.removeAttribute('aria-current');
+			a.setAttribute('aria-expanded', 'false');
+		}
+	};
+	// the person shuts the line they have open
+	const close = (pane: HTMLElement, link: HTMLElement) => {
+		shut(pane, link);
+		address.unname?.();
+		panels.dispatchEvent(new CustomEvent('line-chosen'));
+	};
 	const select = (at: string | null, how: How) => {
 		const all = links();
+		if (all.length === 0) return;
+		const pane = paneNow();
+		const under = pane !== null && isUnder(pane);
+		if (under && at === null) {
+			shut(pane, all[0]);
+			return;
+		}
 		const link = all.find((a) => a.dataset.at === at) || all[0];
 		if (!link) return;
-		const pane = paneNow();
+		// where the line stood, as the detail that goes from over it would move it
+		const stood = under && how.person ? link.getBoundingClientRect().top : null;
 		// a Tool call inside a fold the person did not open: the address that names it opens its fold
 		const fold = link.closest<HTMLDetailsElement>('.tx-fold > details');
 		if (how.open && fold) fold.open = true;
@@ -150,10 +178,12 @@ function startTranscript(panels: HTMLElement, address: LineAddress): TranscriptP
 			a.tabIndex = on ? 0 : -1;
 			if (on) a.setAttribute('aria-current', 'true');
 			else a.removeAttribute('aria-current');
+			if (under) a.setAttribute('aria-expanded', String(on));
 		}
 		if (pane) {
 			const at = link.dataset.at ?? '';
 			wanted = at;
+			if (under) pane.hidden = false;
 			place(pane, link);
 			if (!show(pane, at))
 				fetchDetail(pane, at, () => {
@@ -161,13 +191,17 @@ function startTranscript(panels: HTMLElement, address: LineAddress): TranscriptP
 				});
 			pane.scrollTop = 0;
 		}
+		if (stood !== null) {
+			const moved = link.getBoundingClientRect().top - stood;
+			if (moved !== 0) scrollBy(0, moved);
+		}
 		const named = link.dataset.at;
 		if (how.address && named !== undefined) address.name(named);
 		if (how.scroll) link.scrollIntoView({ block: 'nearest' });
 		if (how.focus) link.focus({ preventScroll: !how.scroll });
 		if (how.pane && pane) {
-			if (isUnder(pane)) pane.scrollIntoView({ block: 'nearest' });
-			else if (stacked.matches) pane.scrollIntoView({ block: 'start' });
+			// a detail under its line starts in sight of it, and going to its pane, still empty or long, would take the line away
+			if (!isUnder(pane) && stacked.matches) pane.scrollIntoView({ block: 'start' });
 			pane.focus({ preventScroll: true });
 		}
 		if (how.person) panels.dispatchEvent(new CustomEvent('line-chosen'));
@@ -190,6 +224,8 @@ function startTranscript(panels: HTMLElement, address: LineAddress): TranscriptP
 		(e) => {
 			fetched.clear();
 			if (e instanceof CustomEvent && typeof e.detail === 'string') select(e.detail, {});
+			// none was open: the lines drawn anew say so too, where a line is a fold
+			else if (links().length > 0 && paneNow()?.dataset.under !== undefined) select(null, {});
 		},
 		{ signal }
 	);
@@ -259,6 +295,13 @@ function startTranscript(panels: HTMLElement, address: LineAddress): TranscriptP
 			const a = target.closest<HTMLElement>('.tx-list a[data-at]');
 			if (!a) return;
 			e.preventDefault();
+			const pane = paneNow();
+			const under = pane !== null && isUnder(pane);
+			// a second click shuts it, and the second of a double-click is no second press
+			if (under && e.detail > 0 && a.getAttribute('aria-expanded') === 'true') {
+				if (e.detail === 1) close(pane, a);
+				return;
+			}
 			// Enter on a link is a click with no detail: it opens the line in the pane
 			select(a.dataset.at ?? null, {
 				address: true,
@@ -275,6 +318,15 @@ function startTranscript(panels: HTMLElement, address: LineAddress): TranscriptP
 			if (!(target instanceof Element)) return;
 			const pane = paneNow();
 			const inPane = pane?.contains(target) === true;
+			if (e.key === 'Escape' && pane !== null && isUnder(pane)) {
+				const on = links().find((l) => l.tabIndex === 0);
+				if (on && !pane.hidden && (inPane || target === on)) {
+					e.preventDefault();
+					close(pane, on);
+					on.focus();
+					return;
+				}
+			}
 			// a pane under its line stands in the timeline, and its own folds are no lines of it
 			const a = inPane
 				? null

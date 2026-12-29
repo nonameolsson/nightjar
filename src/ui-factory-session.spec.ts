@@ -785,6 +785,49 @@ describe('the script over an open Session', () => {
 		await page.close();
 	});
 
+	it('opens no line of its own, shuts one on a second press or Escape, and keeps a pressed line where it stood', async () => {
+		built();
+		const page = await open('?group=yours&feature=1&session=one');
+		const line = () => page.one('#session a[data-at="passage-2"]');
+		const said = () => [page.one('#tx-pane').hidden, line().getAttribute('aria-expanded')];
+		expect(said()).toEqual([true, 'false']);
+		// the line comes up the screen as what stood open over it goes, and the page follows it
+		const tops = [300, 100];
+		vi.spyOn(line(), 'getBoundingClientRect').mockImplementation(
+			() => new page.window.DOMRect(0, tops.shift() ?? 100, 0, 0)
+		);
+		const scrolled = vi.spyOn(page.window, 'scrollBy').mockImplementation(() => undefined);
+		page.click('#session a[data-at="passage-2"]');
+		expect(said()).toEqual([false, 'true']);
+		expect(scrolled.mock.calls).toEqual([[0, -200]]);
+		page.click('#session a[data-at="passage-2"]');
+		expect(said()).toEqual([true, 'false']);
+		expect(page.address()).toBe('?group=yours&feature=1&session=one');
+		page.click('#session a[data-at="passage-2"]');
+		line().focus();
+		page.key('Escape');
+		expect(said()).toEqual([true, 'false']);
+		await page.close();
+	});
+
+	it('says in the row what the Session worked on, which one it is and its failures, and names them in the title', async () => {
+		built();
+		const page = await open('?group=yours&feature=1&session=one');
+		const row = (part: string) => wordsOf(page.doc.querySelector(`.fy-sbar ${part}`));
+		expect(row('.fy-work-of')).not.toBe('');
+		expect(row('.fy-nth')).toMatch(/^\d of 3$/);
+		expect(page.doc.title).toContain(`, ${row('.fy-work-of')} · nightjar · `);
+		page.go('#session-back');
+		expect(page.doc.title).toContain(', Your move · nightjar · ');
+		// a pressed tab says what stands under it is on its way out until the drawing comes
+		const busy = () => page.doc.querySelector('.lb-panel')?.getAttribute('aria-busy') ?? null;
+		page.click('#tab-map');
+		expect(busy()).toBe('true');
+		page.event();
+		expect(busy()).toBeNull();
+		await page.close();
+	});
+
 	it('keeps the Session open while another group is listed, and as the same element', async () => {
 		built();
 		const page = await open('?group=yours&feature=1&tab=map&session=one');

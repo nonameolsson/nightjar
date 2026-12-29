@@ -1,6 +1,6 @@
 {
 	"schemaVersion": 2,
-	"generatedAt": "2026-12-26T12:00:00Z",
+	"generatedAt": "2026-12-29T18:00:00Z",
 	"title": "Design System: Nightjar UI",
 	"extensions": {
 		"colorMeta": {
@@ -3004,6 +3004,21 @@
 			{
 				"name": "The Two Screens Rule",
 				"body": "At 760px and below the factory's wall and list are one screen and the open Feature another, with no motion between them.",
+				"section": "components"
+			},
+			{
+				"name": "The Tabs Rule",
+				"body": "The open Feature's heading and state stand over every tab; Your move is first while the Feature is in Your move, else Summary. A row that goes on fades at that edge, and a pressed tab's old content dims until the new one comes.",
+				"section": "components"
+			},
+			{
+				"name": "The Map Here Rule",
+				"body": "The factory's Map tab is the Logbook page's own map, scrolling inside its own box, with the open part in the address.",
+				"section": "components"
+			},
+			{
+				"name": "The Session Here Rule",
+				"body": "A Session opens where the tabs were, under one row that stays in sight: the way back, its work, which of how many, how it stands, its failures, Before and After. A line's detail opens under the line as a fold, and Give the Go is never offered over a Session.",
 				"section": "components"
 			},
 			{

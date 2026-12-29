@@ -135,6 +135,12 @@ body.factory { background: var(--bg); display: block; height: auto; min-height: 
 .fy-open .lb-body .lb-tabs { flex-wrap: nowrap; gap: var(--space-1); overflow-x: auto; overscroll-behavior-x: contain; }
 .fy-open .lb-body .lb-tabs [role="tab"] { align-items: center; display: inline-flex; flex: none; gap: var(--space-1); padding-inline: var(--space-2_5); text-decoration: none; white-space: nowrap; }
 .fy-open .lb-body .lb-tabs [role="tab"]:focus-visible { outline-offset: -2px; }
+/* a row that goes on past an edge fades there, as the Map does, so no tab is hidden without a sign */
+.fy-open .lb-body .lb-tabs.fy-cut-right { mask-image: linear-gradient(to right, var(--ink) calc(100% - 32px), transparent); }
+.fy-open .lb-body .lb-tabs.fy-cut-left { mask-image: linear-gradient(to left, var(--ink) calc(100% - 32px), transparent); }
+.fy-open .lb-body .lb-tabs.fy-cut-left.fy-cut-right { mask-image: linear-gradient(to right, transparent, var(--ink) 32px, var(--ink) calc(100% - 32px), transparent); }
+/* what was pressed and not yet drawn, dimmed by the page's script once the wait is long enough to see */
+.fy-open .fy-wait { opacity: 0.55; }
 /* Your move still asks something: its own diamond beside the words that say so */
 .fy-asks { background: var(--ask); border-radius: 1px; flex: none; height: 9px; margin-inline: var(--space-0_5); transform: rotate(45deg); width: 9px; }
 /* what the record lacks, under the row, where a missing tab is looked for */
@@ -163,7 +169,11 @@ body.factory { background: var(--bg); display: block; height: auto; min-height: 
 /* a Session where the tabs were, under a row that stays at the window's top as its Transcript is read: the way back, how the Session stands, and the ones before and after it */
 .fy-sbar { align-items: center; background: var(--bg); border-bottom: 3px solid var(--rule); display: flex; flex-wrap: wrap; gap: 0 var(--space-4); position: sticky; top: 0; z-index: 2; }
 .fy-sbar a { align-items: center; display: inline-flex; font-weight: 600; min-height: 36px; }
-.fy-stands { color: var(--muted); font-size: var(--text-sm); }
+.fy-work-of { font-weight: 700; }
+.fy-nth, .fy-stands, .fy-failed { color: var(--muted); font-size: var(--text-sm); }
+/* a running Session is called Stuck here exactly while its head says so */
+.fy-stuck { align-items: center; display: none; font-size: var(--text-sm); font-weight: 700; gap: var(--space-1); }
+.fy-session:has(#session-head .stuck > .tmark) .fy-stuck { display: inline-flex; }
 .fy-beside { display: flex; gap: var(--space-4); margin-inline-start: auto; }
 /* with the way back to the tabs in sight, the one to the list would be a second Back */
 .fy-open:has(> .fy-session) > .fy-tolist { display: none; }
@@ -171,12 +181,22 @@ body.factory { background: var(--bg); display: block; height: auto; min-height: 
 .fy-session #session header h2 { font-size: var(--text-xl); }
 .fy-session #session header h2:focus { outline: 0; }
 /* a line or a result that is gone to stands under that row, never behind it */
-.fy-session #session :is(li, a, h3, section) { scroll-margin-top: 64px; }
+.fy-session #session :is(li, a, h3, section, summary, button) { scroll-margin-top: var(--fy-sbar, 64px); }
 /* the Session page's own spaces, not those of the drawer's sections and headings (drawer.css) */
 .fy-open#open #session section { margin-top: 0; }
 .fy-open#open #session :is(.tx-context, .tx-results) { margin-top: var(--space-4); }
 .fy-open#open #session .tx-timeline { margin-top: var(--space-4); }
 .fy-open#open #session .run.where { container: none; }
+/* its small labels stay the Session page's, never the drawer's headings (drawer.css, dusk2.css) */
+.fy-open#open #session :is(.tx-context h3, .tx-results-list h3, .tx-detail h3) { color: var(--muted); font-size: var(--text-xs); font-weight: 500; margin: var(--space-3) 0 0; }
+.fy-open#open #session .tx-context h3:has(+ .tx-tools, + .empty) { margin: var(--space-2) var(--space-3) 0 0; }
+.fy-open#open #session .tx-results-list > li > h3 { color: var(--ink); }
+.fy-open#open #session .tx-part h3 { font-size: var(--text-base); font-weight: 600; margin: var(--space-3) 0 var(--space-1); }
+.fy-open#open #session .tx-detail .md :is(h3, h4, h5, h6) { color: var(--ink); font-size: var(--text-md); font-weight: 600; margin: var(--space-3_5) 0 var(--space-1); }
+/* the Transcript's keys are said where there is a keyboard, as the list's are */
+@media (hover: hover) {
+	.fy-open#open #session .tx-keys { clip: auto; clip-path: none; color: var(--muted); font-size: var(--text-xs); height: auto; overflow: visible; position: static; white-space: normal; width: auto; }
+}
 /* one column at every width: a chosen line's detail stands under its line, as long as it is, and a long line of it wraps */
 .fy-open#open #session .tx-view { display: block; }
 .fy-open#open #session .tx-timeline { padding-inline: 0; }
@@ -243,7 +263,7 @@ body.factory { background: var(--bg); display: block; height: auto; min-height: 
 	.fy-open:has(> .fy-session) > h2 { font-size: var(--text-xl); }
 	.fy-open:has(> .fy-session) > .fy-links { display: none; }
 	/* the row that stays in sight may take two lines here, and a place that is gone to stands under both */
-	.fy-session #session :is(li, a, h3, section) { scroll-margin-top: 108px; }
+	.fy-session #session :is(li, a, h3, section, summary, button) { scroll-margin-top: var(--fy-sbar, 108px); }
 	/* a Tool call's line wraps where how it came out has no room beside its target */
 	.fy-session #session .tx-call a, .fy-session #session .tx-fold summary { flex-wrap: wrap; row-gap: 0; }
 	.fy-session #session .tx-target:not(:empty) { min-width: 5rem; }

@@ -90,9 +90,9 @@ function startSession(panels: HTMLElement, page: SessionPage): SessionPart | nul
 		const on = lines().find((a) => a.getAttribute('aria-current') === 'true');
 		return on ? (on.dataset.at ?? null) : null;
 	};
-	// the Transcript's script selects it, as the page's choice and not the person's
+	// the Transcript's script selects it, as the page's choice and not the person's; null where none was open
 	const pick = (at: string | null) => {
-		if (at !== null) panels.dispatchEvent(new CustomEvent('transcript-drawn', { detail: at }));
+		panels.dispatchEvent(new CustomEvent('transcript-drawn', { detail: at }));
 	};
 	const tell = () => {
 		said.textContent = following

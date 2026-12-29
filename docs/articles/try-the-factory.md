@@ -72,7 +72,9 @@ Press a Session in any tab to read it there, in place of the tabs. It shows the 
 
 - **To go back**, press the link at the top, such as **Back to Entries**, or use the browser's Back. The tab is as you left it.
 - **To read the Feature's other Sessions**, press **Before** or **After**. They follow the order in which the Sessions started.
-- **To read one line whole**, press it. Its detail opens under it, and the up and down arrows go to the next line.
+- **To read one line whole**, press it, and press it again or Escape to close it. Its detail opens under it, and the up and down arrows go to the next line.
+
+The row at the top also says what the Session worked on, which one of them it is, and what failed in it.
 
 **While a Session runs**, the page follows its end. Scroll up or press a line to stop that, and press **Follow** to go on. **Stop** and **Take over** are here too, and each asks for a second press.
 

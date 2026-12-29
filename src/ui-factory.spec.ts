@@ -1771,7 +1771,7 @@ describe('the script of the factory', () => {
 			// every step before it is settled, so the Go is all that is left and is filled
 			expect(page.one('[data-cgo]').hasAttribute('data-alone')).toBe(true);
 			expect(page.one('.cmeans').getAttribute('href')).toContain('from=%2Ffactory%3Ffeature%3D1');
-			expect(page.doc.title).toMatch(/^\(\d+\) nightjar/);
+			expect(page.doc.title).toMatch(/^\(\d+\) .+, Your move · nightjar · /);
 			await page.close();
 		});
 
@@ -3043,7 +3043,7 @@ describe('the script of the factory', () => {
 	it('names j, k and the arrow keys over the list', async () => {
 		const page = open(await drawn());
 		expect(wordsOf(page.doc.querySelector('.fy-keys'))).toBe(
-			'j and k, or the arrow keys, step through the list.'
+			'j and k, or the arrow keys outside the open Feature, step through the list.'
 		);
 		await page.close();
 	});
@@ -3611,7 +3611,7 @@ describe('the script of the factory', () => {
 
 		it('opens the first Feature found on Enter in the search, and says the count in the tab', async () => {
 			const page = await pressing(['1', '2']);
-			expect(page.doc.title).toMatch(/^\(2\) nightjar · /);
+			expect(page.doc.title).toMatch(/^\(2\) Ask 1 #1, Your move · nightjar · /);
 			const field = page.doc.getElementById('find');
 			if (!(field instanceof page.window.HTMLInputElement)) throw new Error('no search');
 			field.value = 'Ask 2';

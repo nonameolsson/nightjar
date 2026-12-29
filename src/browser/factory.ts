@@ -513,7 +513,11 @@
 	const applyTab = () => {
 		const waiting = Number(document.getElementById('work')?.dataset.moves) || 0;
 		const repo = document.querySelector('.fy-repo')?.textContent ?? '';
-		document.title = tabTitle(waiting, repo);
+		// what is open goes after the count, so two bookmarks, or two entries of the history, do not read alike; a phone's list has nothing open
+		const what = listAlone() ? '' : (document.getElementById('open')?.dataset.title ?? '');
+		const title = tabTitle(waiting, repo);
+		const count = waiting > 0 ? `(${String(waiting)}) ` : '';
+		document.title = what === '' ? title : `${count}${what} · ${title.slice(count.length)}`;
 		const token = (name: string) =>
 			getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 		const href = tabIcon(token('--ink'), token('--bg'), token('--ask'), waiting > 0);
@@ -614,6 +618,26 @@
 		const after = box.right + PEEK - outer.right;
 		if (before < 0) row.scrollLeft += before;
 		else if (after > 0) row.scrollLeft += after;
+		tabEdge();
+	};
+	// whether the row runs on past its left or right edge, which fades it on that side
+	const tabEdge = () => {
+		const row = tabRow();
+		if (row === null) return;
+		row.classList.toggle('fy-cut-left', row.scrollLeft > 1);
+		row.classList.toggle('fy-cut-right', row.scrollWidth - 1 > row.scrollLeft + row.clientWidth);
+	};
+	factory.addEventListener(
+		'scroll',
+		(e) => {
+			if (e.target === tabRow()) tabEdge();
+		},
+		true
+	);
+	// how far under the window's top the row over an open Session reaches, so what is gone to stands clear of it (factory.css); it takes as many lines as its words need
+	const sizeBar = () => {
+		const height = factory.querySelector<HTMLElement>('.fy-sbar')?.offsetHeight ?? 0;
+		if (height > 0) factory.style.setProperty('--fy-sbar', `${String(height + 8)}px`);
 	};
 	// Goes to the place the address names in the open tab, with its fold open, or else to the tab's start
 	const land = () => {
@@ -659,6 +683,7 @@
 		const moves = phone.matches && before !== undefined && !still;
 		if (moves && screen === 'open') listTop = scrollY;
 		factory.dataset.screen = screen;
+		applyTab();
 		if (!moves) return;
 		if (screen === 'open') {
 			reveal('open');
@@ -811,6 +836,9 @@
 		if (arriving && !opens) document.getElementById('open-name')?.focus({ preventScroll: true });
 		arriving = false;
 		if (!same || shownTab !== tab) showTab();
+		// the drawing wrote the row anew, without its edges
+		else tabEdge();
+		sizeBar();
 		if (place !== null && opens) showSession(place, event);
 		else if (place !== null && place !== held) session.start(place, event);
 		else if (place !== null) session.take(event);
@@ -833,10 +861,24 @@
 		lands = false;
 		roving = false;
 		opensFirst = false;
+		for (const el of factory.querySelectorAll(
+			'[aria-busy="true"]:is(.lb-panel, a, [data-session])'
+		)) {
+			el.removeAttribute('aria-busy');
+			el.classList.remove('fy-wait');
+		}
 		clearTimeout(finding);
 		clearTimeout(stepping);
 		finding = undefined;
 		stepping = undefined;
+	};
+	// Says that what was pressed is on its way, and dims it (factory.css) where the drawing is slow enough to notice, so a quick one does not flicker. The drawing takes both off
+	const WAIT_MS = 200;
+	const busy = (el: Element) => {
+		el.setAttribute('aria-busy', 'true');
+		setTimeout(() => {
+			if (el.getAttribute('aria-busy') === 'true') el.classList.add('fy-wait');
+		}, WAIT_MS);
 	};
 	// Puts a Feature at its address. A phone holds one Feature over its list, whichever led there, so its Back leads to the list and not through every Feature a Go went on from; a wider window has an entry for each.
 	const goTo = (query: string) => {
@@ -859,6 +901,8 @@
 		reveals = null;
 		line = chosen;
 		const query = withSession(at, id);
+		// until the drawing comes, the link says it was pressed (factory.css)
+		if (query !== at) busy(by);
 		if (onTab) seat = 'session';
 		setAddress(query, onTab);
 		listen(query);
@@ -913,6 +957,9 @@
 		reveals = null;
 		lands = by === 'link';
 		roving = by === 'arrow';
+		// the tab is marked at once, so what still stands under it is shown as on its way out until the drawing comes
+		const panel = pane()?.querySelector('.lb-panel');
+		if (panel && panel.id !== `panel-${name}`) busy(panel);
 		for (const tab of tabRow()?.querySelectorAll<HTMLElement>('[role="tab"]') ?? []) {
 			const on = tab.dataset.tab === name;
 			tab.setAttribute('aria-selected', String(on));
@@ -1060,6 +1107,7 @@
 	// what a new width moves inside its own box: the row of tabs, and the end of a Session that is followed
 	const refit = () => {
 		showTab();
+		sizeBar();
 		session.resized();
 	};
 	// a phone's bar and its keyboard change the height alone, which moves neither
@@ -1161,6 +1209,7 @@
 	showScreen();
 	showTab();
 	showMap();
+	sizeBar();
 	const opened = sessionPlace();
 	if (opened !== null) showSession(opened, null);
 	else if (partOf(at) !== null && !listAlone()) land();
