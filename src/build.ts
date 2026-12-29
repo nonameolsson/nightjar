@@ -3899,7 +3899,7 @@ class FeatureRun {
 		return keptTests(named, covered, criteriaOf(ticket.body));
 	}
 
-	// The `tests` entries of a Review round kept as `Factory-Test` trailers: a test file the round changed, with a criterion of the built Ticket it names.
+	// The `tests` entries of a Review round kept as `Factory-Test` trailers: a test file the round changed, with each criterion it names of a built Ticket.
 	private async roundShown(
 		before: string,
 		named: readonly RoundTestNamed[]
@@ -3907,13 +3907,13 @@ class FeatureRun {
 		if (named.length === 0) return [];
 		const present = await this.presentSince(before);
 		const covered = testsByEntry(present, this.setup.tests ?? []).flatMap((g) => g.files);
-		return this.verifierTargets(this.builtTickets()).flatMap(({ ticket, body }) =>
-			keptTests(
-				named.filter((n) => n.ticket === ticket),
-				covered,
-				criteriaOf(body)
-			).map((shown) => ({ ticket, ...shown }))
-		);
+		return this.verifierTargets(this.builtTickets()).flatMap(({ ticket, body }) => {
+			const own = named.filter((n) => n.ticket === ticket);
+			// one criterion at a time, as keptTests keeps one entry per file and a round's file may show several
+			return criteriaOf(body)
+				.flatMap((criterion) => keptTests(own, covered, [criterion]))
+				.map((shown) => ({ ticket, ...shown }));
+		});
 	}
 
 	// Whether this build runs Proof: a repo with `tests`, whose Workflow writes code.
@@ -4026,7 +4026,7 @@ class FeatureRun {
 		return ran.results.length === 0 ? null : { ...ran, commit };
 	}
 
-	// The Proof results of the Tickets built on the branch: this run's, and an earlier run's from the Logbook for a Ticket this run did not prove, with a Review round's in place of the one for its file, each with the criterion its file shows read back from the branch's trailers, so a Take's winner and an earlier run's commit show it too.
+	// The Proof results of the Tickets built on the branch: this run's, and an earlier run's from the Logbook for a Ticket this run did not prove, with a Review round's in place of the one for its file, each with the criteria its file shows read back from the branch's trailers, so a Take's winner and an earlier run's commit show it too.
 	private async proofsFor(built: readonly Ticket[]): Promise<ProofResult[]> {
 		const earlier = this.deps.logbook.read(this.feature.id) ?? [];
 		return withCriteria(

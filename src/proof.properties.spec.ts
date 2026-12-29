@@ -48,7 +48,18 @@ describe('the Proof results, whatever the Tickets and Review rounds', () => {
 				const logbook: LogbookEntry[] = [];
 				const shown: TicketTest[] = [];
 				const newest = new Map<string, ProofResult>();
-				const set = (r: ProofResult) => newest.set(`${r.ticket} ${r.file}`, r);
+				// the last verdict of each file, a round's `not run` left out
+				const stood = new Map<string, ProofResult['verdict']>();
+				const set = (r: ProofResult) => {
+					const key = `${r.ticket} ${r.file}`;
+					if (r.round === undefined || r.verdict !== 'not run') {
+						stood.set(key, r.verdict);
+						newest.set(key, r);
+						return;
+					}
+					const before = stood.get(key);
+					newest.set(key, before === undefined ? r : { ...r, before });
+				};
 
 				for (const { tickets: ticketRuns, rounds } of builds) {
 					const current: ProofResult[] = [];
@@ -92,7 +103,11 @@ describe('the Proof results, whatever the Tickets and Review rounds', () => {
 							if (run.names.includes(r.file))
 								shown.push({ ticket: of, file: r.file, criterion: 'c' });
 						}
-						for (const [key, r] of newest) if (r.ticket === of) newest.delete(key);
+						for (const [key, r] of newest) {
+							if (r.ticket !== of) continue;
+							newest.delete(key);
+							stood.delete(key);
+						}
 						ran.forEach(set);
 						note(of, ran);
 						check();

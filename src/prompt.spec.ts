@@ -601,7 +601,7 @@ describe('joinAxes criteria', () => {
 		ticket: '1',
 		file,
 		verdict,
-		criterion: '- [ ] c'
+		criteria: ['another', '- [ ] c']
 	});
 
 	it('approves when every criterion is met', () => {
@@ -639,21 +639,28 @@ describe('joinAxes criteria', () => {
 		).toBe('approve');
 	});
 
-	it('counts a Review round’s result that was not run as showing nothing, and a Ticket’s as before', () => {
+	it('counts a Review round’s file not run as the verdict it replaced, and a new one as nothing either way', () => {
 		const spec = { ...clean, criteria: [met] } as const;
-		expect(joinAxes({ standards: clean, spec }, [proof('not run')])?.verdict).toBe('approve');
-		const round = joinAxes({ standards: clean, spec }, [{ ...proof('not run'), round: 1 }]);
-		expect(round?.verdict).toBe('changes');
-		expect(round?.issues[0]?.problem).toContain('is not shown to fail on the base');
-		expect(joinAxes({ standards: clean, spec }, [{ ...proof('proven'), round: 1 }])?.verdict).toBe(
-			'approve'
-		);
+		const join = (...proofs: ProofResult[]) => joinAxes({ standards: clean, spec }, proofs);
+		const unread = { ...proof('not run'), round: 1 };
+
+		const kept = join({ ...unread, before: 'not proven' });
+		expect(kept?.verdict).toBe('changes');
+		expect(kept?.issues[0]?.problem).toContain('is not shown to fail on the base');
+		// it opens no issue that was not there
+		expect(join(proof('not run'))?.verdict).toBe('approve');
+		expect(join({ ...unread, before: 'not run' })?.verdict).toBe('approve');
+		expect(join({ ...unread, before: 'proven' })?.verdict).toBe('approve');
+		expect(join(unread)?.verdict).toBe('approve');
+		// and a new file clears none
+		expect(join(unread, proof('not proven', 'b.spec.ts'))?.verdict).toBe('changes');
+		expect(join({ ...proof('proven'), round: 1 })?.verdict).toBe('approve');
 	});
 
 	it('adds no issue to a met criterion with no Proof result that names it', () => {
 		const spec = { ...clean, criteria: [met] } as const;
 		expect(joinAxes({ standards: clean, spec })?.verdict).toBe('approve');
-		const other = { ...proof('not proven'), criterion: 'another' };
+		const other = { ...proof('not proven'), criteria: ['another'] };
 		expect(joinAxes({ standards: clean, spec }, [other])?.verdict).toBe('approve');
 		expect(
 			joinAxes({ standards: clean, spec }, [{ ...proof('not proven'), ticket: '2' }])?.verdict
@@ -1107,11 +1114,11 @@ describe('specPrompt', () => {
 
 	it('lists each Proof result with its verdict and criterion, and says what each verdict counts as', () => {
 		const prompt = specPrompt(feature, 'main', tickets, [], undefined, [
-			{ ticket: '2', file: 'a.spec.ts', verdict: 'proven', criterion: 'it saves' },
+			{ ticket: '2', file: 'a.spec.ts', verdict: 'proven', criteria: ['it saves', 'it loads'] },
 			{ ticket: '2', file: 'b.spec.ts', verdict: 'not proven', reason: 'a pure helper' },
 			{ ticket: '2', file: 'c.spec.ts', verdict: 'not run', reason: 'setup failed on the base' }
 		]);
-		expect(prompt).toContain('- #2 `a.spec.ts`: proven, shows: it saves');
+		expect(prompt).toContain('- #2 `a.spec.ts`: proven, shows: it saves; it loads');
 		expect(prompt).toContain('- #2 `b.spec.ts`: not proven (a pure helper)');
 		expect(prompt).toContain('- #2 `c.spec.ts`: not run (setup failed on the base)');
 		expect(prompt).toContain('evidence Nightjar produced');

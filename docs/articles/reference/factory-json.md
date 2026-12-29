@@ -242,7 +242,7 @@ More in [When the check is red](../red-check.md).
 
 Type: `array of object`
 
-The repo's test files and how to run some of them, one entry per runner. After a Ticket's check is green, Nightjar runs the test files the Ticket added or changed on the base commit, outside the sandbox, and the draft pull request says which fail there (proven) and which pass without the change (not proven). A file two entries match goes to the first. Left out, no Proof run.
+The repo's test files and how to run some of them, one entry per runner. After a Ticket's check is green, Nightjar runs the test files the Ticket added or changed on the base commit, outside the sandbox, and the draft pull request says which fail there (proven) and which pass without the change (not proven). It does the same with the test files a Review round added or changed, before the next Review. A file two entries match goes to the first. Left out, no Proof run.
 
 More in [Proof: a Ticket's tests run on the base](../proof.md). The idea behind it: [A Proof run: does the new test fail without the change?](../learn/trusting-the-check.md#a-proof-run-does-the-new-test-fail-without-the-change), in Is the check telling the truth?
 

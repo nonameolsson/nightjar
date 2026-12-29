@@ -199,22 +199,26 @@ export interface TicketTest extends TestShown {
 	readonly ticket: string;
 }
 
-// The test files the Tickets and Review rounds of the given commit messages name in `Factory-Test` trailers, each under its Ticket, in the order given.
+// The test files the Tickets and Review rounds of the given commit messages name in `Factory-Test` trailers, each under its Ticket, in the order given. A Ticket's commit replaces what an earlier commit named for its file; a Review round's adds to it.
 export function ticketTestsOf(messages: readonly string[]): TicketTest[] {
-	return messages.flatMap((message) => {
+	return messages.reduce<TicketTest[]>((found, message) => {
 		const trailers = trailersOf(message);
 		const ticket = trailers.get(TICKET_TRAILER);
 		if (ticket?.startsWith('#') === true) {
-			return testsShownOf(message).map((t) => ({ ticket: ticket.slice(1), ...t }));
+			const own = testsShownOf(message).map((t) => ({ ticket: ticket.slice(1), ...t }));
+			const replaced = (t: TicketTest) =>
+				own.some((o) => o.ticket === t.ticket && o.file === t.file);
+			return [...found.filter((t) => !replaced(t)), ...own];
 		}
-		if (!trailers.has(REVIEW_TRAILER)) return [];
-		return testsShownOf(message).flatMap(({ file, criterion }) => {
+		if (!trailers.has(REVIEW_TRAILER)) return found;
+		const added = testsShownOf(message).flatMap(({ file, criterion }) => {
 			const named = /^#(\S+) (.+)$/.exec(file);
 			return named?.[1] === undefined || named[2] === undefined
 				? []
 				: [{ ticket: named[1], file: named[2], criterion }];
 		});
-	});
+		return [...found, ...added];
+	}, []);
 }
 
 // The Assumptions a Ticket's commit message lists: the `- ` lines of the paragraph just before its trailers.

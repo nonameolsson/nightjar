@@ -425,7 +425,7 @@ export const criterionKey = (text: string): string =>
 		.replace(/\s+/g, ' ')
 		.trim();
 
-// The `agent` issue on the Spec axis that an acceptance criterion with no Proof makes, or null for one that is shown. Unverified is one nothing in the diff or the specs shows. A met one rests on test files alone when Proof results name it, and it counts as unverified when every one of them is not proven: each passes on the base without the change. A Review round's result that was not run counts with those, as only a proven one clears what a round was asked to show. With no Proof results (no `tests` key, or none that name it) only unverified counts.
+// The `agent` issue on the Spec axis that an acceptance criterion with no Proof makes, or null for one that is shown. Unverified is one nothing in the diff or the specs shows. A met one rests on test files alone when Proof results name it, and it counts as unverified when every one of them is not proven: each passes on the base without the change. A Review round's result that was not run counts with those when it stands in for one that was not proven, so a round cannot clear a criterion that way; in place of any other it leaves the criterion as it was, and a new file's says nothing either way. With no Proof results (no `tests` key, or none that name it) only unverified counts.
 function unverifiedIssue(c: ReviewCriterion, proofs: readonly ProofResult[]): ReviewIssue | null {
 	const where = `#${String(c.ticket)}`;
 	const ask = 'Add or change the test, or the code, that shows it, and name it.';
@@ -442,14 +442,16 @@ function unverifiedIssue(c: ReviewCriterion, proofs: readonly ProofResult[]): Re
 	const named = proofs.filter(
 		(r) =>
 			r.ticket === String(c.ticket) &&
-			r.criterion !== undefined &&
-			criterionKey(r.criterion) === key
+			r.criteria?.some((shown) => criterionKey(shown) === key) === true
 	);
 	const [first] = named;
-	// a Ticket's file that was not run is not held against its criterion; a Review round's shows nothing until it is proven
-	const shows = (r: ProofResult) =>
-		r.verdict === 'proven' || (r.verdict === 'not run' && r.round === undefined);
-	if (first === undefined || named.some(shows)) return null;
+	// what each result counts as: a Review round's file not run as the verdict it replaced, and as nothing when it is new
+	const counted = named.map((r) =>
+		r.verdict === 'not run' && r.round !== undefined ? r.before : r.verdict
+	);
+	// a Ticket's file that was not run is not held against its criterion
+	const cleared = counted.some((v) => v === 'proven' || v === 'not run');
+	if (first === undefined || cleared || !counted.includes('not proven')) return null;
 	const files = named.map((r) => r.file).join(', ');
 	const why = named.every((r) => r.verdict === 'not proven')
 		? 'passes on the base without the change'
@@ -1258,7 +1260,7 @@ export const REVIEW_ROUND_TESTS_SCHEMA = {
 				required: ['ticket', 'file', 'criterion']
 			},
 			description:
-				'Each test file you added or changed that shows an acceptance criterion, with that criterion and its Ticket. Leave out a file that shows none, and leave the list empty when you wrote no test'
+				'Each test file you added or changed that shows an acceptance criterion, with that criterion and its Ticket; one entry for each criterion a file shows. Leave out a file that shows none, and leave the list empty when you wrote no test'
 		}
 	}
 } as const;
@@ -1344,7 +1346,7 @@ export interface ReviewRoundPromptContext {
 }
 
 // What a Review round says of its tests, when factory.json has `tests`.
-const ROUND_TESTS_RULE = `Name the tests you write in the \`tests\` list of your answer: each is a test file you added or changed, with the number of a Ticket and the acceptance criterion of that Ticket it shows, copied as the Ticket words it. Nightjar runs the test files you add or change on the base commit, without the Feature's change, before the next Review: a criterion whose only tests pass there counts as unverified. Leave out a file that shows no criterion, and leave the list empty when you wrote no test.`;
+const ROUND_TESTS_RULE = `Name the tests you write in the \`tests\` list of your answer: each is a test file you added or changed, with the number of a Ticket and the acceptance criterion of that Ticket it shows, copied as the Ticket words it. Nightjar runs the test files you add or change on the base commit, without the Feature's change, before the next Review: a criterion whose only tests pass there counts as unverified. Give a file that shows several criteria one entry for each. Leave out a file that shows no criterion, and leave the list empty when you wrote no test.`;
 
 // What follows a person's issue wherever the pull request shows it, as no Review round is given it.
 export const PERSON_MARK = "(a person's to settle)";
@@ -1578,10 +1580,10 @@ function proofEvidence(proofs: readonly ProofResult[]): string {
 	if (proofs.length === 0) return '';
 	const lines = proofs.map((r) => {
 		const reason = r.reason === undefined ? '' : ` (${r.reason})`;
-		const shows = r.criterion === undefined ? '' : `, shows: ${r.criterion}`;
+		const shows = r.criteria === undefined ? '' : `, shows: ${r.criteria.join('; ')}`;
 		return `- #${r.ticket} \`${r.file}\`: ${r.verdict}${reason}${shows}`;
 	});
-	return `\n\n# Proof of the tests the Tickets wrote\n\nNightjar ran each Ticket's new and changed test files on the base commit, outside the sandbox. A "proven" file failed there: it is evidence Nightjar produced that the test shows what the Feature changed, so cite it as evidence for a criterion it shows. A "not proven" file passed on the base without the change, and a "not run" file could not be judged: neither is evidence, so treat a criterion resting only on one with doubt. Nightjar itself counts a criterion you call "met" as unverified when every file that shows it is not proven, and asks a Review round for the test or change that shows it; Proof does not decide the issues you list.\n\n${lines.join('\n')}`;
+	return `\n\n# Proof of the tests on the branch\n\nNightjar ran the new and changed test files of each Ticket and Review round on the base commit, outside the sandbox. A "proven" file failed there: it is evidence Nightjar produced that the test shows what the Feature changed, so cite it as evidence for a criterion it shows. A "not proven" file passed on the base without the change, and a "not run" file could not be judged: neither is evidence, so treat a criterion resting only on one with doubt. Nightjar itself counts a criterion you call "met" as unverified when every file that shows it is not proven, and asks a Review round for the test or change that shows it; Proof does not decide the issues you list.\n\n${lines.join('\n')}`;
 }
 
 // The judge (docs/adr/0027) answers with the Take it picks and why; Nightjar holds `winner` to the green Takes it was shown.

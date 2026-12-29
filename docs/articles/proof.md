@@ -54,9 +54,10 @@ If the round fails or leaves the check red, Nightjar undoes it. The Ticket keeps
 
 A [Review round](learn/the-review.md#a-review-round-the-fix-before-you-read) may add or change tests. Nightjar runs those test files on the base once the round is committed, before the next Review. This includes the last round, and a round that changed nothing but tests.
 
-- The round names the Ticket and the acceptance criterion each of its test files shows. A file that already shows one keeps it unless the round names another.
+- The round names the Ticket and each acceptance criterion its test files show. A file keeps the criteria it already shows.
 - The round's verdict for a file replaces the earlier one. Every other verdict stays.
 - A **proven** file clears the Review's `unverified` issue. A file **not proven** or **not run** does not.
+- A file **not run** raises no new issue. A file that cannot load on the base, such as a test of a new module, is not held against its criterion.
 - No Proof round follows. The next Review raises the issue again, for the next Review round within [`review.fixRounds`](reference/factory-json.md#reviewfixrounds).
 - A new file the round names no criterion for is listed under the Feature itself.
 

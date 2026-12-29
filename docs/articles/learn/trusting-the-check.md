@@ -102,7 +102,7 @@ When the repo has [`tests`](../reference/factory-json.md#tests), each Ticket's S
 
 A criterion with a proven test, or with no test that names it, adds no issue.
 
-A Review round's tests are Proof-run too, before the next Review. The round names the criterion each of its test files shows. A proven one clears the issue. One that is not proven or not run does not, and a later Review round gets the issue again. No Proof round follows. The details: [A Review round's tests](../proof.md#a-review-rounds-tests).
+A Review round's tests are Proof-run too, before the next Review. The round names the criteria each of its test files shows. A proven one clears the issue. One that is not proven or not run does not, and a later Review round gets the issue again. No Proof round follows. The details: [A Review round's tests](../proof.md#a-review-rounds-tests).
 
 ## A Tripwire: the branch changed what judges it
 

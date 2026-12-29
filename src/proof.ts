@@ -20,10 +20,12 @@ export interface ProofResult {
 	readonly verdict: ProofVerdict;
 	// why a file was not run; for one not proven, why the Session says it cannot fail on the base
 	readonly reason?: string;
-	// the acceptance criterion the Session says the file shows
-	readonly criterion?: string;
+	// the acceptance criteria the Sessions say the file shows, never empty
+	readonly criteria?: readonly string[];
 	// the Review round whose Proof run gave the result; left out for a Ticket's
 	readonly round?: number;
+	// for a Review round's file not run: the verdict that stood for the file before, past any other round that did not run it; left out when it had none
+	readonly before?: ProofVerdict;
 }
 
 // Why a file was not run, as the draft and the Logbook say it.
@@ -80,14 +82,18 @@ export function keptTests(
 	return [...kept.values()];
 }
 
-// The results with the criterion from the branch's `Factory-Test` trailers; the last one wins.
+// The results with every criterion the branch's `Factory-Test` trailers name for their file, each once.
 export function withCriteria(
 	results: readonly ProofResult[],
 	shown: readonly TicketTest[]
 ): ProofResult[] {
 	return results.map((r) => {
-		const found = shown.findLast((t) => t.ticket === r.ticket && t.file === r.file);
-		return found === undefined ? r : { ...r, criterion: found.criterion };
+		const criteria = new Map(
+			shown
+				.filter((t) => t.ticket === r.ticket && t.file === r.file)
+				.map((t) => [criterionKey(t.criterion), t.criterion])
+		);
+		return criteria.size === 0 ? r : { ...r, criteria: [...criteria.values()] };
 	});
 }
 
@@ -103,7 +109,10 @@ export function proofsOf(
 	const held = new Map<ItemId, Map<string, ProofResult>>();
 	const put = (r: ProofResult) => {
 		const files = held.get(r.ticket) ?? new Map<string, ProofResult>();
-		held.set(r.ticket, files.set(r.file, r));
+		const was = files.get(r.file);
+		const unread = (o: ProofResult) => o.round !== undefined && o.verdict === 'not run';
+		const before = was !== undefined && unread(was) ? was.before : was?.verdict;
+		held.set(r.ticket, files.set(r.file, unread(r) && before !== undefined ? { ...r, before } : r));
 	};
 	for (const e of entries) {
 		const ticket = e.ticket;
@@ -361,7 +370,7 @@ export function proofSection(
 			.filter((r) => r.ticket === ticket)
 			.map((r) => {
 				const reason = r.reason === undefined ? '' : `: ${r.reason}`;
-				const shows = r.criterion === undefined ? '' : ` (shows: ${r.criterion})`;
+				const shows = r.criteria === undefined ? '' : ` (shows: ${r.criteria.join('; ')})`;
 				return `- \`${r.file}\`: ${r.verdict}${reason}${shows}`;
 			});
 		return `${head}\n\n${lines.join('\n')}`;

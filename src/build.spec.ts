@@ -4991,6 +4991,38 @@ describe('buildFeature', () => {
 				}
 			);
 
+			it('opens no issue when a round changes a test file that cannot run on the base, as the Ticket’s run found', async () => {
+				const world = makeWorld();
+				const unread = () => 'build failed\nno test named';
+				scripted(world, OLD, unread);
+				world.proofOutput = unread;
+				// a reason for a round that has nothing to do with the test
+				world.reviewAgent = (req) =>
+					askedOf(world, 'review').length > 1 ? meets(req) : reviewed(req, 'changes');
+				await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
+
+				expect(askedOf(world, 'reviewRound')).toHaveLength(1);
+				expect(proofsOf(world).at(-1)).toMatchObject({ round: 1, notRun: 1 });
+				expect(lastVerdict(world)).toBe('approve');
+			});
+
+			it('clears each criterion a round names for one test file', async () => {
+				const world = makeWorld();
+				const item = world.tracker.items.get('3');
+				if (item) {
+					const body = `${item.body}\n- [ ] it lasts`;
+					world.tracker.items.set('3', { ...item, body });
+				}
+				scripted(world, NEW, () => red(NEW), [
+					...NAMED,
+					{ ticket: '3', file: NEW, criterion: 'it lasts' }
+				]);
+				await buildFeature(deps(world), setup(world, { tests: TESTS }), '1');
+
+				expect(proofSectionOf(world)).toContain(`- \`${NEW}\`: proven (shows: it works; it lasts)`);
+				expect(lastVerdict(world)).toBe('approve');
+			});
+
 			it('runs no Proof for a round that changes no test file', async () => {
 				const world = makeWorld();
 				scripted(world, null, () => red(OLD));

@@ -521,7 +521,8 @@
 							[
 								'A test for each criterion',
 								[
-									'An optional <b>Verifier</b> writes a test for each criterion without seeing the code. Nightjar runs it before and after the change. It is off by default.'
+									'An optional <b>Verifier</b> writes a test for each criterion without seeing the code. Nightjar runs it before and after the change. It is off by default.',
+									'If your repo sets a test command for it, Nightjar also runs each test a Review round adds against the old code. The next Review then knows whether that test shows the change.'
 								]
 							]
 						],
