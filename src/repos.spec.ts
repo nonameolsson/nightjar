@@ -1,5 +1,6 @@
 // The pieces of the run's repos a spec can reach alone; a run that builds in two repos end to end is in many-repos.spec.ts.
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fromPartial } from '@total-typescript/shoehorn';
@@ -9,7 +10,7 @@ import type { Config } from './config.js';
 import { DEFAULT_MARK, DEFAULT_SIGNAL_NAMES as DEFAULT_SIGNALS } from './signals.js';
 import { ledgerPath, readEntries } from './ledger.js';
 import { recordRepo } from './repo-record.js';
-import { acrossRepos, disagreement, runLedgers, type RepoWork } from './repos.js';
+import { acrossRepos, disagreement, RunRepos, runLedgers, type RepoWork } from './repos.js';
 import type { Entry } from './spend.js';
 
 // the Home repo's Tracker, as its own type so a case can change one field of it
@@ -224,6 +225,62 @@ describe('the ledgers of every repo a run builds in', () => {
 		expect(readEntries(ledgerPath(otherRoot)).map((e) => e.costUsd)).toEqual([2]);
 		expect(readEntries(ledgerPath(app)).map((e) => e.costUsd)).toEqual([1, 4]);
 		expect(store.read().map((e) => e.costUsd)).toEqual([8, 1, 2, 4]);
+	});
+});
+
+describe('a repo a Feature names that the run cannot build in', () => {
+	let home: string;
+	beforeEach(() => {
+		home = mkdtempSync(join(tmpdir(), 'nightjar-refused-'));
+	});
+	afterEach(() => rmSync(home, { recursive: true, force: true }));
+
+	// what the run refuses the repo for, whose one commit holds `config` as its factory.json; `spelled` null is a repo the Code host does not have
+	async function refusal(config: string | null, spelled: string | null = 'other') {
+		const origin = join(home, 'origin');
+		mkdirSync(origin);
+		writeFileSync(join(origin, config === null ? 'README.md' : 'factory.json'), config ?? 'x');
+		const git = (...args: string[]) => execFileSync('git', args, { cwd: origin, stdio: 'pipe' });
+		git('init', '-q', '-b', 'main');
+		git('add', '-A');
+		const as = ['-c', 'user.name=t', '-c', 'user.email=t@example.test'];
+		git(...as, '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'one');
+		const repos = new RunRepos({
+			home: fromPartial({ config: HOME, name: 'contoso/Fabrikam/app' }),
+			homeDir: home,
+			env: process.env,
+			sibling: () =>
+				fromPartial({
+					repoName: NAME,
+					remote: () => Promise.resolve(origin),
+					spelled: () => Promise.resolve(spelled)
+				}),
+			make: () => fromPartial({ setup: {} })
+		});
+		return (await repos.forFeature('**Repo:** other')).setup.refused;
+	}
+
+	it('says which of the lines that cannot be used it is, so the comment has the words for it', async () => {
+		expect((await refusal(null, null))?.unusable).toEqual({ kind: 'unseenRepo', named: NAME });
+	});
+
+	it('tells a repo with no factory.json from one whose factory.json cannot be read', async () => {
+		expect((await refusal(null))?.unusable).toEqual({ kind: 'repoWithoutConfig', repo: NAME });
+		rmSync(home, { recursive: true, force: true });
+		mkdirSync(home);
+		expect((await refusal('{'))?.unusable).toMatchObject({ kind: 'repoConfig', repo: NAME });
+	});
+
+	it('says where its factory.json differs from the Home repo’s', async () => {
+		const own = other({ signals: { ...DEFAULT_SIGNALS, go: 'go-now' } });
+		const { mark: _, ...written } = own;
+		const got = await refusal(JSON.stringify(written));
+		expect(got?.unusable).toMatchObject({
+			kind: 'repoDiffers',
+			repo: NAME,
+			home: 'contoso/Fabrikam/app'
+		});
+		expect(got?.why).toContain('go-now');
 	});
 });
 
