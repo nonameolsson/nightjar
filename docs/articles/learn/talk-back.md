@@ -44,7 +44,9 @@ You need not wait for the Go to fix red CI. With [`pullChecks.enabled`](../refer
 
 A Pull-check fix is a Session that gets the failed checks and their logs. It picks up the Session that made the draft's latest commit, where it still can, so it knows the work. It fixes what failed, your check runs, and it lands as one commit.
 
-A code scanner such as CodeQL marks lines and writes no log. On GitHub, the Session gets each alert's file, line, title and message, after the check's summary. It fixes the alert in the code. It never dismisses or suppresses one: that is your decision. When it thinks an alert is wrong, it asks you.
+A code scanner such as CodeQL marks lines and writes no log. On GitHub, the Session gets each alert's file, line, title and message, after the check's summary.
+
+It fixes the alert in the code. It never dismisses or suppresses one: that is your decision. When it thinks an alert is wrong, it asks you.
 
 It leaves a draft alone when the latest commit is not Nightjar's, such as one you pushed. [`nightjar ui`](../reference/cli.md#nightjar-ui) then [names the failed checks](../ui.md#failed-pull-checks).
 
@@ -58,7 +60,12 @@ Nightjar merges your base branch into the Feature's branch. A fresh Session reso
 
 It never rebases. A rebase would rewrite the commits you may have read, and the trailers that tell Nightjar which Tickets it built. A branch that is only behind its base, with no conflict, gets no Conflict fix.
 
-If the conflicts cannot be resolved with the check green, the Feature comes back to you at once, with needs a person and the Cause Merge conflict. That holds whatever [`conflicts.fixRounds`](../reference/factory-json.md#conflictsfixrounds) says, as it counts only the Conflict fixes that worked. The Feature also comes back when the draft conflicts again after its last Conflict fix. The hand-back then says only that it conflicts again. Its caps are in [Limits](../limits.md#every-limit-its-default-and-its-key).
+The Feature comes back to you, with needs a person and the Cause Merge conflict, in two cases:
+
+- **A Conflict fix did not work**: Nightjar could not resolve the conflicts with the check green.
+- **The draft conflicts again after its last Conflict fix.** [`conflicts.fixRounds`](../reference/factory-json.md#conflictsfixrounds) says how many may work before that.
+
+Its caps are in [Limits](../limits.md#every-limit-its-default-and-its-key).
 
 <details>
 <summary>What a Conflict fix leaves behind</summary>

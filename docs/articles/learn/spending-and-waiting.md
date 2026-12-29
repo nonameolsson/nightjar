@@ -70,22 +70,37 @@ The Session the limit cut off is not thrown away. After the reset, Nightjar resu
 <details>
 <summary>How a Pause on the usage limit is kept</summary>
 
+**Where it is kept**
+
 - Nightjar stores it as `nightjar-pause.json` in the login's config folder: `CLAUDE_CONFIG_DIR`, else `~/.claude`. [`--profile`](../reference/cli.md#nightjar-build), [`profile`](../settings.md#every-key) and [`profiles`](../settings.md#every-key) pick another.
-- On a Login pool each login keeps its own file, so one login's Pause never ends or hides another's. Nothing is stored for the pool itself.
-- The file also says whose the Pause is: the account's email and organization. On a saved token, whose account Claude does not name, it holds a short fingerprint of the token, never the token.
-- The Pause holds only a run on that account. Sign the folder in to another account, start Nightjar again, and it works. It says once that it goes on past the stored Pause, and whose that is.
-- A Pause the run goes on past stays in the file, for a run on its own account. When the run reaches a limit itself, its own Pause takes that place.
-- With a saved token on either side, Nightjar cannot tell whether the two are one account. It then goes on too, as a wrong guess costs one Session that Claude refuses at once. Only a Pause on your Usage reserve holds, as that Session would spend what you keep.
-- A Pause that names nobody holds every run until its reset. An older Nightjar, or a run whose account is not known, stores one. A run on your API key, or on an account Nightjar cannot name, waits on any stored Pause.
-- A run you start before the reset says it is paused, which limit, and until when, and starts no Session. [`--watch`](../reference/cli.md#nightjar-build) waits. [`--once`](../reference/cli.md#nightjar-build) and [`nightjar <id>`](../reference/cli.md#nightjar-build) end with exit code 1.
-- As it pauses, a run asks each profile on the machine for its account and writes them to the repo's `.factory/status.json`, for the page to read. The Status note, the Logbook and the pull request never name an account.
+- The file says whose the Pause is: the account's email and organization. On a saved token, whose account Claude does not name, it holds a short fingerprint of the token, never the token.
+- On a Login pool each login keeps its own file, so one login's Pause never ends or hides another's.
 - A Pause whose reset has passed is forgotten. The Daily limit's Pause stays in the repo's `.factory/`.
-- [`nightjar ui`](../reference/cli.md#nightjar-ui) finds the login from the terminal's environment and the `profile` in your settings. With `profiles` it reads every login in the list, and shows a Pause only while each of them holds one. A run started with [`--profile`](../reference/cli.md#nightjar-build) on another login shows its Pause only on its own repo's page. While a run is going, its page looks at the login that run uses, and leaves out a stored Pause that does not hold it.
-- The cut-off Session leaves the Feature's worktree as it was. A note beside it in git's own folder for the worktree, `nightjar-cut`, records the Session, what its work had spent and how many fix rounds and quick rounds it had begun. While that note is there, a run opens the worktree as it stands, without cleaning it or taking in the remote branch.
-- After the reset, the next build goes straight to that work and resumes the Session with `claude --resume`. When another login of your [Login pool](../unattended.md#use-more-than-one-claude-login) started it, Nightjar gives the path of the Session's file in that login's folder. The [Logbook](watching.md#the-logbook-what-nightjar-did) shows the Pause between its two halves, then "Session resumed".
-- When the Session can no longer be resumed, its work goes onto an attempt branch, and the work runs again from the start. That happens when Claude Code no longer has the Session or fails to resume it, or when the build no longer goes to that work next, such as a Ticket that lost ready.
-- When you [merge the pull request or close the Feature](../the-go.md#when-you-merge-the-pull-request) before the cut-off run ends, the Session is not resumed. Its work goes onto a local attempt branch, which the Status note names.
-- The Daily limit and the Usage reserve pause before a Session starts, so they cut nothing off. When the reserve refuses a fix round or a quick round of work whose Session already ran, that work is kept and resumed after the reset, as a cut-off Session is.
+- The Status note, the Logbook and the pull request never name an account.
+
+**Which runs it holds**
+
+- It holds only runs on that account. Sign the folder in to another account and start Nightjar again, and the run says once whose Pause it goes on past.
+- With a saved token on either side, Nightjar cannot tell whether the two are one account. It then goes on, unless the Pause is on your Usage reserve.
+- A Pause that names nobody holds every run until its reset. An older Nightjar stores one, and so does a run whose account is not known.
+- A run on your API key, or on an account Nightjar cannot name, waits on any stored Pause.
+- A run you start before the reset says which limit it waits on, and until when. [`--watch`](../reference/cli.md#nightjar-build) waits, but [`--once`](../reference/cli.md#nightjar-build) and [`nightjar <id>`](../reference/cli.md#nightjar-build) end with exit code 1.
+
+**What [`nightjar ui`](../reference/cli.md#nightjar-ui) shows**
+
+- While a run is going, the page shows the Pause of the login that run uses.
+- With no run going, it looks at the login of the terminal you started it in, or the `profile` in your settings. With `profiles`, it shows a Pause only while every login has one.
+- A run started with [`--profile`](../reference/cli.md#nightjar-build) on another login shows its Pause only on its own repo's page.
+
+**What happens to the work**
+
+- The cut-off Session leaves the Feature's worktree as it was. A note in git's own folder for the worktree, `nightjar-cut`, records the Session, its spend and its rounds so far.
+- While that note is there, a run opens the worktree as it stands. It does not clean it, or take in the remote branch.
+- After the reset, the next build goes straight to that work and resumes the Session with `claude --resume`. On a Login pool, that works from any login.
+- The [Logbook](watching.md#the-logbook-what-nightjar-did) shows the Pause between the Session's two halves, then "Session resumed".
+- When the Session can't be resumed, its work goes onto an attempt branch, and the work starts again. That happens when Claude Code no longer has the Session, or when the build no longer goes to that work next.
+- When you [merge the pull request or close the Feature](../the-go.md#when-you-merge-the-pull-request) first, the Session is not resumed. Its work goes onto a local attempt branch, which the Status note names.
+- The Daily limit and the Usage reserve pause before a Session starts, so they cut nothing off. When the reserve stops a fix round or a quick round, the work so far is kept and goes on after the reset.
 
 Why it was built this way: [ADR 0019](../../adr/0019-a-pause-is-the-limit-owners-and-loses-nothing.md), [ADR 0075](../../adr/0075-a-pause-belongs-to-the-account-that-reached-the-limit.md) and [ADR 0076](../../adr/0076-a-logins-pause-stays-that-logins-and-the-runs-pause-is-the-pools.md).
 

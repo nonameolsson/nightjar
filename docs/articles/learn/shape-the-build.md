@@ -2,7 +2,9 @@
 
 Your repo needs more than build and check: a bug repro first, a changelog entry, a design review.
 
-Nightjar's build is the same for every Feature: the Tickets, the check, the Review, the draft. But a bug fix should start with a test that shows the bug. Every Feature should leave a line in your changelog. A change to a screen wants a second look. You could write each of these into every Ticket, and forget it once.
+Nightjar's build is the same for every Feature: the Tickets, the check, the Review, the draft. But a bug fix should start with a test that shows the bug. Every Feature should leave a line in your changelog. A change to a screen wants a second look.
+
+You could write each of these into every Ticket, and forget it once.
 
 So you write it down once, in `factory.json`, and each Feature picks what it needs. That is a **Workflow**.
 
@@ -108,7 +110,9 @@ Effort is picked the same way, on its own: [`--effort`](../reference/cli.md#nigh
 
 A Workflow's model and effort reach every Session that builds its Feature: the Tickets, their Takes, the Steps, Feedback rounds, Pull-check fixes and Conflict fixes. A Ticket's fix rounds and Quick rounds stay on the model the Ticket was built with.
 
-The Review, its rounds and the judge of Takes never use a Workflow's model. They use `factory.json`'s [`review.model`](../reference/factory-json.md#reviewmodel) and [`review.effort`](../reference/factory-json.md#revieweffort), else the top-level ones. The Preflight and the [Verifier](../verifier.md) use their own settings in the same way. So a Workflow can make the build stronger without changing who reads it. The [Preflight](../preflight.md) has its own too: [`preflight.model`](../reference/factory-json.md#preflightmodel) and [`preflight.effort`](../reference/factory-json.md#preflighteffort).
+The Review, its rounds and the judge of Takes never use a Workflow's model. They use `factory.json`'s [`review.model`](../reference/factory-json.md#reviewmodel) and [`review.effort`](../reference/factory-json.md#revieweffort), else the top-level ones. The Preflight and the [Verifier](../verifier.md) use their own settings in the same way.
+
+So a Workflow can make the build stronger without changing who reads it. The [Preflight](../preflight.md) has its own too: [`preflight.model`](../reference/factory-json.md#preflightmodel) and [`preflight.effort`](../reference/factory-json.md#preflighteffort).
 
 To see what a Feature will run on before you give the Go, run [`nightjar create --dry-run`](../reference/cli.md#nightjar-create) on its file: it prints `on the Workflow security, on opus at high`. The Workflows page of [`nightjar ui`](../reference/cli.md#nightjar-ui) shows it as **Runs on**, and the draft's Workflow section names it.
 
