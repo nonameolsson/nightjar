@@ -41,6 +41,13 @@ const CHOICES: Readonly<Record<ReviewChoiceId, ReviewChoice>> = {
 export const GO_AFTER_REPLY =
 	'Once you have replied: a new build acts on your reply, then runs the Review again.';
 
+// A card's move for a hand-back whose Review left nothing for the person to answer, in the words of the Feature page's status box (src/feature-status.ts), so no view sends the person to settle what a Session fixes: the Go, after the merge conflict where that is the person's
+export const REVIEW_READY = 'Ready for the Go: a Session can fix what the Review left open.';
+// the same on a Build of the Fleet, which reads no pull request and so cannot tell of its conflict
+export const REVIEW_FOR_SESSION = 'A Session can fix what the Review left open: give the Go again.';
+export const REVIEW_AFTER_CONFLICT =
+	'Resolve the conflict with the base branch, then give the Go: a Session can fix what the Review left open.';
+
 // The choices in the order to list them: Give the Go first when every Open issue is a Session's to fix (also when none was recorded), the reply in the Review thread first when any is a person's to settle, so the question is answered before a build is spent.
 export function reviewChoices(
 	open: readonly Pick<OpenIssue, 'fix'>[] = []

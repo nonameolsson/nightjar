@@ -85,6 +85,7 @@ Each row says what to do and why the build stopped. Click it to open the drawer,
 | Out of reach | Open on the Tracker (as Open on GitHub), then Give the Go |
 | Ticket to fix | Open on the Tracker, then Give the Go |
 | Review not satisfied | Open pull request, or See the Review, then Give the Go when there is none |
+| Review not satisfied, and a Session can fix all it left | Give the Go, after the merge conflict if that is yours |
 | Pull checks red | Open pull request |
 | Note to read | Open pull request, or Read the note when there is none |
 | Changes requested | Open pull request, Give the Go |
