@@ -217,6 +217,7 @@ Add the ones whose result your team wants. Nightjar builds without any of them.
 | Sources that make Features | [`featuresFrom`, `assign`, `trusts`](#serve-sources) |
 | The report of a red base kept current | [`rewriteFeature`, `closeFeature`](#keep-the-report-of-a-red-base-current) |
 | Explorations | [`explorations`, `referenced`](#run-explorations) |
+| A Shortlist of what to do next | [`openItems`](#serve-a-shortlist) |
 | To be told why a Go does not build | [`carryingGo`, `goGivenBy`, `featureOf`](#explain-a-go-that-does-not-build) |
 | The Nightjar mark, or a status people can filter on | [`addMark`, `mirrorStanding`](#show-nightjars-work-in-the-tracker) |
 | Nightjar to act as a login of its own | [`owner`, `account`](#say-who-nightjar-acts-for) |
@@ -294,6 +295,17 @@ Nightjar makes a Feature that reports a red base ([ADR 0029](adr/0029-a-check-re
 For `referenced`, keep the order of first mention, the body before the comments, and give each item once. Do not follow what those items refer to. Skip one you cannot read, and read the next in its place.
 
 The suite makes each of its worlds twice, so your harness must give an item the same id both times.
+
+### Serve a Shortlist
+
+Add `openItems()`, which gives every open item your Tracker reaches, oldest first, each as an [`OpenItem`](articles/reference/package.md#openitem). A Shortlist is made from them ([ADR 1635](adr/1635-a-shortlist-ranks-by-what-was-recorded-and-closes-nothing.md)). Without it, your Tracker has no Shortlist.
+
+- List Features, Tickets and every other issue, whoever has them. Leave out pull requests.
+- Give each item's whole body and every comment, read past the first page.
+- Set `trusted` on the item and on each comment by the rule `comments` uses. Nightjar marks the text of anyone else as untrusted data.
+- Throw when you cannot read an item's comments or blockers. An empty list would say there are none.
+
+For this suite, your harness also sets the `author`, `labels` and `milestone` of an item that names them.
 
 ### Explain a Go that does not build
 

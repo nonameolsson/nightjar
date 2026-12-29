@@ -480,6 +480,10 @@ _Avoid_: retrospective, self-improvement, post-mortem, analysis
 One **Session**, started by a person, that only reads the repo and ranks refactors of code that is hard to change, each with a Feature file. It works on no **Feature** and changes nothing.
 _Avoid_: architecture review, audit, scan, analysis
 
+**Shortlist**:
+One **Session**, started by a person, that only reads the open issues, Nightjar's open pull requests and what was recorded, and says what to do next: the finished work that waits on the person, the few issues to build next, and the issues that look done. It is advice: it works on no **Feature** and changes nothing, and the **Go** stays with the person.
+_Avoid_: ranking, backlog, roadmap, priorities, triage
+
 **Correction**:
 A person's commit on a draft pull request Nightjar opened, or trusted **Feedback** answered on one, once the pull request merged. The **Retro** reads it. A picked **Choice** is a decision, not a Correction.
 _Avoid_: fix-up, human edit, rework

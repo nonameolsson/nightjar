@@ -23,6 +23,8 @@ export const EXEMPT = /^src\/(fakes|contract)\/|\/index\.ts$|\/fake-[^/]*\.ts$/;
 export const NO_SPEC_CHANGE: Readonly<Record<string, string>> = {
 	'src/config.ts':
 		'#1386 only reworded the description of `conflicts`, which says when a Conflict fix runs; what the schema takes is unchanged, and src/queue.spec.ts holds the rule it describes.',
+	'src/tracker.ts':
+		'only the types of the optional `openItems`, which this module never calls; src/contract/open-items.ts holds what a Tracker that has it gives, and src/github/tracker.spec.ts what GitHub adds.',
 	'src/ui-links.ts':
 		'only the optional `Links.otherRun` type, which this module never reads; src/ui.spec.ts holds what the status box says by it.'
 };

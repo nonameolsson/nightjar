@@ -13,6 +13,7 @@ import { codeHostContract, type CodeHostHarness } from './code-host.js';
 import { feedbackContract } from './feedback.js';
 import { mergedPullsContract } from './merged-pulls.js';
 import { nightjarDraftsContract } from './nightjar-drafts.js';
+import { openItemsContract } from './open-items.js';
 import { openPullsContract } from './open-pulls.js';
 import { botPullsContract } from './bot-pulls.js';
 import { publishContract } from './publish.js';
@@ -33,7 +34,7 @@ import { ticketCountsContract } from './ticket-counts.js';
 import { waitingOnContract } from './waiting-on.js';
 import type { TrackerHarness } from './tracker.js';
 import type { FakeTracker } from '../fakes/tracker.js';
-import { isStatusNote } from '../tracker.js';
+import { isStatusNote, type OpenItem } from '../tracker.js';
 import type { Pull, ReleaseState, Review } from '../code-host.js';
 
 // A Tracker that never knows who is signed in.
@@ -61,6 +62,7 @@ describe('runContract', () => {
 			'Tracker explorations',
 			'Tracker close Feature',
 			'Tracker Sweeps',
+			'Tracker open items',
 			'Code host',
 			'Code host Nightjar drafts',
 			'Code host feedback',
@@ -106,36 +108,39 @@ describe('runContract', () => {
 			sweepMakerContract.map((c) => c.name)
 		);
 		expect(report.suites[12]?.results.map((r) => r.name)).toEqual(
-			codeHostContract.map((c) => c.name)
+			openItemsContract.map((c) => c.name)
 		);
 		expect(report.suites[13]?.results.map((r) => r.name)).toEqual(
-			nightjarDraftsContract.map((c) => c.name)
+			codeHostContract.map((c) => c.name)
 		);
 		expect(report.suites[14]?.results.map((r) => r.name)).toEqual(
-			feedbackContract.map((c) => c.name)
+			nightjarDraftsContract.map((c) => c.name)
 		);
 		expect(report.suites[15]?.results.map((r) => r.name)).toEqual(
-			openPullsContract.map((c) => c.name)
+			feedbackContract.map((c) => c.name)
 		);
 		expect(report.suites[16]?.results.map((r) => r.name)).toEqual(
-			publishContract.map((c) => c.name)
+			openPullsContract.map((c) => c.name)
 		);
 		expect(report.suites[17]?.results.map((r) => r.name)).toEqual(
-			botPullsContract.map((c) => c.name)
+			publishContract.map((c) => c.name)
 		);
 		expect(report.suites[18]?.results.map((r) => r.name)).toEqual(
-			pullStateContract.map((c) => c.name)
+			botPullsContract.map((c) => c.name)
 		);
 		expect(report.suites[19]?.results.map((r) => r.name)).toEqual(
-			reviewThreadsContract.map((c) => c.name)
+			pullStateContract.map((c) => c.name)
 		);
 		expect(report.suites[20]?.results.map((r) => r.name)).toEqual(
-			commitChecksContract.map((c) => c.name)
+			reviewThreadsContract.map((c) => c.name)
 		);
 		expect(report.suites[21]?.results.map((r) => r.name)).toEqual(
-			pushProtectionContract.map((c) => c.name)
+			commitChecksContract.map((c) => c.name)
 		);
 		expect(report.suites[22]?.results.map((r) => r.name)).toEqual(
+			pushProtectionContract.map((c) => c.name)
+		);
+		expect(report.suites[23]?.results.map((r) => r.name)).toEqual(
 			mergedPullsContract.map((c) => c.name)
 		);
 		expect(report.failed).toBe(0);
@@ -304,6 +309,7 @@ describe('runContract', () => {
 				referenced: _k,
 				explorations: _l,
 				closeFeature: _m,
+				openItems: _n,
 				...only
 			} = asFakeTracker(tracker);
 			return { ...rest, tracker: only };
@@ -331,7 +337,8 @@ describe('runContract', () => {
 			'Tracker referenced',
 			'Tracker explorations',
 			'Tracker close Feature',
-			'Tracker Sweeps'
+			'Tracker Sweeps',
+			'Tracker open items'
 		]);
 		expect(report.failed).toBe(0);
 	});
@@ -354,7 +361,8 @@ describe('runContract', () => {
 			'Tracker referenced',
 			'Tracker explorations',
 			'Tracker close Feature',
-			'Tracker Sweeps'
+			'Tracker Sweeps',
+			'Tracker open items'
 		]);
 		expect(report.failed).toBe(0);
 	});
@@ -472,6 +480,39 @@ describe('runContract', () => {
 		expect(await failing(nothing)).toEqual(closeFeatureContract.slice(0, 2).map((c) => c.name));
 	});
 
+	it('names an openItems that lists nothing, trusts everyone or leaves out the comments of people it does not trust', async () => {
+		// the fake's own list, each item changed by `wrong`
+		const failing = async (wrong: (item: OpenItem) => OpenItem[]): Promise<string[]> => {
+			const broken: TrackerHarness = async (world) => {
+				const subject = await fakeTrackerHarness(world);
+				const fake = asFakeTracker(subject.tracker);
+				const own = fake.openItems;
+				const openItems = async () => (await own()).flatMap(wrong);
+				return { ...subject, tracker: Object.assign(fake, { openItems }) };
+			};
+			const report = await runContract({ trackerHarness: broken });
+			const suite = report.suites.find((s) => s.title === 'Tracker open items')?.results ?? [];
+			expect(suite).toHaveLength(openItemsContract.length);
+			return suite.filter((r) => !r.ok).map((r) => r.name);
+		};
+		expect(await failing(() => [])).toHaveLength(openItemsContract.length);
+		expect(await failing((i) => [{ ...i, trusted: true }])).toEqual([openItemsContract[1]?.name]);
+		expect(await failing((i) => [{ ...i, comments: i.comments.filter((c) => c.trusted) }])).toEqual(
+			[openItemsContract[1]?.name]
+		);
+	});
+
+	it('runs no open items suite over a Tracker without openItems, as a module written before it', async () => {
+		const lacks: TrackerHarness = async (world) => {
+			const { tracker, ...rest } = await fakeTrackerHarness(world);
+			const { openItems: _gone, ...without } = asFakeTracker(tracker);
+			return { ...rest, tracker: without };
+		};
+		const report = await runContract({ trackerHarness: lacks });
+		expect(report.suites.map((s) => s.title)).not.toContain('Tracker open items');
+		expect(report.failed).toBe(0);
+	});
+
 	it('names a statusNote that adds a new comment each time, or edits a comment that is not its own', async () => {
 		const changed =
 			(wrong: (fake: FakeTracker) => FakeTracker['statusNote']): TrackerHarness =>
@@ -552,7 +593,8 @@ describe('runContract', () => {
 			'Tracker referenced',
 			'Tracker explorations',
 			'Tracker close Feature',
-			'Tracker Sweeps'
+			'Tracker Sweeps',
+			'Tracker open items'
 		]);
 		expect(report.failed).toBe(0);
 	});
@@ -857,7 +899,8 @@ describe('runContract', () => {
 				referencedContract.length +
 				explorationsContract.length +
 				closeFeatureContract.length +
-				sweepMakerContract.length
+				sweepMakerContract.length +
+				openItemsContract.length
 		);
 		const text = formatReport(report);
 		expect(text).toContain('FAIL  names the signed-in person');

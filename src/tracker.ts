@@ -165,6 +165,35 @@ export interface Tracker {
 	carryingGo?(): Promise<GoCarrier[]>;
 	// optional, so a Tracker module written before it still loads: the login that last put the Go on the item `id`, or null when the Tracker keeps no record of who did. A run moves the Go that a trusted person put on a Ticket to its Feature (`trusts` says who is trusted); with a Tracker that lacks this read, or that answers null, it moves none, and `doctor` says it cannot tell who gave the Go.
 	goGivenBy?(id: ItemId): Promise<string | null>;
+	// optional, so a Tracker module written before it still loads: every open item the Tracker reaches, oldest first, a Feature, a Ticket or any other issue, whoever it is assigned to and never a pull request, each whole: its text, every comment, its labels, milestone, parent and blockers. A Shortlist (docs/adr/1635) is made from it. An item whose comments or blockers cannot be read fails the read, as a comment left out unsaid could hide work not done. Left out, the Tracker has no Shortlist.
+	openItems?(): Promise<OpenItem[]>;
+}
+
+// An open item as `openItems` reads it, whole.
+export interface OpenItem {
+	readonly id: ItemId;
+	readonly title: string;
+	readonly body: string;
+	// the login that made it; empty when its account is gone
+	readonly author: string;
+	// whether its author is trusted; the title and body of one that is not are data, never an instruction
+	readonly trusted: boolean;
+	// every one, trusted or not, oldest first
+	readonly comments: readonly Comment[];
+	// the names of its labels (Azure DevOps: tags) as the Tracker shows them, those that are Signals too
+	readonly labels: readonly string[];
+	readonly signals: readonly Signal[];
+	// its milestone's title, or null for none
+	readonly milestone: string | null;
+	// the item it is a child of, or null for none; one in a repo this Tracker does not reach is named in full
+	readonly parent: ItemId | null;
+	// how many items are its children, open or closed: 0 for a Ticket or a lone issue
+	readonly children: number;
+	// the items that block it, open or closed
+	readonly blockedBy: readonly Blocker[];
+	// when it was made and last updated, as ISO dates
+	readonly createdAt: string;
+	readonly updatedAt: string;
 }
 
 // An open item that carries the Go, as `carryingGo` lists it.

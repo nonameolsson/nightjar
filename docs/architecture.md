@@ -105,6 +105,7 @@ A stop leaves by one of three ways: a hand-back with a Cause (`src/cause.ts`), a
 - `src/account.ts` reads which Claude account a login is, and `src/profiles.ts` asks each profile on the machine for its own, for `doctor`, the start of a run and a Pause on the login's limit. It asks only a folder Claude was started with, as asking writes files there. `src/login-pool.ts` asks each login of the person's Login pool, tells which are one account, and picks the first that is signed in for the checks before a run.
 - `src/explore.ts` is an Exploration. It works in a worktree thrown away afterwards, and pushes nothing. ADR 0033.
 - `src/retro.ts` and `src/survey.ts` are one reading Session each, and propose a Feature file through `src/plan-file.ts`. `src/survey-measures.ts` measures the repo from git alone.
+- `src/shortlist-gather.ts` gathers what a Shortlist reads, with no Session. It writes each open issue to a file under `.factory/shortlist/issues/`, tells Nightjar's open pull requests apart, and counts the evidence from the Logbooks and the ledger. ADR 1635.
 - `src/preflight-command.ts` runs the Preflight alone.
 - `src/case-file.ts` gathers what is known of one Feature, for `src/diagnose-command.ts`. `src/logbook-command.ts` prints the Logbook with no call to any host.
 - `src/mcp.ts` holds the tools `src/mcp-command.ts` serves. They do no more than the page can. ADR 0035.

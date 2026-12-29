@@ -13,6 +13,10 @@ export interface NewIssue {
 	readonly stateReason?: 'completed' | 'not_planned';
 	readonly labels: readonly string[];
 	readonly assignees: readonly string[];
+	// who opened it: the signed-in person when left out, and null for an account since deleted
+	readonly author?: string | null;
+	// the title of its milestone
+	readonly milestone?: string;
 }
 
 interface PullHead {
@@ -1427,6 +1431,7 @@ export class FakeGitHub {
 			subIssuesSummary: { total: issue.subIssues.length },
 			issueDependenciesSummary: { totalBlockedBy: issue.blockedBy.length },
 			comments: {
+				totalCount: (this.comments.get(issue.number) ?? []).length,
 				nodes: (this.comments.get(issue.number) ?? []).slice(0, 100).map((c) => ({
 					body: c.body,
 					createdAt: c.createdAt,
@@ -1451,7 +1456,8 @@ export class FakeGitHub {
 				})
 			},
 			blockedBy: {
-				nodes: issue.blockedBy.flatMap((n) => {
+				totalCount: issue.blockedBy.length,
+				nodes: issue.blockedBy.slice(0, 100).flatMap((n) => {
 					const by = this.issues.get(n);
 					return by === undefined ? [] : [{ number: n, state: state(by), repository }];
 				})
@@ -2053,7 +2059,9 @@ export class FakeGitHub {
 			updated_at: this.updatedAt(issue.number),
 			labels: issue.labels.map((name) => ({ name })),
 			assignees: issue.assignees.map((login) => ({ login })),
-			user: { login: this.person },
+			user: issue.author === null ? null : { login: issue.author ?? this.person },
+			author_association: this.association(issue.author ?? ''),
+			milestone: issue.milestone === undefined ? null : { title: issue.milestone },
 			...this.renderStatus(issue),
 			parent_issue_url: this.parentUrl(issue.number),
 			sub_issues_summary: {

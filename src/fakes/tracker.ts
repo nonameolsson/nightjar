@@ -10,6 +10,7 @@ import type {
 	ItemId,
 	ItemText,
 	MirroredStanding,
+	OpenItem,
 	ReferencedItem,
 	Shelf,
 	Standing,
@@ -47,6 +48,11 @@ export interface FakeItem {
 	readonly at?: string;
 	// when it was last changed, as an ISO date; each change through the fake stamps it a minute after the change before
 	readonly updated?: string;
+	// who made it; left out, the signed-in person
+	readonly author?: string;
+	// its labels that are no Signal; the names of its Signals are not among them
+	readonly labels?: readonly string[];
+	readonly milestone?: string;
 }
 
 // The writes a run can be made to die at, by the method that makes each.
@@ -254,6 +260,33 @@ export class FakeTracker implements Tracker, FeatureWriter, SweepMaker {
 					}))
 			)
 		);
+
+	// each item is taken as made a minute after the one added before it, unless it says when; its labels are its own and no Signal's name, as the fake has none
+	openItems = async (): Promise<OpenItem[]> => {
+		const found: OpenItem[] = [];
+		for (const [i, item] of [...this.items.values()].entries()) {
+			if (!item.open) continue;
+			const author = item.author ?? this.person;
+			const createdAt = item.at ?? new Date(Date.UTC(2026, 9, 30, 8, i + 1)).toISOString();
+			found.push({
+				id: item.id,
+				title: item.title,
+				body: item.body,
+				author,
+				trusted: await this.trusts(author),
+				comments: [...item.comments],
+				labels: [...(item.labels ?? [])],
+				signals: [...item.signals],
+				milestone: item.milestone ?? null,
+				parent: this.parentOf(item.id) ?? null,
+				children: item.children.length,
+				blockedBy: item.blockedBy.map((b) => ({ id: b, open: this.items.get(b)?.open ?? true })),
+				createdAt,
+				updatedAt: item.updated ?? createdAt
+			});
+		}
+		return oldestFirst(found);
+	};
 
 	ticketCounts = (ids: readonly ItemId[]): Promise<Map<ItemId, TicketCount | null>> =>
 		Promise.resolve(

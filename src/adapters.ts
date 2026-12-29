@@ -193,6 +193,7 @@ function referencing(tracker: Tracker, fit: (r: TicketReference) => TicketRefere
 	const mirrorStanding = tracker.mirrorStanding?.bind(tracker);
 	const carryingGo = tracker.carryingGo?.bind(tracker);
 	const goGivenBy = tracker.goGivenBy?.bind(tracker);
+	const openItems = tracker.openItems?.bind(tracker);
 	return {
 		me: () => tracker.me(),
 		assignedFeatures: (person) => tracker.assignedFeatures(person),
@@ -221,6 +222,7 @@ function referencing(tracker: Tracker, fit: (r: TicketReference) => TicketRefere
 		...(mirrorStanding === undefined ? {} : { mirrorStanding }),
 		...(carryingGo === undefined ? {} : { carryingGo }),
 		...(goGivenBy === undefined ? {} : { goGivenBy }),
+		...(openItems === undefined ? {} : { openItems }),
 		...(tracker.loneIssues === undefined ? {} : { loneIssues: tracker.loneIssues }),
 		...(tracker.owner === undefined ? {} : { owner: tracker.owner })
 	};

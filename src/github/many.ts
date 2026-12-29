@@ -50,6 +50,18 @@ const RepoSchema = z.looseObject({ nameWithOwner: z.string() });
 
 const BlockedSchema = z.looseObject({ totalBlockedBy: z.int() });
 
+const CommentNodes = Nodes(
+	z.looseObject({
+		body: z.string(),
+		createdAt: z.string(),
+		authorAssociation: z.string(),
+		// null for a deleted account, as REST's `user` is
+		author: z.looseObject({ __typename: z.string(), login: z.string() }).nullable()
+	})
+);
+
+export type CommentNode = z.infer<typeof CommentNodes>['nodes'][number];
+
 export const IssueNodeSchema = z.looseObject({
 	number: z.int(),
 	title: z.string(),
@@ -59,15 +71,7 @@ export const IssueNodeSchema = z.looseObject({
 	assignees: Nodes(z.looseObject({ login: z.string() })),
 	parent: z.looseObject({ number: z.int(), repository: RepoSchema }).nullable(),
 	subIssuesSummary: z.looseObject({ total: z.int() }),
-	comments: Nodes(
-		z.looseObject({
-			body: z.string(),
-			createdAt: z.string(),
-			authorAssociation: z.string(),
-			// null for a deleted account, as REST's `user` is
-			author: z.looseObject({ __typename: z.string(), login: z.string() }).nullable()
-		})
-	).optional(),
+	comments: CommentNodes.optional(),
 	issueDependenciesSummary: BlockedSchema.optional(),
 	subIssues: Nodes(
 		z.looseObject({
@@ -84,6 +88,15 @@ export type IssueNode = z.infer<typeof IssueNodeSchema>;
 
 export const BlockersSchema = z.looseObject({
 	blockedBy: Nodes(z.looseObject({ number: z.int(), state: z.string(), repository: RepoSchema }))
+});
+
+// What `openItems` reads of each issue beside its place in the list: its comments and what blocks it; each list's totalCount says when a hundred did not hold it all
+export const TALK_FIELDS =
+	'comments(first: 100) { totalCount nodes { body createdAt authorAssociation author { __typename login } } } blockedBy(first: 100) { totalCount nodes { number state repository { nameWithOwner } } }';
+
+export const TalkSchema = z.looseObject({
+	comments: CommentNodes.extend({ totalCount: z.int() }),
+	blockedBy: BlockersSchema.shape.blockedBy.extend({ totalCount: z.int() })
 });
 
 // The key an issue is found by in what `readIssues` gives.

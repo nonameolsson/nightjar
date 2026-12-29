@@ -914,6 +914,42 @@ describe('makeAdapters and carryingGo', () => {
 	});
 });
 
+describe('makeAdapters and openItems', () => {
+	it('keeps it on a Tracker whose references it rewrites for Azure Repos', async () => {
+		moduleFile(
+			'lists.mjs',
+			`export const createTracker = () => (${trackerBody('openItems: async () => [],')});`
+		);
+		signedInAz();
+		const adapters = await makeAdapters(
+			config({
+				tracker: { type: 'module', path: './lists.mjs' },
+				codeHost: { ...repos, organization: 'other' }
+			}),
+			dir,
+			env()
+		);
+		expect(typeof adapters.tracker.openItems).toBe('function');
+	});
+
+	it('loads a module Tracker that lacks it, and leaves it off', async () => {
+		moduleFile('reads.mjs', `export const createTracker = () => (${trackerBody()});`);
+		const adapters = await makeAdapters(
+			config({ tracker: { type: 'module', path: './reads.mjs' }, codeHost: repos }),
+			dir,
+			env()
+		);
+		expect('openItems' in adapters.tracker).toBe(false);
+	});
+
+	it('refuses a module whose openItems is not a function', async () => {
+		moduleFile('bad.mjs', `export const createTracker = () => (${trackerBody('openItems: 1,')});`);
+		expect(await refusal(config({ tracker: { type: 'module', path: './bad.mjs' } }))).toBe(
+			'factory.json: tracker: createTracker in ./bad.mjs returned a Tracker whose openItems is not a function'
+		);
+	});
+});
+
 describe('makeAdapters and addMark', () => {
 	it('keeps it on a Tracker whose references it rewrites for Azure Repos', async () => {
 		moduleFile(

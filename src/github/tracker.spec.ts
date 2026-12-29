@@ -1352,6 +1352,84 @@ describe('GitHubTracker readMany', () => {
 	});
 });
 
+describe('GitHubTracker openItems', () => {
+	const issue = (title: string) => ({
+		title,
+		body: null,
+		state: 'open' as const,
+		labels: [],
+		assignees: []
+	});
+
+	it('reads every comment of an issue with more than a hundred, the last as the first', async () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		const n = github.issue(issue('Long talk'));
+		for (let i = 1; i <= 130; i += 1) github.say(n, 'eve', `comment ${String(i)}`);
+		const [read] = await tracker(github.gh).openItems();
+		expect(read?.comments).toHaveLength(130);
+		expect(read?.comments.at(-1)?.body).toBe('comment 130');
+	});
+
+	it('leaves out a pull request, and lists more issues than a page holds', async () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		for (let i = 1; i <= 120; i += 1) github.issue(issue(`Issue ${String(i)}`));
+		await github.gh(['api', '-X', 'POST', 'repos/o/r/pulls', '-f', 'title=P', '-f', 'head=x']);
+		const items = await tracker(github.gh).openItems();
+		expect(items).toHaveLength(120);
+		expect(items.at(-1)?.title).toBe('Issue 120');
+	});
+
+	it('trusts no issue of an account since deleted', async () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		github.issue({ ...issue('Old'), author: null });
+		expect(await tracker(github.gh).openItems()).toMatchObject([{ author: '', trusted: false }]);
+	});
+
+	it('fails rather than say an issue has no comments when GitHub does not give them', async () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		const n = github.issue(issue('One'));
+		github.say(n, 'eve', 'Two ideas here are not built.');
+		const refusing: GhRunner = (args) =>
+			args.includes('graphql') || args.some((a) => a.includes('/comments'))
+				? Promise.resolve(failed('gh: Server Error (HTTP 502)'))
+				: github.gh(args);
+		await expect(tracker(refusing).openItems()).rejects.toThrow(GitHubFailure);
+	});
+
+	it('reads the issues of every repo of the owner with reach "owner", and names a parent in full where a number alone names another issue', async () => {
+		const github = new FakeGitHub('o/r', 'ann');
+		const other = github.other('o/other');
+		github.issue(issue('Unrelated'));
+		const parent = other.issue(issue('Parent'));
+		const child = github.issue(issue('Child'));
+		other.addSubIssue(parent, child, github);
+		const reaching = (reach: 'repo' | 'owner') =>
+			new GitHubTracker(
+				'o/r',
+				github.gh,
+				DEFAULT_SIGNAL_NAMES,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				reach
+			);
+		const links = async (reach: 'repo' | 'owner') =>
+			(await reaching(reach).openItems()).map((i) => [i.id, i.parent]);
+		expect(await links('repo')).toEqual([
+			['1', null],
+			['2', 'o/other#1']
+		]);
+		expect(await links('owner')).toEqual(
+			expect.arrayContaining([
+				['1', null],
+				['2', 'o/other#1'],
+				['o/other#1', null]
+			])
+		);
+	});
+});
+
 describe('GitHubTracker goGivenBy', () => {
 	const open = (labels: string[] = []) => ({
 		title: 'A Ticket',
