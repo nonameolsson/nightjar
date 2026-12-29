@@ -43,6 +43,7 @@ A stop leaves by one of three ways: a hand-back with a Cause (`src/cause.ts`), a
 - `fixPullChecks` and `fixConflicts` in `src/build.ts` do that work, on one `revisitRound`. They are entries beside the build loop, not inside it.
 - `src/go-move.ts` moves the Go a trusted person gave a Ticket to its Feature. ADR 0064. `src/not-building.ts` lists what carries the Go and will not be built, for `nightjar doctor` and Today alike.
 - `src/merges.ts` ends a Feature's wait when its pull request merges. ADR 0048.
+- `src/test-merges.ts` says which pull requests conflict with the base and which two clash, by git's test merges alone. It changes no ref, index or file of the repo, so it is safe under a build running there.
 - `src/run-lock.ts` keeps one building run per person on the machine. Commands that build nothing never take it. ADR 0022.
 - `src/repos.ts` holds each repo a run builds in, with that repo's own `factory.json`. `src/repo-line.ts` reads which repo a Feature names, and `src/repo-record.ts` lists the repos for the Fleet. ADR 0022, ADR 0026.
 - `src/ports.ts` reserves a block of ports for each piece of work, so two Slots never share one.

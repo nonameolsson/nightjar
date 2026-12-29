@@ -10,6 +10,8 @@ export interface Run {
 	readonly err: string;
 	// true when the command itself is not on the PATH
 	readonly missing: boolean;
+	// the code a failed command exited with, for one whose codes mean different things, such as `git merge-tree`
+	readonly code?: number;
 }
 
 // The most output `run` holds from one command before it stops it.
@@ -45,7 +47,8 @@ export function run(
 				const missing = fault?.code === 'ENOENT';
 				const said =
 					fault === null || missing || err.trim() !== '' ? err : silentFault(fault, maxBuffer);
-				done({ ok: fault === null, out, err: said, missing });
+				const code = typeof fault?.code === 'number' ? { code: fault.code } : {};
+				done({ ok: fault === null, out, err: said, missing, ...code });
 			}
 		);
 		if (options.input !== undefined) {
