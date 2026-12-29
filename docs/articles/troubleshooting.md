@@ -124,6 +124,7 @@ See which commands were refused: run [`nightjar logbook 42`](reference/cli.md#ni
 
 - **An install, such as `npm install`.** The agent has no network. Put installs in [`setup`](configure.md#setup-install-what-the-build-needs).
 - **A test command with a file name.** `npm test` allows only exactly `npm test`. Add `npm test *` to `allowedCommands`.
+- **A command that ends in `> file`.** You need not do anything: a Session may not write output to a file, and can run the command without it.
 
 ## My comments are ignored
 

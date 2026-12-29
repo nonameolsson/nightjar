@@ -448,6 +448,7 @@ import {
 	type RepoState
 } from './ui-repo-settings.js';
 import { SettingsPulls, type SettingsHost, type SettingsStand } from './repo-settings.js';
+import { staysDenied } from './settings.js';
 import { lookAnswer } from './ui-look.js';
 import { packageVersion, VERSION_FUNCTIONS } from './version.js';
 import * as docsSearch from './handbook/search.js';
@@ -5565,7 +5566,7 @@ function runningRun(running: RunningSession, links: Links): Html {
 	return html`<section class="run"><dl>${headField(html`Feature`, idHtml(running.feature, links))}${headField(html`Ticket`, ticket)}${running.kind === null ? '' : headField(html`Kind`, escape(KIND_TEXT[running.kind]))}</dl></section>`;
 }
 
-// The tool calls a Session's settings refused, each in <code>, with where to allow one; nothing when none was. `hide` hides a secret a refused call holds, as the Session page's timeline hides it.
+// The tool calls a Session's settings refused, each in <code>, with where to allow one, or that one writing to a file cannot be; nothing when none was. `hide` hides a secret a refused call holds, as the Session page's timeline hides it.
 function refusedField(
 	refused: readonly string[] | undefined,
 	hide: (text: string) => string = (text) => text
@@ -5575,7 +5576,20 @@ function refusedField(
 		refused.map((c) => html`<code>${escape(hide(c))}</code>`),
 		html` `
 	);
-	return html`<div class="refused"><dt>Refused</dt><dd>${calls}${hint(html`Not allowed by this Session's settings: see <code>allowedCommands</code> in <code>factory.json</code>`)}</dd></div>`;
+	const toFile = refused.filter((c) => staysDenied(c) === 'redirect').length;
+	const why = [
+		...(toFile > 0
+			? [
+					html`A Session may not write a command's output to a file with <code>&gt;</code>, even for a command in <code>allowedCommands</code>`
+				]
+			: []),
+		...(toFile < refused.length
+			? [
+					html`${toFile > 0 ? html`The rest: not` : html`Not`} allowed by this Session's settings: see <code>allowedCommands</code> in <code>factory.json</code>`
+				]
+			: [])
+	];
+	return html`<div class="refused"><dt>Refused</dt><dd>${calls}${hint(joinHtml(why, html`. `))}</dd></div>`;
 }
 
 // One ledger line of a Session: its Feature and Ticket, the kind of work, how it ended, the tool calls it had refused (their secrets hidden by `hide`), what it cost and how long it ran. `where` says which Build it belongs to, so its Logbook link opens there; `book` false leaves that link out, on a page whose trail already holds it.

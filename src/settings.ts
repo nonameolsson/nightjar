@@ -77,8 +77,8 @@ const READ_GIT = [
 	'Bash(git ls-tree *)'
 ];
 
-// Why a refused tool call stays refused whatever factory.json's allowedCommands lists: a git command DENY holds (`git`), one that reaches the network (`network`: gh, curl, WebFetch and the like), or a tool that is not a command at all (`tool`), which allowedCommands cannot name.
-export type StaysDenied = 'git' | 'network' | 'tool';
+// Why a refused tool call stays refused whatever factory.json's allowedCommands lists: a git command DENY holds (`git`), one that reaches the network (`network`: gh, curl, WebFetch and the like), a tool that is not a command at all (`tool`), which allowedCommands cannot name, or a command that writes its output to a file (`redirect`).
+export type StaysDenied = 'git' | 'network' | 'tool' | 'redirect';
 
 // The commands DENY holds, as the words they begin with (`git push`, `curl`).
 const DENIED_COMMANDS = DENY.flatMap((rule) => {
@@ -86,15 +86,21 @@ const DENIED_COMMANDS = DENY.flatMap((rule) => {
 	return found?.[1] === undefined ? [] : [found[1]];
 });
 
+// Whether a command writes its output to a file with `>` or `>>`. Claude Code holds the file such a command writes to its own rule, whatever pattern allows the command, and refuses it. It lets `2>&1`, /dev/null and a path under /tmp through, so none of those is why a call was refused; a `>` in quotes is no redirect.
+const writesToFile = (command: string): boolean =>
+	/>/.test(
+		command
+			.replace(/"(?:\\.|[^"\\])*"|'[^']*'/g, (quoted) => quoted.replaceAll('>', ''))
+			.replace(/\d*>&\d+|(?:\d*|&)>>?\s*(?:\/dev\/null(?![\w/.-])|\/tmp\/)/g, '')
+	);
+
 // Why a refused call, one line as the ledger keeps it (`Bash: git push`, `WebFetch: https://…`), stays refused whatever allowedCommands lists; null for a command listing it there would allow. A command chained with `&&`, `||`, `;` or `|` stays refused when any of its parts does.
 export function staysDenied(call: string): StaysDenied | null {
 	const at = call.indexOf(': ');
 	const tool = at === -1 ? call : call.slice(0, at);
 	if (tool !== 'Bash') return DENY.includes(tool) ? 'network' : 'tool';
-	const parts = call
-		.slice(at + 2)
-		.split(/&&|\|\||;|\|/)
-		.map((part) => part.trim());
+	const command = call.slice(at + 2);
+	const parts = command.split(/&&|\|\||;|\|/).map((part) => part.trim());
 	let found: StaysDenied | null = null;
 	for (const part of parts) {
 		const words = DENIED_COMMANDS.find((c) => part === c || part.startsWith(`${c} `));
@@ -102,7 +108,7 @@ export function staysDenied(call: string): StaysDenied | null {
 		if (!words.startsWith('git ')) return 'network';
 		found = 'git';
 	}
-	return found;
+	return found ?? (writesToFile(command) ? 'redirect' : null);
 }
 
 // What a Workflow adds for its Steps; the deny rules stay as they are.
