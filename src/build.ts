@@ -78,6 +78,8 @@ import {
 	proofRun,
 	proofSection,
 	proofsOf,
+	roundResults,
+	testsByEntry,
 	testsToProve,
 	withCriteria,
 	withReasons,
@@ -166,6 +168,7 @@ import {
 	type Review,
 	type ReviewAxis,
 	type TestNamed,
+	type RoundTestNamed,
 	type GreenCheck,
 	type ReviewEvidence,
 	verdictOf
@@ -321,6 +324,7 @@ import {
 	type TicketAssumptions,
 	type TakeOf,
 	type TestShown,
+	type TicketTest,
 	type Worktree
 } from './worktree.js';
 import {
@@ -3762,11 +3766,11 @@ class FeatureRun {
 		sessionId: string,
 		fixed: FixEnd
 	): Promise<{ readonly fixed: FixEnd; readonly after?: Halt }> {
-		const first = await this.proofRunOf(ticket, before);
+		const first = await this.proofRunOf(ticket.id, before);
 		if (first === null) return { fixed };
 		const notProven = first.results.filter((r) => r.verdict === 'not proven').map((r) => r.file);
 		const keepFirst = (spent: number, after?: Halt) => {
-			this.noteProof(ticket, first.commit, first.results);
+			this.noteProof(ticket.id, first.commit, first.results);
 			return { fixed: { ...fixed, spent }, ...(after === undefined ? {} : { after }) };
 		};
 		if (notProven.length === 0) return keepFirst(fixed.spent);
@@ -3851,7 +3855,7 @@ class FeatureRun {
 		});
 		// a round that only said why changed nothing for the check or the base to see
 		if ((await this.tree.snapshot()) === mark) {
-			this.noteProof(ticket, first.commit, withReasons(first.results, reasons));
+			this.noteProof(ticket.id, first.commit, withReasons(first.results, reasons));
 			return { fixed: withRound({ ...fixed, spent, summaries: [], assumptions: [] }) };
 		}
 		const checked = await this.fixProof({
@@ -3872,10 +3876,10 @@ class FeatureRun {
 			await this.tree.restore(mark);
 			return keepFirst(checked.spent, checked.halt);
 		}
-		const again = await this.proofRunOf(ticket, before);
+		const again = await this.proofRunOf(ticket.id, before);
 		// a second run that gave nothing leaves the first run's verdicts standing
 		this.noteProof(
-			ticket,
+			ticket.id,
 			again?.commit ?? first.commit,
 			withReasons(again?.results ?? first.results, reasons)
 		);
@@ -3889,13 +3893,60 @@ class FeatureRun {
 		named: readonly TestNamed[] | undefined
 	): Promise<TestShown[]> {
 		const tests = this.setup.tests ?? [];
-		if (named === undefined || tests.length === 0 || this.output.output === 'note') return [];
-		// a file the Ticket deleted has nothing to run, so it shows no criterion either: filesSince lists it, read does not find it
-		const changed = await this.tree.filesSince(before);
-		const found = await Promise.all(changed.map((file) => this.tree.read(file)));
-		const present = changed.filter((_, i) => found[i] !== null);
+		if (named === undefined || !this.proves()) return [];
+		const present = await this.presentSince(before);
 		const covered = testsToProve(present, tests).flatMap((g) => g.files);
 		return keptTests(named, covered, criteriaOf(ticket.body));
+	}
+
+	// The `tests` entries of a Review round kept as `Factory-Test` trailers: a test file the round changed, with a criterion of the built Ticket it names.
+	private async roundShown(
+		before: string,
+		named: readonly RoundTestNamed[]
+	): Promise<TicketTest[]> {
+		if (named.length === 0) return [];
+		const present = await this.presentSince(before);
+		const covered = testsByEntry(present, this.setup.tests ?? []).flatMap((g) => g.files);
+		return this.verifierTargets(this.builtTickets()).flatMap(({ ticket, body }) =>
+			keptTests(
+				named.filter((n) => n.ticket === ticket),
+				covered,
+				criteriaOf(body)
+			).map((shown) => ({ ticket, ...shown }))
+		);
+	}
+
+	// Whether this build runs Proof: a repo with `tests`, whose Workflow writes code.
+	private proves(): boolean {
+		return (this.setup.tests ?? []).length > 0 && this.output.output !== 'note';
+	}
+
+	// The files changed since `before` that are still there: a deleted one has nothing to run, so it shows no criterion either; filesSince lists it, read does not find it.
+	private async presentSince(before: string): Promise<string[]> {
+		const changed = await this.tree.filesSince(before);
+		const found = await Promise.all(changed.map((file) => this.tree.read(file)));
+		return changed.filter((_, i) => found[i] !== null);
+	}
+
+	// A Review round's Proof run (GLOSSARY.md): the test files it added or changed, on the base, before the next Review. No Proof round follows.
+	private async proveRound(round: number, before: string): Promise<void> {
+		const run = await this.proofRunOf(this.feature.id, before, true);
+		if (run === null) return;
+		const results = roundResults(
+			run.results,
+			await this.proofsFor(this.builtTickets()),
+			await this.tree.testsShown(),
+			round,
+			this.feature.id
+		);
+		for (const ticket of new Set(results.map((r) => r.ticket))) {
+			this.noteProof(
+				ticket,
+				run.commit,
+				results.filter((r) => r.ticket === ticket),
+				round
+			);
+		}
 	}
 
 	// The Proof round's quick command, check and fix rounds: shown as the Ticket's, and logged under the Proof round.
@@ -3923,27 +3974,28 @@ class FeatureRun {
 
 	// The winning Take's Proof run, with no Proof round.
 	private async prove(ticket: Ticket, before: string): Promise<void> {
-		const run = await this.proofRunOf(ticket, before);
-		if (run !== null) this.noteProof(ticket, run.commit, run.results);
+		const run = await this.proofRunOf(ticket.id, before);
+		if (run !== null) this.noteProof(ticket.id, run.commit, run.results);
 	}
 
-	// The Ticket's Proof run (src/proof.ts); null when there is nothing to prove.
+	// The Proof run (src/proof.ts) of the work since `before`, its results under `ticket`; null when there is nothing to prove. A Review round's (`round`) runs its test files though it changed nothing else.
 	private async proofRunOf(
-		ticket: Ticket,
-		before: string
+		ticket: ItemId,
+		before: string,
+		round = false
 	): Promise<(ProofRunEnd & { readonly commit: string }) | null> {
 		const tests = this.setup.tests ?? [];
-		if (tests.length === 0 || this.output.output === 'note') return null;
+		if (!this.proves()) return null;
 		let commit: string;
 		let changed: string[];
 		let featureFiles: string[];
 		try {
 			commit = await this.tree.baseCommit();
-			changed = await this.tree.filesSince(before);
+			changed = await (round ? this.presentSince(before) : this.tree.filesSince(before));
 			featureFiles = await this.tree.branchFiles();
 		} catch (fault) {
 			this.deps.say(
-				`${ticket.id}: the Proof run could not read the branch: ${fault instanceof Error ? fault.message : String(fault)}`
+				`${ticket}: the Proof run could not read the branch: ${fault instanceof Error ? fault.message : String(fault)}`
 			);
 			return null;
 		}
@@ -3956,9 +4008,10 @@ class FeatureRun {
 				say: this.deps.say
 			},
 			{
-				ticket: ticket.id,
+				ticket,
 				tests,
 				changed,
+				...(round ? { testsAlone: true as const } : {}),
 				featureFiles,
 				from: this.tree.at.folder,
 				commit,
@@ -3973,26 +4026,33 @@ class FeatureRun {
 		return ran.results.length === 0 ? null : { ...ran, commit };
 	}
 
-	// The Proof results of the Tickets built on the branch: this run's, and an earlier run's from the Logbook for a Ticket this run did not prove, each with the criterion its file shows read back from the branch's trailers, so a Take's winner and an earlier run's commit show it too.
+	// The Proof results of the Tickets built on the branch: this run's, and an earlier run's from the Logbook for a Ticket this run did not prove, with a Review round's in place of the one for its file, each with the criterion its file shows read back from the branch's trailers, so a Take's winner and an earlier run's commit show it too.
 	private async proofsFor(built: readonly Ticket[]): Promise<ProofResult[]> {
 		const earlier = this.deps.logbook.read(this.feature.id) ?? [];
 		return withCriteria(
 			proofsOf(
 				this.proofs,
 				earlier,
-				built.map((t) => t.id)
+				built.map((t) => t.id),
+				this.feature.id
 			),
 			await this.tree.testsShown()
 		);
 	}
 
-	// Keeps a Ticket's last Proof run for the draft and the Logbook; advisory only.
-	private noteProof(ticket: Ticket, commit: string, results: readonly ProofResult[]): void {
+	// Keeps a Ticket's last Proof run, or a Review round's results for it, for the draft and the Logbook; advisory only.
+	private noteProof(
+		ticket: ItemId,
+		commit: string,
+		results: readonly ProofResult[],
+		round?: number
+	): void {
 		this.proofs.push(...results);
 		this.note({
 			kind: 'proof',
-			ticket: ticket.id,
+			ticket,
 			base: commit,
+			...(round === undefined ? {} : { round }),
 			...proofCounts(results),
 			files: results.map((r) => ({
 				file: r.file,
@@ -5163,6 +5223,8 @@ class FeatureRun {
 			this.place = { kind: 'reviewRound', round };
 			const before = this.costs.length;
 			const given = { round, issues: review.issues, declined };
+			// a round a run before kept left its work uncommitted, so the branch stands where it started
+			const start = await this.tree.head();
 			const end = await reviewRound({
 				codingAgent: deps.codingAgent,
 				say: deps.say,
@@ -5178,6 +5240,7 @@ class FeatureRun {
 				dailyPause: () => this.dailyPause(),
 				allowance: allowanceOf(deps),
 				fix: (work) => this.fixReviewRound(work, { round, rounds }),
+				...(this.proves() ? { shown: (before, named) => this.roundShown(before, named) } : {}),
 				session: (work) =>
 					runSession(runnerOf(deps, this.setup, this.tree), {
 						...work,
@@ -5231,6 +5294,8 @@ class FeatureRun {
 			}
 			ran = round;
 			declined = [...declined, ...end.declined];
+			// the next Review's Spec axis joins what the round's tests show
+			await this.proveRound(round, start);
 			const reviewed = this.costs.length;
 			const again = await this.review(done, declined);
 			if (again !== null && 'paused' in again) {

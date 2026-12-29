@@ -159,6 +159,36 @@ describe('reviewRound', () => {
 		summaries: ['Started on it.']
 	};
 
+	it('asks for the tests only when it can keep them, and commits the ones kept', async () => {
+		const plain = harness();
+		await plain.run();
+		expect(plain.requests[0]).not.toHaveProperty('tests');
+
+		const h = harness();
+		const named = [{ ticket: '2', file: 'a.spec.ts', criterion: 'it works' }];
+		const given: unknown[] = [];
+		const committed: unknown[] = [];
+		await h.run({
+			...answering((req) => ({ ...fixedAll(req), tests: named })),
+			shown: (before, tests) => {
+				given.push(before, tests);
+				return Promise.resolve(tests);
+			},
+			tree: {
+				at: { branch: 'factory/1071-a', folder: '/work', base: 'origin/main' },
+				head: () => Promise.resolve('c0'),
+				diff: () => Promise.resolve({ text: 'the diff', truncated: false }),
+				discard: () => Promise.resolve(null),
+				commitReview: (_round, _summary, _session, shown) => {
+					committed.push(shown);
+					return Promise.resolve(true);
+				}
+			}
+		});
+		expect(given).toEqual(['c0', named]);
+		expect(committed).toEqual([named]);
+	});
+
 	describe('paused', () => {
 		it('ends on the daily limit before any Session starts', async () => {
 			const h = harness();

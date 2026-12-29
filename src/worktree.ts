@@ -71,7 +71,7 @@ export const MERGED_TRAILER = 'Factory-Merged';
 // The trailer of a Base merge's commit; its value is the base commit the merge took in. It carries no Ticket, round or Session, so no count of Tickets or fix rounds reads it.
 export const BASE_TRAILER = 'Factory-Base';
 
-// Names a test file a Ticket's commit holds and the acceptance criterion its Session says the file shows, as `<file> :: <criterion>`; one trailer for each such file, so a later run reads them back from the branch.
+// Names a test file a Ticket's commit holds and the acceptance criterion its Session says the file shows, as `<file> :: <criterion>`; one trailer for each such file, so a later run reads them back from the branch. A Review round's commit has no Ticket of its own, so there each names it first: `#<ticket> <file> :: <criterion>`.
 export const TEST_TRAILER = 'Factory-Test';
 
 // What a TEST_TRAILER holds: the separator between the file and the criterion.
@@ -143,6 +143,18 @@ const oneLine = (text: string) => text.replace(/\s*[\r\n]+\s*/g, ' ').trim();
 // The heading of the paragraph of a Ticket's commit message that lists its Assumptions.
 const ASSUMPTIONS_HEADING = 'Assumptions:';
 
+// The TEST_TRAILER lines of a commit message, each on a line of its own; a Review round's name their Ticket.
+const testTrailers = (shown: readonly (TestShown & { readonly ticket?: string })[]): string =>
+	shown
+		.map((t) => ({
+			ticket: t.ticket === undefined ? '' : `#${t.ticket} `,
+			file: t.file.trim(),
+			criterion: t.criterion.replace(/\s+/g, ' ').trim()
+		}))
+		.filter((t) => t.file !== '' && t.criterion !== '')
+		.map((t) => `\n${TEST_TRAILER}: ${t.ticket}${t.file}${TEST_SEPARATOR}${t.criterion}`)
+		.join('');
+
 // What a commit says, so the real and the in-memory worktree word it alike; a Take's commit names the Take too, and each page its Session named. A Ticket's Assumptions are a paragraph of `- ` lines between the summary and the trailers, which stay the last paragraph; one Assumption is one line, so its whitespace is folded, and a blank one is left out.
 export function ticketCommitMessage(
 	id: string,
@@ -156,11 +168,7 @@ export function ticketCommitMessage(
 ): string {
 	const taken = take === undefined ? '' : `\n${TAKE_TRAILER}: ${String(take.k)}/${String(take.of)}`;
 	const named = pages.map((p) => `\n${PAGE_TRAILER}: ${oneLine(`${p.path} ${p.shows}`)}`).join('');
-	const tests = shown
-		.map((t) => ({ file: t.file.trim(), criterion: t.criterion.replace(/\s+/g, ' ').trim() }))
-		.filter((t) => t.file !== '' && t.criterion !== '')
-		.map((t) => `\n${TEST_TRAILER}: ${t.file}${TEST_SEPARATOR}${t.criterion}`)
-		.join('');
+	const tests = testTrailers(shown);
 	const lines = assumptions.map((a) => a.replace(/\s+/g, ' ').trim()).filter((a) => a !== '');
 	const listed =
 		lines.length === 0
@@ -191,13 +199,21 @@ export interface TicketTest extends TestShown {
 	readonly ticket: string;
 }
 
-// The test files the Tickets the given commit messages built name in `Factory-Test` trailers, in the order given.
+// The test files the Tickets and Review rounds of the given commit messages name in `Factory-Test` trailers, each under its Ticket, in the order given.
 export function ticketTestsOf(messages: readonly string[]): TicketTest[] {
 	return messages.flatMap((message) => {
-		const ticket = trailersOf(message).get(TICKET_TRAILER);
-		return ticket?.startsWith('#') === true
-			? testsShownOf(message).map((t) => ({ ticket: ticket.slice(1), ...t }))
-			: [];
+		const trailers = trailersOf(message);
+		const ticket = trailers.get(TICKET_TRAILER);
+		if (ticket?.startsWith('#') === true) {
+			return testsShownOf(message).map((t) => ({ ticket: ticket.slice(1), ...t }));
+		}
+		if (!trailers.has(REVIEW_TRAILER)) return [];
+		return testsShownOf(message).flatMap(({ file, criterion }) => {
+			const named = /^#(\S+) (.+)$/.exec(file);
+			return named?.[1] === undefined || named[2] === undefined
+				? []
+				: [{ ticket: named[1], file: named[2], criterion }];
+		});
 	});
 }
 
@@ -278,9 +294,14 @@ export function baseMergeCommitMessage(base: string, commit: string): string {
 	return `Merge ${base} into the branch\n\n${BASE_TRAILER}: ${commit}`;
 }
 
-// The commit of one Review round, the `round`th of its build.
-export function reviewCommitMessage(round: number, summary: string, session: string): string {
-	return `Answer the Review, round ${String(round)}\n\n${summary.trim()}\n\n${REVIEW_TRAILER}: ${String(round)}\n${SESSION_TRAILER}: ${session}`;
+// The commit of one Review round, the `round`th of its build; each test file it names with the criterion it shows (`shown`) is a Factory-Test trailer.
+export function reviewCommitMessage(
+	round: number,
+	summary: string,
+	session: string,
+	shown: readonly TicketTest[] = []
+): string {
+	return `Answer the Review, round ${String(round)}\n\n${summary.trim()}\n\n${REVIEW_TRAILER}: ${String(round)}\n${SESSION_TRAILER}: ${session}${testTrailers(shown)}`;
 }
 
 // Names the request for changes that started a Feedback round with no Go; the branch's automatic rounds are counted by it.
@@ -380,7 +401,7 @@ export interface Worktree {
 	built(): Promise<Set<string>>;
 	// The Tickets the branch's own commits built, each with the Assumptions its commit lists, oldest first.
 	assumptions(): Promise<TicketAssumptions[]>;
-	// The test files the branch's own Ticket commits name in `Factory-Test` trailers, each with the criterion it shows, oldest first.
+	// The test files the branch's own Ticket and Review round commits name in `Factory-Test` trailers, each with its Ticket and the criterion it shows, oldest first.
 	testsShown(): Promise<TicketTest[]>;
 	// One commit of everything the session left, or false when it left nothing; its message lists the Ticket's Assumptions, a Take's names the Take in its trailers, each page its Session named is a Factory-Page trailer, and each test file with the criterion it shows (`shown`) is a Factory-Test trailer. `empty` commits even when the session left nothing, for a Ticket the branch already did: a commit with no change that is the Ticket's record.
 	commitTicket(
@@ -457,8 +478,13 @@ export interface Worktree {
 		asked?: string,
 		empty?: boolean
 	): Promise<string | null>;
-	// One commit of what a Review round left, the `round`th of its build; false when it changed no file.
-	commitReview(round: number, summary: string, session: string): Promise<boolean>;
+	// One commit of what a Review round left, the `round`th of its build, with a Factory-Test trailer for each test file in `shown`; false when it changed no file.
+	commitReview(
+		round: number,
+		summary: string,
+		session: string,
+		shown?: readonly TicketTest[]
+	): Promise<boolean>;
 	// Merges the base, as the worktree last fetched it, into the branch without committing, never a rebase; the merge is left pending for `commitConflictFix`, with the files it stopped on holding conflict markers. Clean when the merge completed, or when the branch already holds the base.
 	mergeBase(): Promise<MergeOutcome>;
 	// One merge commit of the pending merge and what the Session left, the `round`th Conflict fix, keeping every earlier commit; false when no merge is pending.
@@ -761,7 +787,7 @@ export class GitWorktree implements Worktree {
 		return ticketAssumptionsOf(out.split('\x1e').filter((m) => m.trim() !== ''));
 	}
 
-	// The test files the branch's own Ticket commits name, each with the criterion it shows, oldest first.
+	// The test files the branch's own commits name, each with the criterion it shows, oldest first.
 	async testsShown(): Promise<TicketTest[]> {
 		const out = await this.git(['log', '--reverse', '--format=%x1e%B', `${this.at.base}..HEAD`]);
 		return ticketTestsOf(out.split('\x1e').filter((m) => m.trim() !== ''));
@@ -1130,10 +1156,15 @@ export class GitWorktree implements Worktree {
 		return (await this.git(['rev-parse', '--short', 'HEAD'])).trim();
 	}
 
-	async commitReview(round: number, summary: string, session: string): Promise<boolean> {
+	async commitReview(
+		round: number,
+		summary: string,
+		session: string,
+		shown?: readonly TicketTest[]
+	): Promise<boolean> {
 		await this.git(['add', '-A']);
 		if ((await this.git(['diff', '--cached', '--name-only'])).trim() === '') return false;
-		await this.commit(reviewCommitMessage(round, summary, session));
+		await this.commit(reviewCommitMessage(round, summary, session, shown));
 		return true;
 	}
 

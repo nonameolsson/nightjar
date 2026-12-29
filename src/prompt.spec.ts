@@ -639,6 +639,17 @@ describe('joinAxes criteria', () => {
 		).toBe('approve');
 	});
 
+	it('counts a Review round’s result that was not run as showing nothing, and a Ticket’s as before', () => {
+		const spec = { ...clean, criteria: [met] } as const;
+		expect(joinAxes({ standards: clean, spec }, [proof('not run')])?.verdict).toBe('approve');
+		const round = joinAxes({ standards: clean, spec }, [{ ...proof('not run'), round: 1 }]);
+		expect(round?.verdict).toBe('changes');
+		expect(round?.issues[0]?.problem).toContain('is not shown to fail on the base');
+		expect(joinAxes({ standards: clean, spec }, [{ ...proof('proven'), round: 1 }])?.verdict).toBe(
+			'approve'
+		);
+	});
+
 	it('adds no issue to a met criterion with no Proof result that names it', () => {
 		const spec = { ...clean, criteria: [met] } as const;
 		expect(joinAxes({ standards: clean, spec })?.verdict).toBe('approve');

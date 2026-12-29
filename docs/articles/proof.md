@@ -32,7 +32,7 @@ Nightjar finds the failing tests in the runner's output. By default it reads lin
 
 ## What you'll see
 
-The draft gets a **Proof** section, with each Ticket's test files:
+The draft gets a **Proof** section, with the test files of each Ticket and of each Review round:
 
 | Verdict | On the base | What to do |
 | --- | --- | --- |
@@ -50,6 +50,16 @@ Nightjar gives the Ticket's Session one [Proof round](learn/trusting-the-check.m
 
 If the round fails or leaves the check red, Nightjar undoes it. The Ticket keeps its work from before the round.
 
+## A Review round's tests
+
+A [Review round](learn/the-review.md#a-review-round-the-fix-before-you-read) may add or change tests. Nightjar runs those test files on the base once the round is committed, before the next Review. This includes the last round, and a round that changed nothing but tests.
+
+- The round names the Ticket and the acceptance criterion each of its test files shows. A file that already shows one keeps it unless the round names another.
+- The round's verdict for a file replaces the earlier one. Every other verdict stays.
+- A **proven** file clears the Review's `unverified` issue. A file **not proven** or **not run** does not.
+- No Proof round follows. The next Review raises the issue again, for the next Review round within [`review.fixRounds`](reference/factory-json.md#reviewfixrounds).
+- A new file the round names no criterion for is listed under the Feature itself.
+
 ## When there is no Proof run
 
 - `factory.json` has no [`tests`](reference/factory-json.md#tests).
@@ -66,7 +76,8 @@ A Ticket built with [Takes](learn/shape-the-build.md#takes-build-a-hard-ticket-m
 - When a command ran several files and failed without naming a test in one of them, Nightjar runs that file again by itself. That run gives its verdict.
 - After a Proof round that changed files, the check runs, and then the Proof run once more.
 - The criterion a file shows is kept on the Ticket's commit, as a `Factory-Test: <file> :: <criterion>` trailer. Nightjar keeps it only when it matches one of the Ticket's acceptance criteria.
-- The [Logbook](logbook.md) has a `proof` decision for each Ticket. The draft's cost lines show a round as `Proof round`.
+- A Review round's commit keeps the same trailer with the Ticket first: `Factory-Test: #<ticket> <file> :: <criterion>`.
+- The [Logbook](logbook.md) has a `proof` decision for each Ticket, and one for each Ticket a Review round's run covers. The draft's cost lines show a Proof round as `Proof round`.
 
 </details>
 

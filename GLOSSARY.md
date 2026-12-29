@@ -289,7 +289,7 @@ The one **Feature** per repo that tells a person the base is red. Nightjar makes
 _Avoid_: alert, base-red issue, base report
 
 **Proof run**:
-The test files a **Ticket** added or changed, run on the base commit without the Ticket's change, to see that they fail there. Each comes out **Proven**, **Not proven** or **Not run**. It stops no build and changes no **Signal**.
+The test files a **Ticket** or a **Review round** added or changed, run on the base commit without that change, to see that they fail there. Each comes out **Proven**, **Not proven** or **Not run**. A Review round's result replaces the earlier one for its file, and no **Proof round** follows it. It stops no build and changes no **Signal**.
 _Avoid_: baseline test, mutation test, test validation
 
 **Proof round**:

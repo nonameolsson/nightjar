@@ -309,6 +309,18 @@ describe('decisionText', () => {
 				'Proof run on abc1234: 0 proven, 0 not proven, 0 not run'
 			],
 			[
+				{
+					kind: 'proof',
+					round: 2,
+					base: 'abc1234def',
+					proven: 0,
+					notProven: 0,
+					notRun: 0,
+					files: []
+				},
+				'Proof run of Review round 2 on abc1234: 0 proven, 0 not proven, 0 not run'
+			],
+			[
 				{ kind: 'fixStopped', cause: 'money cap', rounds: 1, limit: 3, spent: 14, cap: 15 },
 				'The money cap ($14.00 of $15.00) was reached after 1 of 3 fix rounds'
 			],

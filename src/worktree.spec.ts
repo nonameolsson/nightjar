@@ -35,6 +35,7 @@ import {
 	trailersOf,
 	takeBranch,
 	ticketCommitMessage,
+	reviewCommitMessage,
 	worktreesFor,
 	addedLinesOf,
 	rawDiffFiles,
@@ -171,6 +172,14 @@ describe('testsShownOf', () => {
 				'Answer the Review\n\nFactory-Review: 1\nFactory-Test: src/z.spec.ts :: z'
 			])
 		).toEqual([{ ticket: '2', file: 'src/a.spec.ts', criterion: 'a' }]);
+	});
+
+	it('reads a Review round’s trailers, each naming its Ticket', () => {
+		const shown = [
+			{ ticket: '2', file: 'src/a b.spec.ts', criterion: 'a' },
+			{ ticket: '3', file: 'src/c.spec.ts', criterion: 'c' }
+		];
+		expect(ticketTestsOf([reviewCommitMessage(1, 'Done.', 's', shown)])).toEqual(shown);
 	});
 });
 

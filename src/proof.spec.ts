@@ -11,6 +11,7 @@ import {
 	proofRun,
 	proofSection,
 	proofsOf,
+	roundResults,
 	testsToProve,
 	verdictsOf,
 	withCriteria,
@@ -112,6 +113,57 @@ describe('proofsOf', () => {
 		const current: ProofResult[] = [{ ticket: '2', file: 'a.spec.ts', verdict: 'proven' }];
 		expect(proofsOf(current, entries, ['2'])).toEqual(current);
 		expect(proofsOf([], [], ['2'])).toEqual([]);
+	});
+
+	it("replaces a file's result with a Review round's and lets every other stand, the Ticket's own Proof run read before or in this run", () => {
+		const entries: LogbookEntry[] = [
+			proof('2', [
+				{ file: 'a.spec.ts', verdict: 'not proven' },
+				{ file: 'b.spec.ts', verdict: 'proven' }
+			]),
+			{ ...proof('2', [{ file: 'a.spec.ts', verdict: 'proven' }]), round: 1 }
+		];
+		const merged = [
+			{ ticket: '2', file: 'a.spec.ts', verdict: 'proven', round: 1 },
+			{ ticket: '2', file: 'b.spec.ts', verdict: 'proven' }
+		];
+		expect(proofsOf([], entries, ['2'])).toEqual(merged);
+
+		const current: ProofResult[] = [
+			{ ticket: '2', file: 'b.spec.ts', verdict: 'not run', round: 2 }
+		];
+		expect(proofsOf(current, entries, ['2'])).toEqual([merged[0], current[0]]);
+	});
+
+	it('keeps a round’s file that no Ticket is named for under the Feature, until a Ticket is', () => {
+		const unnamed = { ...proof('1', [{ file: 'n.spec.ts', verdict: 'not proven' }]), round: 1 };
+		expect(proofsOf([], [unnamed], ['2'], '1')).toEqual([
+			{ ticket: '1', file: 'n.spec.ts', verdict: 'not proven', round: 1 }
+		]);
+		const named = { ...proof('2', [{ file: 'n.spec.ts', verdict: 'proven' }]), round: 2 };
+		expect(proofsOf([], [unnamed, named], ['2'], '1')).toEqual([
+			{ ticket: '2', file: 'n.spec.ts', verdict: 'proven', round: 2 }
+		]);
+	});
+});
+
+describe('roundResults', () => {
+	const ran = (file: string): ProofResult => ({ ticket: '1', file, verdict: 'proven' });
+
+	it('puts each file under every Ticket that has it or is named for it, else under the Feature', () => {
+		expect(
+			roundResults(
+				[ran('a.spec.ts'), ran('n.spec.ts')],
+				[{ ticket: '2', file: 'a.spec.ts', verdict: 'not proven' }],
+				[{ ticket: '3', file: 'a.spec.ts', criterion: 'it works' }],
+				2,
+				'1'
+			)
+		).toEqual([
+			{ ticket: '2', file: 'a.spec.ts', verdict: 'proven', round: 2 },
+			{ ticket: '3', file: 'a.spec.ts', verdict: 'proven', round: 2 },
+			{ ticket: '1', file: 'n.spec.ts', verdict: 'proven', round: 2 }
+		]);
 	});
 });
 
