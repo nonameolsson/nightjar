@@ -640,20 +640,10 @@ const failingResults = (
 				)
 		);
 
-// The issues the criteria the Spec axis calls `not met` make on a scoped Review, whose axis is told not to list them: each holds the Review back wherever it sits, and is the agent's to fix unless the axis says a person's. One an issue still there is about makes none, and nor does an agent's that the Verifier's own issue holds already; where a round declined that one, the criterion makes its own again, so it is never left with none.
-export function unmetIssues(
-	criteria: readonly ReviewCriterion[],
-	verified: readonly VerifierResult[] = [],
-	declined: readonly Declined[] = []
-): ReviewIssue[] {
-	const failing = failingResults(verified, declined);
+// The issues the criteria the Spec axis calls `not met` make on a scoped Review, whose axis is told not to list them: each holds the Review back wherever it sits, and is the agent's to fix unless the axis says a person's. One an issue still there is about makes none. They are the axis's own record; `joinAxes` drops one the Verifier's issue holds too.
+export function unmetIssues(criteria: readonly ReviewCriterion[]): ReviewIssue[] {
 	return criteria
-		.filter(
-			(c) =>
-				c.status === 'not met' &&
-				c.raised !== true &&
-				(personsCriterion(c) || !failing.some(({ result }) => sameCriterion(c, result)))
-		)
+		.filter((c) => c.status === 'not met' && c.raised !== true)
 		.map((c) => {
 			const where = `#${String(c.ticket)}`;
 			const fix = c.fix ?? 'agent';
@@ -683,12 +673,19 @@ export function joinAxes(
 	verified: readonly VerifierResult[] = []
 ): Review | null {
 	if (REVIEW_AXES.every((a) => axes[a].kind !== 'reviewed')) return null;
+	const spec = axes.spec;
+	const listed = spec.kind === 'reviewed' ? (spec.criteria ?? []) : [];
+	const stands = failingResults(verified, declined);
+	// an agent's criterion the Verifier's issue holds is listed once, as the Verifier's; where a round declined that one, the criterion keeps its own
+	const twice = unmetIssues(
+		listed.filter(
+			(c) => !personsCriterion(c) && stands.some(({ result }) => sameCriterion(c, result))
+		)
+	);
 	const found = REVIEW_AXES.flatMap((axis) => {
 		const got = axes[axis];
 		return got.kind === 'reviewed' ? got.issues.map((i) => ({ ...i, axis })) : [];
-	});
-	const spec = axes.spec;
-	const listed = spec.kind === 'reviewed' ? (spec.criteria ?? []) : [];
+	}).filter((i) => i.axis !== 'spec' || !twice.some((t) => sameIssue(t, i)));
 	const criteria = listed.map((c): ReviewCriterion => {
 		const v = verified.find((r) => sameCriterion(c, r));
 		if (v === undefined) return c;
@@ -702,7 +699,7 @@ export function joinAxes(
 		return issue === null || declinedIssue(issue) ? [] : [issue];
 	});
 	// one the Spec axis leaves to a person has that issue alone, so no Review round is given their decision
-	const failing = failingResults(verified, declined)
+	const failing = stands
 		.filter(({ result }) => !listed.some((c) => personsCriterion(c) && sameCriterion(c, result)))
 		.map(({ issue }) => issue);
 	const issues = [...found, ...unverified, ...failing];

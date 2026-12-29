@@ -688,7 +688,7 @@ describe('readCriteria', () => {
 						spec: {
 							kind: 'reviewed',
 							summary: 's',
-							issues: unmetIssues(criteria, [failed]),
+							issues: unmetIssues(criteria),
 							criteria
 						}
 					},
@@ -713,7 +713,7 @@ describe('readCriteria', () => {
 						spec: {
 							kind: 'reviewed',
 							summary: 's',
-							issues: unmetIssues(criteria, [failed], declined),
+							issues: unmetIssues(criteria),
 							criteria
 						}
 					},

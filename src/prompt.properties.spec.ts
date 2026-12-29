@@ -182,7 +182,7 @@ describe('the criteria of a Review after a round', () => {
 				const spec = {
 					kind: 'reviewed' as const,
 					summary: '',
-					issues: unmetIssues(listed, results),
+					issues: unmetIssues(listed),
 					criteria: listed
 				};
 				const review = joinAxes({ standards: { kind: 'skipped' }, spec }, ran, [], results);
@@ -209,7 +209,7 @@ describe('the criteria of a Review after a round', () => {
 		await holds(
 			fc.property(criteria, verified, proofs, (listed, results, ran) => {
 				const joined = (declined: readonly Declined[]) => {
-					const issues = unmetIssues(listed, results, declined);
+					const issues = unmetIssues(listed);
 					const spec = { kind: 'reviewed' as const, summary: '', issues, criteria: listed };
 					const axes = { standards: { kind: 'skipped' as const }, spec };
 					return joinAxes(axes, ran, declined, results)?.issues ?? [];

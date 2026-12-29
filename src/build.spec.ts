@@ -4134,6 +4134,39 @@ describe('buildFeature', () => {
 			expect(section).toContain('[Verifier, spec `verify/three.spec.ts`: met]');
 		});
 
+		it('logs Spec at changes when it calls a criterion not met that the Verifier does too, and gives the round one issue of it', async () => {
+			const world = makeWorld();
+			world.reviewAgent = (req) => {
+				const got = meetsBoth(req);
+				if (got.kind !== 'reviewed') return got;
+				const criteria = got.review.criteria?.map((c) =>
+					c.ticket === 3 ? { ...c, status: 'not met' as const } : c
+				);
+				return { ...got, review: { ...got.review, ...(criteria && { criteria }) } };
+			};
+			wrote(world, BOTH);
+			const d = sided(world, (side, file) => side === 'base' || file.includes('three'));
+
+			await buildFeature(
+				d,
+				setup(world, { tests: TESTS, verifier: ON, review: { fixRounds: 2 } }),
+				'1'
+			);
+
+			const scoped = world.logbook
+				.all()
+				.flatMap((e) => (e.kind === 'review' && e.axis === 'spec' ? [e] : []))[1];
+			expect(scoped).toMatchObject({ verdict: 'changes', issues: [{ file: '#3', fix: 'agent' }] });
+			expect(
+				ledger(world)
+					.filter((e) => e.step === 'review' && e.axis === 'spec')
+					.map((e) => e.outcome)[1]
+			).toBe('changes');
+			const round = askedOf(world, 'reviewRound')[1];
+			expect(round?.issues).toHaveLength(1);
+			expect(round?.issues[0]?.problem).toContain('`verify/three.spec.ts`');
+		});
+
 		it('never commits a spec: the branch, the Feature worktree and the base worktree hold none after the run', async () => {
 			const world = makeWorld();
 			world.reviewAgent = meetsBoth;

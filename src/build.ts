@@ -6897,7 +6897,6 @@ async function reviewFeature(
 			note,
 			axis,
 			proofs,
-			verified,
 			// Standards judges the code against the rules, never what the app looks like
 			...(axis === 'spec' && evidence !== undefined ? { evidence } : {}),
 			...(axis === 'spec' && check !== null ? { check } : {}),
@@ -6928,7 +6927,6 @@ async function reviewAxis(o: {
 	readonly axis: ReviewAxis;
 	// the Proof results; only the Spec axis's request carries them
 	readonly proofs: readonly ProofResult[];
-	readonly verified: readonly VerifierResult[];
 	readonly check?: GreenCheck;
 	readonly evidence?: ReviewEvidence;
 	readonly since?: RoundScope;
@@ -6950,10 +6948,9 @@ async function reviewAxis(o: {
 	const name = AXIS_NAMES[axis];
 	// each issue the axis found, tagged with the axis, and on a scoped Review those Nightjar makes of the criteria it calls not met
 	const issuesOf = (review: Review) =>
-		[
-			...review.issues,
-			...(o.since === undefined ? [] : unmetIssues(review.criteria ?? [], o.verified, declined))
-		].map((i) => ({ ...i, axis }));
+		[...review.issues, ...(o.since === undefined ? [] : unmetIssues(review.criteria ?? []))].map(
+			(i) => ({ ...i, axis })
+		);
 	const { answer: got, sessionId } = await runSession<ReviewOutcome>(runnerOf(deps, setup, tree), {
 		name: `${hash(feature.id)}: ${name} axis`,
 		start: {
