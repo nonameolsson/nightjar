@@ -1476,6 +1476,62 @@ describe.each([
 	});
 });
 
+describe('the refused ways of writing a Bash command, which the Review is told', () => {
+	const reviewPrompts = {
+		Standards: standardsPrompt('main', 'Tabs.'),
+		Spec: specPrompt(feature, 'main', []),
+		judge: judgePrompt({
+			feature,
+			ticket: { id: '2', title: 'T', body: 'b', open: true, signals: [], blockedBy: [] },
+			takes: []
+		})
+	};
+	const opening = 'Bash refuses a command written with any of these:';
+	const forms = [
+		'a `$` inside double quotes, as in `grep "x$"`',
+		'a variable or `$(…)`',
+		'a count in braces in a search pattern, as in `[0-9]{2,}`',
+		'`git grep` with the number joined to the flag (`-A25`) or with `-o`',
+		'a `for` or `while` loop',
+		'`awk`'
+	];
+	const rule = (prompt: string) => {
+		const from = prompt.slice(prompt.indexOf(opening));
+		return from.slice(0, from.indexOf('\n'));
+	};
+
+	it.each(Object.entries(reviewPrompts))(
+		'the %s prompt says it once, naming every form',
+		(_, prompt) => {
+			expect(prompt.split(opening)).toHaveLength(2);
+			for (const form of forms) expect(rule(prompt)).toContain(form);
+		}
+	);
+
+	it.each(Object.entries(reviewPrompts))(
+		'the %s prompt points to Grep for a search and Read for a file',
+		(_, prompt) => {
+			expect(rule(prompt)).toContain(
+				'Search with the Grep tool and read a file with the Read tool'
+			);
+		}
+	);
+
+	it.each(Object.entries(reviewPrompts))(
+		'the %s prompt does not forbid joining commands',
+		(_, prompt) => {
+			expect(prompt).not.toMatch(/\bchain|\bjoin commands|\bpipe|`;`|`\|`|`&&`|one command per/i);
+		}
+	);
+
+	it('says the worktree holds the branch to both axes, and not to the judge, whose worktree does not', () => {
+		const reason = 'holds the branch, so `git show HEAD:<file>` is seldom needed';
+		expect(rule(reviewPrompts.Standards)).toContain(reason);
+		expect(rule(reviewPrompts.Spec)).toContain(reason);
+		expect(reviewPrompts.judge).not.toContain(reason);
+	});
+});
+
 describe('joinAxes', () => {
 	const issue = { file: 'a.ts', line: 2, problem: 'nit', fix: 'agent' as const };
 	const reviewed = (issues: ReviewIssue[] = []): AxisReview => ({
