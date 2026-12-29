@@ -22,7 +22,7 @@ import {
 	workflowPage,
 	workflowsPage
 } from './ui.js';
-import { inView, linksFor, NO_LINKS, type Links } from './ui-links.js';
+import { inView, linksFor, namedIn, NO_LINKS, type Links } from './ui-links.js';
 import { STYLE } from './ui-style.js';
 import { readUpcoming, type TrackerLists } from './ui-tracker.js';
 
@@ -162,6 +162,14 @@ describe('the trail of a Logbook', () => {
 		const page = logbookPage(readLogbook(root, '264'), alive());
 		expect(page).toContain('<li><a href="/#board" data-place="board">Board</a></li>');
 		expect(page.match(/<nav class="trail".*?<\/nav>/s)?.[0].match(/data-place/g)).toHaveLength(1);
+	});
+
+	it('names the Feature’s repo as the page’s lists do, where they span repos', () => {
+		const links: Links = { ...NO_LINKS, named: namedIn('o/app') };
+		const words = (feature: string) =>
+			trailOf(logbookPage(readLogbook(root, feature), alive(), links)).words[1];
+		expect(words('264')).toBe('app#264');
+		expect(words('o/other#264')).toBe('other#264');
 	});
 
 	it('keeps the repo of a Logbook another repo holds on the link to it', () => {

@@ -15,6 +15,8 @@ export interface Links {
 	// the Feature or Ticket on the Tracker; null for an id the Tracker has no page for
 	readonly issue: (id: string) => string | null;
 	readonly issues: string | null;
+	// how the page writes a Feature's or Ticket's id where its lists span repos (GitHub with `tracker.reach` "owner", docs/adr/0026), read through `namedId`: every id names its repo the same way, the Home repo's too; left out where one repo's items are all it lists
+	readonly named?: (id: string) => string;
 	// the open issues assigned to a person on the Tracker, where its address can say so; else all its issues; null with no Tracker page
 	readonly assigned: (person: string) => string | null;
 	readonly pulls: string | null;
@@ -105,9 +107,26 @@ export function fileDiffHref(pullUrl: string, file: string): string | null {
 // The same links, for the page of one view: the Logbook and Session links they draw name that view
 export const inView = (links: Links, from: View): Links => ({ ...links, from });
 
+// An id as the page writes it: `#42`, or `app#42` on a page that spans repos, whichever repo it lives in
+export const namedId = (id: string, links: Links): string => links.named?.(id) ?? idText(id);
+
+// A Ticket's id beside its Feature, which names the repo already: its number alone, unless it lives in another repo than the Feature
+export const ticketId = (id: string, feature: string, links: Links): string =>
+	links.named !== undefined && repoOfItem(id) === repoOfItem(feature)
+		? `#${id.slice(id.indexOf('#') + 1)}`
+		: namedId(id, links);
+
 // An id, as a link to its page on the Tracker when the page knows one
-export const idHtml = (id: string, links: Links = NO_LINKS, kind?: 'Ticket'): Html => {
-	const text = escape(kind === undefined ? idText(id) : `${kind} ${idText(id)}`);
+export const idHtml = (id: string, links: Links = NO_LINKS): Html =>
+	idLinked(id, namedId(id, links), links);
+
+export const ticketIdHtml = (id: string, feature: string, links: Links, kind?: 'Ticket'): Html => {
+	const words = ticketId(id, feature, links);
+	return idLinked(id, kind === undefined ? words : `${kind} ${words}`, links);
+};
+
+const idLinked = (id: string, words: string, links: Links): Html => {
+	const text = escape(words);
 	const href = links.issue(id);
 	return href === null
 		? text
@@ -120,6 +139,17 @@ export const UNTITLED = 'title not read yet';
 const part = (text: string) => text.split('/').map(encodeURIComponent).join('/');
 const azure = (organization: string, project: string) =>
 	`https://dev.azure.com/${part(organization)}/${part(project)}`;
+
+// How a page whose lists span the repos of the owner of `home` writes an id: the repo's short name and the number, `app#42`, for an issue of `home` (a number alone) as for any other's. A repo of another owner keeps its full name, as two owners may each have an `app`.
+export const namedIn =
+	(home: string) =>
+	(id: string): string => {
+		const repo = /^\d+$/.test(id) ? home : repoOfItem(id);
+		if (repo === null) return idText(id);
+		const [owner, name = repo] = repo.split('/');
+		const same = owner?.toLowerCase() === home.split('/')[0]?.toLowerCase();
+		return `${same ? name : repo}#${id.slice(id.indexOf('#') + 1)}`;
+	};
 
 // Links from the repo's factory.json; `origin` names the GitHub repo when factory.json leaves it out. A repo that cannot be read gets none.
 export function linksFor(root: string, origin: string | null): Links {
@@ -137,10 +167,12 @@ export function linksFor(root: string, origin: string | null): Links {
 	let issues: string | null = null;
 	let assigned: Links['assigned'] = () => null;
 	let name: string | null = null;
+	let named: Links['named'];
 	if (tracker.type === 'github') {
 		const repo = tracker.repo ?? fromOrigin;
 		if (repo !== null) {
 			name = 'GitHub';
+			if (tracker.reach === 'owner') named = namedIn(repo);
 			issues = `https://github.com/${part(repo)}/issues`;
 			issue = (id) => {
 				if (numeric(id)) return `${issues ?? ''}/${id}`;
@@ -186,6 +218,7 @@ export function linksFor(root: string, origin: string | null): Links {
 		tracker: name,
 		issue,
 		issues,
+		...(named === undefined ? {} : { named }),
 		assigned,
 		pulls,
 		compare,

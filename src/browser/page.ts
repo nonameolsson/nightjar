@@ -728,7 +728,7 @@ function announce() {
 	const moved = was === null ? [] : rows.filter((r) => !was.includes(r.dataset.id));
 	if (moved.length) {
 		const names = moved.map((r) =>
-			[r.dataset.id ? idText(r.dataset.id) : '', r.dataset.title || ''].filter(Boolean).join(' ')
+			[r.dataset.named || '', r.dataset.title || ''].filter(Boolean).join(' ')
 		);
 		const said = names.join(', ') + ' moved to Waiting on you';
 		// clear first so an identical message is read again

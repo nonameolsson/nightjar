@@ -11,9 +11,8 @@ import { why } from './say.js';
 import type { Signal } from './signals.js';
 import { acceptanceCriteria } from './ticket-contract.js';
 import type { ItemId, Ticket } from './tracker.js';
-import { EXTERNAL, idHtml, safeUrl, type Links } from './ui-links.js';
+import { EXTERNAL, idHtml, namedId, safeUrl, ticketIdHtml, type Links } from './ui-links.js';
 import type { FeatureDetail } from './ui-tracker.js';
-import { idText } from './view-text.js';
 
 // a step's words are shared with the Status note (src/step-words.ts)
 export { personsOf, stepFiles, stepName };
@@ -39,7 +38,7 @@ function onTracker(id: ItemId, links: Links): Html {
 	const href = links.issue(id);
 	if (href === null) return html``;
 	const where = links.tracker ?? 'the Tracker';
-	return html`<p><a class="act ext" href="${escape(href)}" ${EXTERNAL} data-place="tracker">Open ${escape(idText(id))} on ${escape(where)}</a></p>`;
+	return html`<p><a class="act ext" href="${escape(href)}" ${EXTERNAL} data-place="tracker">Open ${escape(namedId(id, links))} on ${escape(where)}</a></p>`;
 }
 
 const title = (id: ItemId, text: string, links: Links) =>
@@ -92,7 +91,7 @@ function waitHtml(b: BlockedTicket & { readonly state: BlockingState }, links: L
 		b.pull !== null && safeUrl(b.pull.url)
 			? html` · <a class="ext" href="${escape(b.pull.url)}" ${EXTERNAL}>${escape(b.pull.reference)}</a>`
 			: html``;
-	return html`<p class="blockers wait">${on} · ${escape(blockingStateWords(b, idText))}${pull}</p>`;
+	return html`<p class="blockers wait">${on} · ${escape(blockingStateWords(b, (id) => namedId(id, links)))}${pull}</p>`;
 }
 
 const known = (b: BlockedTicket): b is BlockedTicket & { readonly state: BlockingState } =>
@@ -121,14 +120,19 @@ function verdictHtml(ticket: Ticket, checks: TicketChecks, built: boolean): Html
 const AT_FAULT_MAX = 3;
 
 // The open Tickets that fail the contract, each with what it lacks, so the person sees which one to fix with every fold closed
-function atFaultHtml(tickets: readonly Ticket[], checks: TicketChecks, links: Links): Html {
+function atFaultHtml(
+	tickets: readonly Ticket[],
+	checks: TicketChecks,
+	feature: ItemId,
+	links: Links
+): Html {
 	const failing = tickets.filter((t) => (checks.tickets.get(t.id) ?? []).length > 0);
 	if (failing.length === 0) return html``;
 	const items = failing
 		.slice(0, AT_FAULT_MAX)
 		.map(
 			(t) =>
-				html`<li><p><b>${idHtml(t.id, links)}</b> ${escape(t.title)}</p>${faultsHtml(checks.tickets.get(t.id) ?? [])}</li>`
+				html`<li><p><b>${ticketIdHtml(t.id, feature, links)}</b> ${escape(t.title)}</p>${faultsHtml(checks.tickets.get(t.id) ?? [])}</li>`
 		);
 	const left = failing.length - AT_FAULT_MAX;
 	const more =
@@ -141,6 +145,7 @@ function contractHtml(
 	tickets: readonly Ticket[],
 	checks: TicketChecks,
 	built: boolean,
+	feature: ItemId,
 	links: Links
 ): Html {
 	const { meet, of } = tallyChecks(checks);
@@ -152,11 +157,12 @@ function contractHtml(
 			: html`${meet} of ${of} open ${of === 1 ? 'Ticket meets' : 'Tickets meet'} the Ticket contract`;
 	const good = meet === of && whole === '';
 	if (good && built) return html``;
-	return html`<p class="contract ${good ? 'ok' : 'bad'}">${text}</p>${whole}${atFaultHtml(tickets, checks, links)}`;
+	return html`<p class="contract ${good ? 'ok' : 'bad'}">${text}</p>${whole}${atFaultHtml(tickets, checks, feature, links)}`;
 }
 
 function ticketHtml(
 	ticket: Ticket,
+	feature: ItemId,
 	own: ReadonlySet<ItemId>,
 	checks: TicketChecks,
 	links: Links,
@@ -166,7 +172,7 @@ function ticketHtml(
 	const state = ticket.open ? 'open' : 'closed';
 	const waits = readWaits(ticket, blocking);
 	return joinHtml([
-		html`<li class="${state}"><i class="egg ${ticket.open ? 'notStarted' : 'built'}"></i><p class="tk"><b>${idHtml(ticket.id, links)}</b> ${escape(ticket.title)} <small class="st">${state}</small></p>`,
+		html`<li class="${state}"><i class="egg ${ticket.open ? 'notStarted' : 'built'}"></i><p class="tk"><b>${ticketIdHtml(ticket.id, feature, links)}</b> ${escape(ticket.title)} <small class="st">${state}</small></p>`,
 		verdictHtml(ticket, checks, built),
 		signalsHtml(ticket.signals, links),
 		blockersHtml(ticket, own, links, waits),
@@ -197,11 +203,11 @@ export function featurePanel(
 	const list =
 		tickets.length === 0
 			? html`<p class="empty">no Tickets yet</p>`
-			: html`<ol class="steps">${joinHtml(tickets.map((t) => ticketHtml(t, own, checks, links, blocking, built)))}</ol>`;
+			: html`<ol class="steps">${joinHtml(tickets.map((t) => ticketHtml(t, feature.id, own, checks, links, blocking, built)))}</ol>`;
 	return (
 		title(feature.id, feature.title, links) +
 		(lone ? '<p class="sub">Lone issue: its body is both the spec and its one Ticket</p>' : '') +
-		contractHtml(tickets, checks, built, links) +
+		contractHtml(tickets, checks, built, feature.id, links) +
 		foldHtml('Spec', '', spec) +
 		foldHtml(
 			'Tickets',
@@ -217,7 +223,7 @@ export function featurePanel(
 export function featureFault(id: ItemId, fault: unknown, links: Links, logbook = ''): string {
 	return (
 		title(id, '', links) +
-		html`<p class="fault" role="alert">could not read ${escape(idText(id))} from the Tracker: ${escape(why(fault))}</p>` +
+		html`<p class="fault" role="alert">could not read ${escape(namedId(id, links))} from the Tracker: ${escape(why(fault))}</p>` +
 		onTracker(id, links) +
 		logbook
 	);

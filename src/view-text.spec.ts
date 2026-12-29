@@ -1,11 +1,46 @@
 import { describe, expect, it } from 'vitest';
 
-import { ago, idMark, KIND_TEXT, stepText, took } from './view-text.js';
+import type { FactoryView } from './status-reader.js';
+import { ago, idMark, KIND_TEXT, pollAfter, stepText, took } from './view-text.js';
 
 describe('the Verifier’s words', () => {
 	it('names its step and its ledger kind, so a run in the Verifier reads as one', () => {
 		expect(stepText('verify')).toBe('Verifier');
 		expect(KIND_TEXT.verify).toBe('Verifier');
+	});
+});
+
+describe('pollAfter', () => {
+	it('names the Feature the next poll waits for, in the form the caller writes ids', () => {
+		const at = '2026-10-30T09:00:00.000Z';
+		const view: FactoryView = {
+			status: {
+				at,
+				pid: 42,
+				spentTodayUsd: 0,
+				dailyUsd: 8,
+				watching: true,
+				recent: [],
+				doing: {
+					kind: 'building',
+					feature: '12',
+					title: 'Custom views',
+					ticket: null,
+					step: 'build',
+					round: 1,
+					rounds: 3,
+					session: 's1',
+					startedAt: at
+				}
+			},
+			stopped: false,
+			tail: [],
+			completed: [],
+			featureCostUsd: 0,
+			builtToday: 0
+		};
+		expect(pollAfter(view)).toBe('#12');
+		expect(pollAfter(view, (id) => `app#${id}`)).toBe('app#12');
 	});
 });
 

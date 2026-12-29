@@ -23,7 +23,7 @@ import type { HandBackStep, OpenIssue } from './status-shape.js';
 import { recordSent, sentReplies } from './ui-reply.js';
 import { drawFactory, logbookMain, renderPanels, startUi } from './ui.js';
 import { factoryMain } from './ui-factory.js';
-import { NO_LINKS, type Links } from './ui-links.js';
+import { namedIn, NO_LINKS, type Links } from './ui-links.js';
 import { pullsView, watchPulls, type PullsView } from './ui-pulls.js';
 import { clock } from './ui-reads.js';
 import { SHELF_MAX } from './tracker.js';
@@ -623,6 +623,30 @@ describe('the list of the factory', () => {
 			expect(openOf(opened).heading).toBe(title);
 			expect(marksOf(opened)).toEqual(['name-shelf', `win-${id}`, `row-${id}`]);
 		}
+	});
+
+	it('names the repo in every id in one form where the page spans repos, and says the repo again only where a Feature builds elsewhere', async () => {
+		const t = new FakeTracker('ann', () => at)
+			.add({ id: '12', title: 'Here', assignees: ['ann'] })
+			.add({ id: 'o/other#12', title: 'There', assignees: ['ann'] })
+			.add({ id: '13', title: 'Sent', body: repoLine('o/other'), assignees: ['ann'] });
+		const page = drawFactory(
+			root,
+			seen(),
+			{ ...links, named: namedIn('o/app') },
+			await read(t),
+			true,
+			undefined,
+			{ repos: [], now: at },
+			factoryAsk(new URLSearchParams('group=shelf&feature=o/other%2312'))
+		).page();
+		const doc = documentOf(page);
+		expect(listOf(doc)[0]?.rows.sort()).toEqual([
+			'Here app#12 Shelf, no Go yet',
+			'Sent app#13 Shelf, no Go yet o/other',
+			'There other#12 Shelf, no Go yet'
+		]);
+		expect(doc.getElementById('open')?.getAttribute('data-name')).toBe('There other#12');
 	});
 
 	it('names the repo a `**Repo:**` line gives a Feature, on the Shelf, in the Queue and in Your move alike', async () => {

@@ -22,7 +22,7 @@ import {
 } from './ui-feature.js';
 import { noteStepsOf } from './step-ticks.js';
 import { settleHtml } from './ui-logbook-map.js';
-import { NO_LINKS, type Links } from './ui-links.js';
+import { namedIn, NO_LINKS, type Links } from './ui-links.js';
 import type { SentReply } from './ui-reply.js';
 import { detailFrom, readFeature } from './ui-tracker.js';
 import { branchFor } from './worktree.js';
@@ -98,6 +98,15 @@ describe('the Feature detail panel', () => {
 		expect(exportTicket).toContain('<small>open, of another Feature</small>');
 		// read-only: nothing on the Tracker changed
 		expect([...tracker.items.values()]).toEqual(before);
+	});
+
+	it('names the repo in the Feature’s id where the page spans repos, and in a Ticket’s only when it lives in another one', async () => {
+		const spans: Links = { ...links, named: namedIn('o/app') };
+		const html = featurePanel(await readFeature(fakeTracker(), '1', []), spans);
+		expect(html).toContain('<h2 id="feature-title"><b><a class="ext"');
+		expect(html).toContain('>app#1</a></b> Saved');
+		const shown = items(html).map((i) => />([^<>]*#\d+)<\/a><\/b>/.exec(i)?.[1]);
+		expect(shown).toEqual(['#3', '#4', '#2', '#5']);
 	});
 
 	it('shows the spec as Markdown first, and a title as text', async () => {
