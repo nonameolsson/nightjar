@@ -22,7 +22,7 @@ You don't have to use the App. It works on GitHub only, not on Azure DevOps.
 - **A run still builds one person's Features.** With the App you must say whose: set `assignee` in your `config.json` ([Your own settings](settings.md)). Nightjar refuses to start without it.
 - **Nightjar trusts the same people**: those with write access, or your `trusted` list.
 - **Your commits keep your git name and signing key.** Only the push goes through the App ([How the push signs in](#how-the-push-signs-in)).
-- **A Feature keeps its history.** The App can't edit the Status note that Nightjar wrote under your name. It posts a new note and copies the earlier runs into it.
+- **A Feature keeps its history.** The Status note is the comment where Nightjar tells you how a Feature is going. The App can't edit one that Nightjar wrote under your name, so it posts a new note and copies the earlier runs into it.
 
 ## Set it up on your laptop
 
@@ -42,7 +42,7 @@ You don't have to use the App. It works on GitHub only, not on Azure DevOps.
 6. If `config.json` has no `assignee`, add your GitHub login there. [`nightjar app`](reference/cli.md#nightjar-app) tells you when it is missing.
 7. Run [`nightjar doctor`](reference/cli.md#nightjar-doctor) to check it all ([What doctor checks](#what-doctor-checks)).
 
-The App can read and write issues, pull requests and contents. It can read checks, commit statuses, Actions and metadata. It uses no webhook.
+The App can read and write issues, pull requests and your code (GitHub calls it contents). It can read checks, commit statuses, Actions and metadata. It uses no webhook.
 
 The App's ID and key never go in `factory.json` or the repo. Everyone who clones the repo has their own setup.
 

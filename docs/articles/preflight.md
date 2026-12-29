@@ -40,7 +40,7 @@ Each build then runs the Preflight after `setup`, before it builds the first Tic
 
 ## What it does
 
-The Preflight starts like a build. It makes the same checks, opens the same worktree and runs `setup` there. Then it starts one Session in the sandbox, which can read and search files but not change them or run commands.
+The Preflight starts like a build. It makes the same checks, opens the Feature's own copy of the repo (a worktree) and runs `setup` there. Then it starts one Session, a single run of the agent, in the sandbox. The Session can read and search files, but not change them or run commands.
 
 - **What it costs.** By default it may spend $1 and 10 minutes. Change that with [`preflight.usd`](reference/factory-json.md#preflightusd) and [`preflight.minutes`](reference/factory-json.md#preflightminutes). The cost counts against your day's limit.
 - **When the Session is cut off.** Nightjar tries again after a passing fault, such as a lost connection, while at least a quarter of the Preflight's limit is left.
