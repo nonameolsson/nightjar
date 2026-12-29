@@ -31,13 +31,13 @@ import { StatusFile } from '../src/status.js';
 import { repoLine, sameRepo } from '../src/repo-line.js';
 import type { RecordedRepo } from '../src/repo-record.js';
 import { SHELF_MAX } from '../src/tracker.js';
-import { secretFoundStep } from '../src/next-step.js';
 import {
 	nextOf,
 	noteWords,
 	outOfReachWords,
 	preflightQuestionWords,
 	reviewWords,
+	secretFoundWords,
 	severalWords,
 	tripwireWords,
 	type BuiltFacts
@@ -1703,10 +1703,13 @@ if (scenario === 'causes') {
 		'secretFound',
 		"Nightjar could not push `factory/519-export-api`: the Code host's push protection found a secret in `src/export/client.ts:12`.",
 		[
-			...secretFoundStep(
-				DEFAULT_SIGNAL_NAMES,
-				'factory/519-export-api',
-				'factory/519-export-api-attempt-secret'
+			...nextOf(
+				secretFoundWords({
+					host: 'GitHub',
+					spots: [{ file: 'src/export/client.ts', line: 12 }],
+					branch: 'factory/519-export-api',
+					signals: DEFAULT_SIGNAL_NAMES
+				})
 			)
 		]
 	);

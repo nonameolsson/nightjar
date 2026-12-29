@@ -24,8 +24,6 @@ const human = left('14', 'needs a person');
 const notReached = left('436', 'not reached');
 const notReached2 = left('437', 'not reached');
 const stoppedStep = (n: SignalNames) => text(next.stoppedStep(n));
-const pullChecksStep = (n: SignalNames) => text(next.pullChecksStep(n));
-const pushRejectedStep = (n: SignalNames, side: string) => text(next.pushRejectedStep(n, side));
 
 const names = DEFAULT_SIGNAL_NAMES;
 const renamed: SignalNames = { ...names, go: 'run-it', ready: 'build-me', needsInfo: 'stuck' };
@@ -65,13 +63,6 @@ describe('next steps', () => {
 		expect(got).toContain('remove `stuck` and add `build-me`');
 		expect(got).toContain('remove `stuck` and add `run-it`');
 		expect(got).not.toContain('factory-go');
-	});
-
-	it('tells a person to answer or clear up the feedback of a thrown-away Feedback round, then give the Go again', () => {
-		const got = text(next.feedbackStep(renamed));
-		expect(got).toContain('1. Read why above: answer the feedback yourself on the pull request');
-		expect(got).toContain('2. Then hand it back: on this Feature, remove `stuck` and add `run-it`');
-		expect(got).toContain('Nightjar goes on from the branch, and answers the feedback');
 	});
 
 	it('tells a person to fix the issues a Review left open, or hand the Feature back with the Go', () => {
@@ -266,17 +257,7 @@ describe('next steps', () => {
 				next.featureAfterRunStep(names, { waiting: [], red: true }),
 				'Fix the failing check'
 			],
-			['Pull checks', next.pullChecksStep(names), 'Read the failing Pull checks above'],
-			['conflicts', next.conflictsStep(names, 'main'), 'Merge `main` into the branch'],
 			['Review left open', next.reviewStep(names), 'Read the issues above'],
-			['a thrown-away Feedback round', next.feedbackStep(names), 'Read why above'],
-			['the Feedback limit', next.feedbackLimitStep(names), 'Answer the requests for changes'],
-			['a rejected push', next.pushRejectedStep(names, 'side'), 'Look at `side`'],
-			[
-				'a push refused for a secret',
-				next.secretFoundStep(names, 'factory/4-x', 'factory/4-x-attempt-secret'),
-				'Remove the secret from the history of `factory/4-x`'
-			],
 			['stopped by a person', next.stoppedStep(names), 'Settle whatever made you stop'],
 			[
 				'stopped from the Fleet',
@@ -362,23 +343,6 @@ describe('next steps', () => {
 		expect(after).toContain('goes on from the branch');
 		expect(more).toEqual([]);
 	});
-
-	it('hands a person the red Pull checks, and says the Go builds the branch with its fix rounds still counted', () => {
-		const got = pullChecksStep(renamed);
-		expect(got).toMatch(/^\*\*Next step\*\*/);
-		expect(got).toContain('1. Read the failing Pull checks above');
-		expect(got).toContain('2. Then hand it back: to have Nightjar build the Feature');
-		expect(got).toContain('remove `ready-for-human` and add `run-it` on this Feature');
-		expect(got).toContain('still count');
-	});
-
-	it('points a person at the side branch, and says the Go builds on top of their commits', () => {
-		const got = pushRejectedStep(renamed, 'factory/4-x-attempt-push');
-		expect(got).toMatch(/^\*\*Next step\*\*/);
-		expect(got).toContain('1. Look at `factory/4-x-attempt-push`');
-		expect(got).toContain('remove `ready-for-human` and add `run-it` on this Feature');
-		expect(got).not.toContain('factory-go');
-	});
 });
 
 describe('the Next step of an Exploration', () => {
@@ -418,6 +382,10 @@ describe('a Next step as a page words it', () => {
 		'Fix what the reason above names, or say in a comment here why the Feature is buildable.';
 	const answerHere = 'Answer the questions above in a comment here.';
 	const buildIt = 'Build it yourself, or answer the questions above and make the Ticket clear.';
+	const failingChecks =
+		'Read the failing Pull checks above and fix them on the branch, or review the pull request: Nightjar leaves a pull request alone for good once a person pushes to it, reviews it or comments on it.';
+	const feedbackWhy =
+		'Read why above: answer the feedback yourself on the pull request, or make it clear enough to act on there.';
 
 	// every line a comment points "above" or "here" with, from every step that has one
 	const pointing = [
@@ -427,9 +395,9 @@ describe('a Next step as a page words it', () => {
 		loneFix,
 		next.featureStopStep(names)[0],
 		outOfReach,
-		next.pullChecksStep(names)[0],
+		failingChecks,
 		next.reviewStep(names)[0],
-		next.feedbackStep(names)[0],
+		feedbackWhy,
 		next.faultStep(names, { passing: false })[0],
 		next.strandedStep(names)[0]
 	].map((l) => l ?? '');
@@ -485,8 +453,18 @@ describe('a Next step as a page words it', () => {
 		expect(next.pageStepLine(next.reviewStep(names)[0] ?? '', { shown: true })).toMatch(
 			/^Read the Review's issues in the pull request and fix/
 		);
-		expect(next.pageStepLine(next.pullChecksStep(names)[0] ?? '', { shown: true })).toMatch(
+		expect(next.pageStepLine(failingChecks, { shown: true })).toMatch(
 			/^Read the failing Pull checks on the pull request and fix/
+		);
+	});
+
+	it('names where to read the branch a comment calls "that branch", which its Next step does not', () => {
+		expect(
+			next.pageStepLine('**Continue by hand:** copy over what you want from that branch.', {
+				shown: true
+			})
+		).toBe(
+			"**Continue by hand:** copy over what you want from the local branch that Nightjar's comment on the Tracker names."
 		);
 	});
 

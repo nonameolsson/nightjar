@@ -26,7 +26,7 @@ Some Feedback needs no change. It asks for nothing, such as "thanks", or what it
 
 A round where nothing needs to change still lands once your check passes, as a commit with no file in it. The Feature does not come back to you for it.
 
-A round that cannot answer is thrown away. That is a check that stays red, a Session that says it is blocked, or one that answers nothing. The Feature comes back to you with [needs info](signals-and-the-go.md#needs-info-and-needs-a-person-nightjar-hands-it-back), and a comment says what was left unanswered.
+A round that cannot answer is thrown away. That is a check that stays red, a Session that says it is blocked, or one that answers nothing. The Feature comes back to you with [needs info](signals-and-the-go.md#needs-info-and-needs-a-person-nightjar-hands-it-back), and a comment says how to go on. The draft's body lists what was left unanswered.
 
 Every rule of a Feedback round, such as which threads count: [Ask for changes](../pull-request.md#ask-for-changes).
 

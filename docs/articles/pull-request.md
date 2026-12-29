@@ -74,7 +74,7 @@ Guard more files with [`tripwires`](configure.md#tripwires-guard-more-of-your-fi
 
 ## A secret the Code host refuses
 
-When your Code host's push protection refuses a push that holds a secret, nothing is pushed. The Feature gets [`ready-for-human`](reference/signals.md#ready-for-human) with the Cause **Secret found**, and the comment names the file and line, never the value.
+When your Code host's push protection refuses a push that holds a secret, nothing is pushed. The Feature gets [`ready-for-human`](reference/signals.md#ready-for-human) with the Cause **Secret found**. The comment names the file and line, never the value, and says to revoke the secret first.
 
 1. Revoke the secret where it was issued, as it has left your hands.
 2. Remove it from every commit of the branch, in the checkout Nightjar runs in. The refused work is on the local side branch that ends in `-attempt-secret`.
@@ -89,7 +89,7 @@ Comment on the draft as you would for a colleague, then give the Feature the Go 
 - **Only trusted people's comments count:** the [`trusted`](configure.md#every-key) list when it is set, else people with write access. On Azure Repos that is the project's Contributors group.
 - **A comment in a resolved thread does not count**, nor does a reply such as "fixed in abc1234" there. Reopen the thread, and it counts again and starts a round. See [Feedback that needs no change](learn/talk-back.md#a-feedback-round-nightjar-answers-you).
 
-When a round cannot be finished, the Feature gets [`needs-info`](reference/signals.md#needs-info) and a comment that says what is unanswered. The work is kept on the side branch that ends in `-attempt-feedback`.
+When a round cannot be finished, the Feature gets [`needs-info`](reference/signals.md#needs-info) and a comment that says how to go on. The pull request lists what is unanswered, under **Feedback**. The work is kept on the side branch that ends in `-attempt-feedback`.
 
 ### Without a Go
 

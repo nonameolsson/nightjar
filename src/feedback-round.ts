@@ -535,15 +535,14 @@ export const replyText = (commit: string, note: string, choice?: Choice, noChang
 	return `Answered in ${commit}: ${choice.letter}, ${bareLabel(choice.label)}. ${none}${note}`;
 };
 
-// What a Feature whose round was thrown away tells a person: why, in the sentence the comment and the Status note open with, and each piece left unanswered. The pull request's Feedback section holds the rest.
+// What the Status note of a Feature whose round was thrown away says, and the pull request it is about. Its comment is the Hand-back comment's (`thrownAwayWords`), and the pull request's Feedback section lists each piece left unanswered.
 export function thrownAwayAsk(
-	end: Extract<FeedbackRoundEnd, { kind: 'failed' }>
+	end: Pick<Extract<FeedbackRoundEnd, { kind: 'failed' }>, 'pull' | 'why'>
 ): Pick<WaitingComment, 'sentence' | 'cause' | 'pull'> {
-	const kept = end.side === null ? '' : ` The attempt is kept on branch \`${end.side}\`.`;
 	return {
 		sentence: `Nightjar could not answer the feedback on its pull request: ${end.why}.`,
-		cause: `Its Feedback round was thrown away.${kept}\n\nLeft unanswered:\n\n${end.left.map(feedbackLine).join('\n')}`,
-		pull: { url: end.pull.url, section: 'Feedback' }
+		cause: '',
+		pull: { url: end.pull.url }
 	};
 }
 

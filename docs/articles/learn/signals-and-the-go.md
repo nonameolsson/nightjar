@@ -105,6 +105,19 @@ Why Nightjar stops for this
 
 The last line links to the page that explains this kind of stop. The Status note, the terminal and [`nightjar ui`](../reference/cli.md#nightjar-ui) say the same options.
 
+When Nightjar cannot finish work on an open draft, the comment has the same shape. So it is for red CI, a merge conflict, your own push while it worked, or a refused secret. It names the job or the branch you need. For red CI:
+
+```text
+**Fix the failing CI job on #7**
+
+The code is built, but the job `site` fails on GitHub. Nightjar tried 2 times and could not fix it.
+
+- **Fix it yourself:** push to the branch, then merge when CI is green.
+- **Let Nightjar rebuild:** swap the label `ready-for-human` for `factory-go`.
+
+Why Nightjar stops for this
+```
+
 When a build asks more than one thing of you, the comment lists each step in order, and [the Status note ticks them off](one-build.md#when-it-asks-you-more-than-one-thing).
 
 ## Trusted comments: whose answer reaches the agent

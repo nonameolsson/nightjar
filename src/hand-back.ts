@@ -1,11 +1,12 @@
 // The Hand-back comment (docs/adr/0073, GLOSSARY.md): the parts of one, its layout, and the words of each stop that uses it. A stop gives its parts and never finished text, so every comment has one shape and the page, the terminal and the Status note say the same Next step.
 import type { BlockedTicket } from './blocking-words.js';
 import { causeArticle, type Cause } from './cause.js';
-import type { Pull } from './code-host.js';
+import type { FailedCheck, Pull } from './code-host.js';
 import { DOCS_SITE, footer } from './footer.js';
 import { SWAP_BACK, type NextStep } from './next-step.js';
 import { NEEDS_A_PERSON, NEEDS_INFO, NOT_MARKED_READY, type Waiting } from './plan.js';
 import type { Asked, ReviewIssue } from './prompt.js';
+import { spotText, type SecretSpot } from './secret-refused.js';
 import type { SignalNames } from './signals.js';
 import type { HandBackStep } from './status-shape.js';
 import type { ContractGap } from './ticket-contract.js';
@@ -89,6 +90,8 @@ const pullLink = ({ id, url }: Pull) => `[#${String(id)}](${url})`;
 const swap = (n: SignalNames) => `swap the label ${code(n.human)} for ${code(n.go)}`;
 
 const plural = (n: number, word: string) => `${String(n)} ${word}${n === 1 ? '' : 's'}`;
+
+const times = (n: number) => (n === 1 ? 'once' : plural(n, 'time'));
 
 const NUMBERS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
 const inWords = (n: number) => NUMBERS[n] ?? String(n);
@@ -207,7 +210,7 @@ function settleWords(
 			? 'Nightjar tried to fix what the Review found, but the fix did not work and was thrown away.'
 			: end.rounds === 0
 				? `The Review found problems, and ${left}.`
-				: `Nightjar tried ${end.rounds === 1 ? 'once' : plural(end.rounds, 'time')} to fix what the Review found, and ${left}.`;
+				: `Nightjar tried ${times(end.rounds)} to fix what the Review found, and ${left}.`;
 	return {
 		move: `Settle ${plural(issues.length, 'issue')} the Review found`,
 		why: `${builtText(facts)}. ${tried} The Review can be wrong.`,
@@ -926,6 +929,184 @@ export function mergedClashWords(o: {
 		lines: [
 			option('Nothing is left', `close this ${what}.`),
 			option('Something is left', `write a new ${what} for it.`)
+		]
+	};
+}
+
+// The name of the Code host a pull request is on, as a person knows it; null for an address that names none of them.
+const hostOf = ({ url }: Pull): string | null => {
+	if (url.startsWith('https://github.com/')) return 'GitHub';
+	return /^https:\/\/(dev\.azure\.com|[^/]+\.visualstudio\.com)\//.test(url)
+		? 'Azure DevOps'
+		: null;
+};
+
+// "Nightjar tried 3 times and could not fix it.", for a fix of a pull request that had `tried` tries
+const triedSentence = (tried: number, fix: string, what: string) =>
+	tried === 0
+		? `Nightjar did not try to ${fix} ${what}.`
+		: `Nightjar tried ${times(tried)} and could not ${fix} ${what}.`;
+
+// A draft whose Pull checks Nightjar could not make green. `tried`: how many Pull-check fix rounds it had.
+export function pullChecksWords(
+	facts: Pick<BuiltFacts, 'pull' | 'signals'> & {
+		readonly failed: readonly Pick<FailedCheck, 'check' | 'job'>[];
+		readonly tried: number;
+	}
+): HandBackWords {
+	const { pull, signals, failed, tried } = facts;
+	// the job where the Code host names one, as that is what its page lists
+	const jobs = [...new Set(failed.map((f) => (f.job === '' ? f.check : f.job)))];
+	const one = jobs.length === 1;
+	const host = hostOf(pull);
+	const where = host === null ? 'on the pull request' : `on ${host}`;
+	return {
+		move: `Fix the failing CI ${one ? 'job' : 'jobs'} on ${pullLink(pull)}`,
+		why: `The code is built, but the ${one ? 'job' : 'jobs'} ${listed(jobs.map(code))} ${one ? 'fails' : 'fail'} ${where}. ${triedSentence(tried, 'fix', one ? 'it' : 'them')}`,
+		kind: 'options',
+		lines: [
+			option('Fix it yourself', 'push to the branch, then merge when CI is green.'),
+			option('Let Nightjar rebuild', `${swap(signals)}.`)
+		]
+	};
+}
+
+// A draft whose conflicts with `base` are a person's now.
+export function conflictWords(facts: {
+	readonly pull: Pull;
+	readonly base: string;
+	// how many Conflict fixes it had
+	readonly tried: number;
+	// it conflicts again after the last one it may have
+	readonly atLimit: boolean;
+	// the merge of `base` had no conflict: what failed is the check over it
+	readonly clean: boolean;
+	// the local branch what the Conflict fix tried is kept on
+	readonly side: string | null;
+}): HandBackWords {
+	const { pull, tried, atLimit, clean, side } = facts;
+	const base = code(facts.base);
+	const changed = clean
+		? `it no longer works with the new ${base}`
+		: `${base} has changed in the same places`;
+	const left = atLimit
+		? `${changed} again. Nightjar resolved conflicts here ${times(tried)} before and stops there by itself.`
+		: `${changed}. ${triedSentence(tried, clean ? 'fix' : 'resolve', 'it')}`;
+	return {
+		move: clean
+			? `Fix ${pullLink(pull)} so that it works with ${base}`
+			: `Resolve the merge conflict in ${pullLink(pull)}`,
+		why: `The code is built, but ${left}`,
+		kind: 'steps',
+		lines: [
+			`Merge ${base} into the branch, ${clean ? 'fix what fails' : 'resolve the conflict'}, and push.`,
+			'Review and merge the pull request.'
+		],
+		...(side === null
+			? {}
+			: { after: `What Nightjar tried is on the local branch ${code(side)}, if you want it.` })
+	};
+}
+
+// A push the Code host rejected because a person pushed first: Nightjar's work waits on the local branch `side`.
+export function branchMovedWords({
+	side,
+	signals
+}: {
+	readonly side: string;
+	readonly signals: SignalNames;
+}): HandBackWords {
+	return {
+		move: 'Choose whose changes to continue from',
+		why: `You pushed to the branch while Nightjar was working on it, so Nightjar did not push its own changes. They are saved on the local branch ${code(side)}, on the machine that ran it.`,
+		kind: 'options',
+		lines: [
+			option('Continue by hand', 'copy over what you want from that branch.'),
+			option('Let Nightjar continue from your commits', `${swap(signals)}.`)
+		]
+	};
+}
+
+// A Feedback round that was thrown away. `left`: how many comments it leaves unanswered.
+export function thrownAwayWords({
+	pull,
+	signals,
+	left
+}: Pick<BuiltFacts, 'pull' | 'signals'> & { readonly left: number }): HandBackWords {
+	const one = left === 1;
+	return {
+		move: `Reply to ${plural(left, 'comment')} on ${pullLink(pull)}`,
+		why: 'Nightjar tried to act on the feedback there, but its change did not work and was thrown away.',
+		kind: 'options',
+		lines: [
+			option('Handle it yourself', `answer or fix ${one ? 'it' : 'them'} in the pull request.`),
+			option(
+				'Let Nightjar try again',
+				`make the ${one ? 'comment' : 'comments'} clearer, then swap the label ${code(signals.needsInfo)} for ${code(signals.go)}.`
+			)
+		]
+	};
+}
+
+// The words that open the headline of picks past the limit, by which the Queue knows it has said it.
+export const PICKS_PAST_LIMIT = 'Say if Nightjar should act on your picks';
+
+// A request for changes, or picks, on a pull request that has had its `limit` automatic Feedback rounds.
+export function feedbackLimitWords({
+	pull,
+	signals,
+	limit,
+	picks
+}: Pick<BuiltFacts, 'pull' | 'signals'> & {
+	readonly limit: number;
+	readonly picks: boolean;
+}): HandBackWords {
+	const done =
+		limit === 0
+			? 'Nightjar makes no changes to this pull request by itself.'
+			: `Nightjar has already done ${plural(limit, 'round')} of ${picks ? 'changes' : 'them'} on this pull request and stops there by itself.`;
+	return {
+		move: picks
+			? `${PICKS_PAST_LIMIT} in ${pullLink(pull)}`
+			: `Say if Nightjar should keep changing ${pullLink(pull)}`,
+		why: `${picks ? "You picked answers to the Review's questions" : 'You asked for more changes'}, but ${done}`,
+		kind: 'options',
+		lines: [
+			option('Yes, continue', `${swap(signals)}. Nightjar then does one more round.`),
+			option('No', 'make the changes yourself on the branch.')
+		]
+	};
+}
+
+// A push the Code host refused for a secret. It names each file and line the Code host gave, and never the secret.
+export function secretFoundWords({
+	host,
+	spots,
+	branch,
+	signals
+}: {
+	readonly host: string;
+	readonly spots: readonly SecretSpot[];
+	// the local branch that still holds the commits with it
+	readonly branch: string;
+	readonly signals: SignalNames;
+}): HandBackWords {
+	const [first, ...more] = spots;
+	let found = 'it found a key in it';
+	if (first !== undefined && more.length === 0) {
+		const line = first.line === null ? '' : `, line ${String(first.line)},`;
+		found = `${code(first.file)}${line} contains a key`;
+	} else if (first !== undefined) {
+		found = `${listed(spots.map((s) => code(spotText(s))))} contain a key`;
+	}
+	return {
+		move: 'Remove a secret from the branch',
+		why: `${host} refused the push because ${found}. Nothing was pushed.`,
+		kind: 'steps',
+		lines: [
+			'Cancel the key where it was created. Treat it as leaked.',
+			`Remove it from every commit on the local branch ${code(branch)}, on the machine that ran Nightjar.`,
+			`${swap(signals).replace('swap', 'Swap')}. Nightjar then pushes again and continues.`
 		]
 	};
 }

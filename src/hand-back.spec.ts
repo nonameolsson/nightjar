@@ -5,7 +5,10 @@ import { DOCS_SITE, footer } from './footer.js';
 import type { BlockedTicket } from './blocking-words.js';
 import {
 	blockedWords,
+	branchMovedWords,
+	conflictWords,
 	contractWords,
+	feedbackLimitWords,
 	goRefusedWords,
 	handBackCommentText,
 	isOption,
@@ -14,8 +17,11 @@ import {
 	noteWords,
 	outOfReachWords,
 	preflightQuestionWords,
+	pullChecksWords,
 	reviewWords,
+	secretFoundWords,
 	severalWords,
+	thrownAwayWords,
 	ticketQuestionWords,
 	tripwireWords,
 	unclearWords,
@@ -189,6 +195,12 @@ const blockedOn = (waits: readonly Partial<BlockedTicket>[]): BlockedFacts => ({
 		...over
 	}))
 });
+
+const SITE = { check: 'CI / site', job: 'site' };
+const SPOTS = [
+	{ file: 'config.ts', line: 12 },
+	{ file: '.env', line: null }
+];
 
 // Every stop whose comment is laid out from its parts, in each of its forms: a stop that moves to the shape adds its rows here, and the rules below hold it.
 const STOPS: readonly {
@@ -398,6 +410,61 @@ const STOPS: readonly {
 		words: mergedClashWords({ lone: false, url: PULL.url, base: 'main' })
 	},
 	{
+		stop: 'one red Pull check',
+		cause: 'pullChecks',
+		words: pullChecksWords({ ...built(4), failed: [SITE], tried: 3 })
+	},
+	{
+		stop: 'several red Pull checks, with no fix tried',
+		cause: 'pullChecks',
+		words: pullChecksWords({
+			...built(4),
+			failed: [SITE, { check: 'ci/status', job: '' }],
+			tried: 0
+		})
+	},
+	...[false, true].flatMap((atLimit) =>
+		[false, true].map((clean) => ({
+			stop: `a merge conflict${atLimit ? ' past the last fix' : ''}${clean ? ' that merges cleanly' : ''}`,
+			cause: 'conflict' as const,
+			words: conflictWords({
+				pull: PULL,
+				base: 'main',
+				tried: 3,
+				atLimit,
+				clean,
+				side: 'factory/1-a-attempt-conflicts'
+			})
+		}))
+	),
+	{
+		stop: 'a person’s push while Nightjar worked',
+		cause: 'conflict',
+		words: branchMovedWords({ side: 'factory/1-a-attempt-push', signals: DEFAULT_SIGNAL_NAMES })
+	},
+	...[1, 3].map((left) => ({
+		stop: `feedback that was not answered, ${String(left)} left`,
+		cause: 'changes' as const,
+		words: thrownAwayWords({ ...built(4), left })
+	})),
+	...[0, 1, 5].flatMap((limit) =>
+		[false, true].map((picks) => ({
+			stop: `${picks ? 'picks' : 'a request for changes'} past a limit of ${String(limit)}`,
+			cause: 'changes' as const,
+			words: feedbackLimitWords({ ...built(4), limit, picks })
+		}))
+	),
+	...[SPOTS.slice(0, 1), SPOTS, SPOTS.slice(1), []].map((spots) => ({
+		stop: `a secret in ${String(spots.length)} places, ${spots[0]?.line === null ? 'no line' : 'by line'}`,
+		cause: 'secretFound' as const,
+		words: secretFoundWords({
+			host: 'GitHub',
+			spots,
+			branch: 'factory/1-a',
+			signals: DEFAULT_SIGNAL_NAMES
+		})
+	})),
+	{
 		stop: 'a Go while a question is open',
 		cause: 'review',
 		words: goRefusedWords(built(5), [{ cause: 'review', questions: 1 }])
@@ -427,10 +494,10 @@ const usesTerm = (text: string, term: string) =>
 
 // how a headline that is a move opens; a new stop may add its verb
 const MOVES =
-	/^(Add|Answer|Change|Close|Decide|Do|Finish|Fix|Get|Make|Merge|Read|See|Settle|Split|Start|Wait)\b/;
+	/^(Add|Answer|Change|Choose|Close|Decide|Do|Finish|Fix|Get|Make|Merge|Read|Remove|Reply|Resolve|Say|See|Settle|Split|Start|Wait)\b/;
 
-// the approved wording's, where the word is the verb and not the term
-const PLAIN_PHRASES = ['Build it yourself'];
+// the approved wording's, where the words are plain English and not the term
+const PLAIN_PHRASES = ['Build it yourself', 'has already done'];
 
 // Nightjar's own text: the comment with its closing link and footer, the folded Details and the names put in (a file, a label, a link's words) taken out.
 function ownText(comment: string): string {
@@ -885,5 +952,158 @@ describe('noteWords', () => {
 			],
 			after: 'If the report calls for work, write a new Feature for it.'
 		});
+	});
+});
+
+const SWAP_HUMAN = 'swap the label `ready-for-human` for `factory-go`';
+
+describe('pullChecksWords', () => {
+	const words = (
+		failed: readonly { check: string; job: string }[],
+		tried: number,
+		url = PULL.url
+	) => pullChecksWords({ ...built(4, { pull: { id: 7, url } }), failed, tried });
+
+	it('names the failing job, how often Nightjar tried, and both ways on', () => {
+		expect(words([SITE], 3)).toEqual({
+			move: `Fix the failing CI job on ${LINK}`,
+			why: 'The code is built, but the job `site` fails on GitHub. Nightjar tried 3 times and could not fix it.',
+			kind: 'options',
+			lines: [
+				'**Fix it yourself:** push to the branch, then merge when CI is green.',
+				`**Let Nightjar rebuild:** ${SWAP_HUMAN}.`
+			]
+		});
+	});
+
+	it('names every failing job once, by its check where the Code host names no job', () => {
+		expect(words([SITE, SITE, { check: 'ci/status', job: '' }], 1).why).toBe(
+			'The code is built, but the jobs `site` and `ci/status` fail on GitHub. Nightjar tried once and could not fix them.'
+		);
+	});
+
+	it('names Azure DevOps by the address, and no Code host where the address tells none', () => {
+		expect(words([SITE], 1, 'https://dev.azure.com/o/p/_git/app/pullrequest/7').why).toContain(
+			'fails on Azure DevOps.'
+		);
+		expect(words([SITE], 1, 'https://code.example/pull/7').why).toContain(
+			'fails on the pull request.'
+		);
+	});
+});
+
+describe('conflictWords', () => {
+	const facts = { pull: PULL, base: 'main', tried: 3, atLimit: false, clean: false, side: null };
+
+	it('says to merge the base, resolve and push, then that merging is all that is left', () => {
+		expect(conflictWords(facts)).toEqual({
+			move: `Resolve the merge conflict in ${LINK}`,
+			why: 'The code is built, but `main` has changed in the same places. Nightjar tried 3 times and could not resolve it.',
+			kind: 'steps',
+			lines: [
+				'Merge `main` into the branch, resolve the conflict, and push.',
+				'Review and merge the pull request.'
+			]
+		});
+	});
+
+	it('names the side branch that keeps what the fix tried', () => {
+		expect(conflictWords({ ...facts, side: 'factory/1-a-attempt-conflicts' }).after).toBe(
+			'What Nightjar tried is on the local branch `factory/1-a-attempt-conflicts`, if you want it.'
+		);
+	});
+
+	it('speaks of no conflict where the merge had none, and of no new try past the last fix', () => {
+		const clean = conflictWords({ ...facts, clean: true });
+		expect(clean.why).toContain('it no longer works with the new `main`');
+		expect(clean.lines[0]).toBe('Merge `main` into the branch, fix what fails, and push.');
+		expect(conflictWords({ ...facts, atLimit: true }).why).toContain(
+			'in the same places again. Nightjar resolved conflicts here 3 times before'
+		);
+	});
+});
+
+describe('branchMovedWords', () => {
+	it('names the side branch, and both ways on', () => {
+		expect(
+			branchMovedWords({ side: 'factory/1-a-attempt-push', signals: DEFAULT_SIGNAL_NAMES })
+		).toEqual({
+			move: 'Choose whose changes to continue from',
+			why: 'You pushed to the branch while Nightjar was working on it, so Nightjar did not push its own changes. They are saved on the local branch `factory/1-a-attempt-push`, on the machine that ran it.',
+			kind: 'options',
+			lines: [
+				'**Continue by hand:** copy over what you want from that branch.',
+				`**Let Nightjar continue from your commits:** ${SWAP_HUMAN}.`
+			]
+		});
+	});
+});
+
+describe('thrownAwayWords', () => {
+	it('counts the comments left, and swaps needs info for the Go', () => {
+		expect(thrownAwayWords({ ...built(4), left: 1 })).toEqual({
+			move: `Reply to 1 comment on ${LINK}`,
+			why: 'Nightjar tried to act on the feedback there, but its change did not work and was thrown away.',
+			kind: 'options',
+			lines: [
+				'**Handle it yourself:** answer or fix it in the pull request.',
+				'**Let Nightjar try again:** make the comment clearer, then swap the label `needs-info` for `factory-go`.'
+			]
+		});
+		expect(thrownAwayWords({ ...built(4), left: 2 }).move).toContain('Reply to 2 comments');
+	});
+});
+
+describe('feedbackLimitWords', () => {
+	it('asks whether Nightjar should go on, past the limit for requests for changes', () => {
+		expect(feedbackLimitWords({ ...built(4), limit: 5, picks: false })).toEqual({
+			move: `Say if Nightjar should keep changing ${LINK}`,
+			why: 'You asked for more changes, but Nightjar has already done 5 rounds of them on this pull request and stops there by itself.',
+			kind: 'options',
+			lines: [
+				`**Yes, continue:** ${SWAP_HUMAN}. Nightjar then does one more round.`,
+				'**No:** make the changes yourself on the branch.'
+			]
+		});
+	});
+
+	it('has the same shape for picks past it', () => {
+		const words = feedbackLimitWords({ ...built(4), limit: 1, picks: true });
+		expect(words.move).toBe(`Say if Nightjar should act on your picks in ${LINK}`);
+		expect(words.why).toBe(
+			"You picked answers to the Review's questions, but Nightjar has already done 1 round of changes on this pull request and stops there by itself."
+		);
+		expect(words.lines).toEqual(feedbackLimitWords({ ...built(4), limit: 1, picks: false }).lines);
+	});
+});
+
+describe('secretFoundWords', () => {
+	const words = (spots: readonly { file: string; line: number | null }[]) =>
+		secretFoundWords({
+			host: 'GitHub',
+			spots,
+			branch: 'factory/1-a',
+			signals: DEFAULT_SIGNAL_NAMES
+		});
+
+	it('names the file and line, and says to cancel the key first', () => {
+		expect(words([{ file: 'config.ts', line: 12 }])).toEqual({
+			move: 'Remove a secret from the branch',
+			why: 'GitHub refused the push because `config.ts`, line 12, contains a key. Nothing was pushed.',
+			kind: 'steps',
+			lines: [
+				'Cancel the key where it was created. Treat it as leaked.',
+				'Remove it from every commit on the local branch `factory/1-a`, on the machine that ran Nightjar.',
+				'Swap the label `ready-for-human` for `factory-go`. Nightjar then pushes again and continues.'
+			]
+		});
+	});
+
+	it('names every place, and none where the Code host named none', () => {
+		expect(words(SPOTS).why).toContain('because `config.ts:12` and `.env` contain a key.');
+		expect(words([{ file: '.env', line: null }]).why).toContain('because `.env` contains a key.');
+		expect(words([]).why).toBe(
+			'GitHub refused the push because it found a key in it. Nothing was pushed.'
+		);
 	});
 });

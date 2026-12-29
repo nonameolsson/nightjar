@@ -177,18 +177,6 @@ export const noteStep = (url: string): NextStep => [
 	'Merge the pull request to keep the note, or close it.'
 ];
 
-// A draft pull request whose Pull checks Nightjar could not make green: the person's now, and its fix rounds still count.
-export const pullChecksStep = (n: SignalNames): NextStep => [
-	FAILING_CHECKS,
-	`${HAND_BACK} to have Nightjar build the Feature on its branch again, remove ${tag(n.human)} and add ${tag(n.go)} on this Feature ${KEEP}. The Pull-check fix rounds it had still count.`
-];
-
-// A draft pull request whose conflicts with its base Nightjar could not resolve: the person's now, and its Conflict fixes still count.
-export const conflictsStep = (n: SignalNames, base: string): NextStep => [
-	`Merge ${tag(base)} into the branch and resolve the conflicts yourself, or review the pull request: Nightjar leaves a pull request alone for good once a person pushes to it, reviews it or comments on it.`,
-	`${HAND_BACK} to have Nightjar build the Feature on its branch again, remove ${tag(n.human)} and add ${tag(n.go)} on this Feature ${KEEP}. The Conflict fixes it had still count.`
-];
-
 // A Feature whose Review still asks for changes after Nightjar's Review rounds: the issues are the person's now.
 export const reviewStep = (n: SignalNames): NextStep => [
 	REVIEW_ISSUES,
@@ -202,36 +190,12 @@ export const tripwireStep = (n: SignalNames): NextStep => [
 	`${HAND_BACK} to have Nightjar build the Feature on its branch again, remove ${tag(n.human)} and add ${tag(n.go)} on this Feature ${KEEP}. A Tripwire whose file is named no longer holds it.`
 ];
 
-// A Feedback round that was thrown away: its feedback stays unanswered, so the next Go starts a round on it again.
-export const feedbackStep = (n: SignalNames): NextStep => [
-	FEEDBACK_WHY,
-	`${HAND_BACK} ${featureGo(n)} Nightjar goes on from the branch, and answers the feedback no commit has answered yet.`
-];
-
-// A pull request that has had its automatic Feedback rounds: a request for changes starts no more, and only a Go starts another round.
-export const feedbackLimitStep = (n: SignalNames): NextStep => [
-	'Answer the requests for changes on the pull request yourself, on its branch.',
-	`${HAND_BACK} to have Nightjar answer them, remove ${tag(n.human)} and add ${tag(n.go)} on this Feature ${KEEP}. Only a Go starts another Feedback round on this pull request.`
-];
-
 // Why a hand-back for a branch a person pushed to says it waits, and whether a recorded reason is that one: the page's only way to tell it from a pull request that conflicts with its base, as both carry the Cause Merge conflict.
 const MOVED = 'moved on the Code host';
 export const branchMovedWhy = (branch: string): string => `${branch} ${MOVED}`;
 // a git branch name holds no space, so a Conflict fix that gave up with words ending the same way is not taken for one
 export const saysBranchMoved = (why: string): boolean =>
 	why.endsWith(` ${MOVED}`) && why.indexOf(' ') === why.length - MOVED.length - 1;
-
-// A push the Code host rejected because a person pushed to the branch: the Feature is theirs, and Nightjar's work waits on a local side branch.
-export const pushRejectedStep = (n: SignalNames, side: string): NextStep => [
-	`Look at ${tag(side)}, a local branch in the checkout Nightjar runs in, and cherry-pick from it what you want.`,
-	`${HAND_BACK} to have Nightjar build on top of your commits, remove ${tag(n.human)} and add ${tag(n.go)} on this Feature ${KEEP}. Or carry on by hand.`
-];
-
-// A push the Code host refused because it holds a secret (docs/adr/0050): the branch in Nightjar's checkout still holds the commits with it, unpushed, and `side` keeps a copy of the work. The person takes the secret out of the branch's history and gives the Go again.
-export const secretFoundStep = (n: SignalNames, branch: string, side: string): NextStep => [
-	`Remove the secret from the history of ${tag(branch)}, a local branch in the checkout Nightjar runs in, so no commit holds it; ${tag(side)} keeps a copy of the work. A secret that was committed is out of your hands: revoke it where it was issued.`,
-	`${HAND_BACK} ${featureGo(n)} Nightjar pushes the branch again and goes on from it.`
-];
 
 // A Feature whose pull request a person merged (docs/adr/0048): its work is on the base, so nothing is left for anyone.
 export const mergedStep = (): NextStep => [
@@ -388,8 +352,9 @@ const BLOCKING_ON_PAGE: readonly (readonly [RegExp, string])[] = [
 	]
 ];
 
-// How a page words what a Hand-back comment says "here" in a line of its Next step (src/hand-back.ts): the page is not the issue the line is on.
+// How a page words what a Hand-back comment says "here", or of what it says over its Next step, in a line of it (src/hand-back.ts): the page is not the issue the line is on.
 const HERE_ON_PAGE: readonly (readonly [RegExp, string])[] = [
+	[/ from that branch\.$/, " from the local branch that Nightjar's comment on the Tracker names."],
 	[/^Reply here\.$/, "Reply on the Tracker to the questions in Nightjar's comment."],
 	[/^Reply here, then /, "Reply on the Tracker to the questions in Nightjar's comment, then "],
 	[/ to answer the questions\./, " to answer the questions in Nightjar's comment on the Tracker."],

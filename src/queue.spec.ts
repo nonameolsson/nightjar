@@ -4025,10 +4025,12 @@ describe('--once with picks on every person’s issue', () => {
 			message: `Answer\n\nFactory-Feedback: comment:${String(n)}\nFactory-Feedback-Asked: comment:${String(n)}`,
 			at: early
 		}));
-		const limit = () => w.tracker.said('30').filter((c) => c.includes('5 automatic Feedback'));
+		const limit = () =>
+			w.tracker.said('30').filter((c) => c.includes('already done 5 rounds of changes'));
 		expect(await run([{ id: 'comment:7', at: late }], commits, true)).toEqual([]);
 		expect(limit()).toHaveLength(1);
-		expect(withoutTermLinks(limit()[0] ?? '')).toContain(
+		expect(limit()[0]).toContain('**Say if Nightjar should act on your picks in ');
+		expect(withoutTermLinks(w.tracker.note('30') ?? '')).toContain(
 			'Nightjar did not act on the Choices bea picked'
 		);
 

@@ -49,7 +49,8 @@ import {
 	type LoginPause,
 	type LoginPauses
 } from './login-pause.js';
-import { faultStep, feedbackLimitStep, retryStep, strandedStep } from './next-step.js';
+import { feedbackLimitWords, nextOf, PICKS_PAST_LIMIT } from './hand-back.js';
+import { faultStep, retryStep, strandedStep } from './next-step.js';
 import { nextTryOf, passingNext, type PassingNext } from './passing-retry.js';
 import { NEEDS_A_PERSON, NEEDS_INFO } from './plan.js';
 import { noteFor, type Logbook, type LogbookEntry, type Note } from './logbook.js';
@@ -1227,7 +1228,7 @@ const PICKS_LIMIT = 'Nightjar did not act on the Choices';
 const limitWhy = (a: AskedFeature) =>
 	`its pull request has had its ${String(a.limit)} automatic Feedback rounds`;
 
-// Whether the Feature was told already that its pull request is at the limit. Needs a person says so for a request for changes. Picks wait on a Review that left a person's issue, which gives the Feature needs a person before any limit, so for them only the limit's words say so: in its Status note, which the next build rewrites, or in any comment on a Tracker that keeps no note.
+// Whether the Feature was told already that its pull request is at the limit. Needs a person says so for a request for changes. Picks wait on a Review that left a person's issue, which gives the Feature needs a person before any limit, so for them only the limit's words say so: in its Status note's sentence, which the next build rewrites, or in the headline of any comment on a Tracker that keeps no note.
 async function limitSaid(deps: QueueDeps, a: AskedFeature): Promise<boolean> {
 	if (!a.signals.includes('human')) return false;
 	if (!a.start.picks) return true;
@@ -1241,7 +1242,10 @@ async function limitSaid(deps: QueueDeps, a: AskedFeature): Promise<boolean> {
 	// read without the links to the Words page the words carry, such as on "Choices"
 	return read.some((c) => {
 		const words = withoutTermLinks(c.body);
-		return words.includes(PICKS_LIMIT) && words.includes(a.open.pull.url);
+		return (
+			(words.includes(PICKS_LIMIT) || words.includes(PICKS_PAST_LIMIT)) &&
+			words.includes(a.open.pull.url)
+		);
 	});
 }
 
@@ -1259,7 +1263,12 @@ async function feedbackLimit(deps: QueueDeps, a: AskedFeature): Promise<void> {
 	}
 	const because = limitWhy(a);
 	deps.say(`${idMark(id)}: ${startedBy(a)}, and ${because}; handed to a person`);
-	const next = deps.signals === undefined ? [] : feedbackLimitStep(deps.signals);
+	const words = feedbackLimitWords({
+		pull: a.open.pull,
+		signals: deps.signals ?? DEFAULT_SIGNAL_NAMES,
+		limit: a.limit,
+		picks: a.start.picks
+	});
 	try {
 		await deps.tracker.addSignal(id, 'human');
 		const feature = await deps.tracker.feature(id);
@@ -1274,9 +1283,10 @@ async function feedbackLimit(deps: QueueDeps, a: AskedFeature): Promise<void> {
 					sentence: a.start.picks
 						? `${PICKS_LIMIT} ${author} picked on its pull request.`
 						: `Nightjar did not answer the changes ${author} asked for on its pull request.`,
-					cause: `${because.charAt(0).toUpperCase()}${because.slice(1)}, and only a Go starts another.`,
+					cause: '',
 					pull: { url },
-					next
+					words,
+					next: nextOf(words)
 				},
 				cause: 'changes',
 				tickets: noteTickets(feature, tickets, builtOn(a.open.commits)),

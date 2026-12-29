@@ -146,7 +146,7 @@ import { asClause, endedLine, withEndedLine } from './ended-line.js';
 import { RateLimit } from './rate-limit.js';
 import { SecretRefused, spotText, type SecretSpot } from './secret-refused.js';
 import { why } from './say.js';
-import { failingLine, withPullRound, type PullRound } from './pull-checks-section.js';
+import { withPullRound, type PullRound } from './pull-checks-section.js';
 import {
 	agentIssues,
 	AXIS_NAMES,
@@ -182,6 +182,8 @@ import {
 import type { Failure } from './session.js';
 import {
 	blockedWords,
+	branchMovedWords,
+	conflictWords,
 	contractWords,
 	goRefusedWords,
 	handBackCommentText,
@@ -190,8 +192,11 @@ import {
 	noteWords,
 	outOfReachWords,
 	preflightQuestionWords,
+	pullChecksWords,
 	reviewWords,
+	secretFoundWords,
 	severalWords,
+	thrownAwayWords,
 	ticketQuestionWords,
 	tripwireWords,
 	unclearWords,
@@ -227,20 +232,15 @@ import {
 import {
 	branchMovedWhy,
 	closedStep,
-	conflictsStep,
 	draftStep,
 	featureAfterRunStep,
 	featureStopStep,
-	feedbackStep,
 	fleetStoppedStep,
 	mergedStep,
 	nextStepText,
 	noteStep,
 	pausedStep,
-	pullChecksStep,
-	pushRejectedStep,
 	reviewStep,
-	secretFoundStep,
 	stoppedStep,
 	ticketStep,
 	tripwireStep,
@@ -1695,6 +1695,7 @@ export async function askAPerson(
 	const { ask, cause, session } = o;
 	await postAsk(deps.tracker, { to: feature.id, feature: feature.id, ask, cause, session });
 	await writeStatusNote(deps, feature, waitingNote(o), note);
+	sayWords(deps.say, feature.id, ask.words);
 }
 
 // The end a run leaves a Feature on: `signal` the Signal it carries then, null for none; `note` what its Status note says, null to leave the note as it is; `comment` a new comment, which notifies a person.
@@ -2675,7 +2676,12 @@ class FeatureRun {
 				this.unanswered = end.left;
 				// with the pull request merged, or the Feature closed, nobody is left to ask: the run's end says which
 				if ((await this.endedByPerson()) !== null) return NEXT;
-				const next = feedbackStep(this.setup.signals);
+				const words = thrownAwayWords({
+					pull: end.pull,
+					signals: this.setup.signals,
+					left: end.left.length
+				});
+				const next = nextOf(words);
 				const why = `its Feedback round was thrown away: ${end.why}`;
 				// the request for changes still stands, unanswered
 				const cause: Cause = 'changes';
@@ -2689,7 +2695,7 @@ class FeatureRun {
 				});
 				this.note({ kind: 'handed', to: 'needsInfo', why, cause });
 				// the comment notifies now; needs info and the Status note come as the run lets go (`pullEnd`), so a run that dies before then still shows working
-				const ask: Ask = { ...thrownAwayAsk(end), next };
+				const ask: Ask = { ...thrownAwayAsk(end), words, next };
 				this.feedbackHand = { signal: 'needsInfo', why, ask };
 				await postAsk(deps.tracker, {
 					to: this.feature.id,
@@ -2698,6 +2704,7 @@ class FeatureRun {
 					cause,
 					session: this.session
 				});
+				sayWords(deps.say, this.feature.id, words);
 				return NEXT;
 			}
 		}
@@ -4456,11 +4463,11 @@ class FeatureRun {
 					? {
 							signal: 'human',
 							note: null,
-							comment: branchMovedComment(this.setup.signals, branch, side)
+							comment: branchMovedComment(this.setup.signals, side, tracker.owner)
 						}
 					: this.askEnd(
 							'human',
-							secretFoundAsk(this.setup.signals, branch, side, secret, this.pullUrl ?? undefined),
+							secretFoundAsk(this.setup.signals, branch, secret, this.pullUrl ?? undefined),
 							'secretFound'
 						)
 			);
@@ -5647,7 +5654,7 @@ type RevisitOutcome<Pushed extends object, GaveUp extends object> =
 			readonly pull: Pull;
 			readonly round: number;
 			readonly side: string;
-			readonly secret?: readonly SecretSpot[];
+			readonly secret?: FoundSecret;
 			readonly usd: number;
 	  }
 	// a green fix whose push failed on a fault: the queue hands the Feature back with needs info
@@ -5740,6 +5747,7 @@ async function fixRedDraft(
 				head: await tree.head()
 			},
 			draft,
+			used,
 			why,
 			draft.body
 		);
@@ -5797,6 +5805,7 @@ async function fixRedDraft(
 			setup,
 			{ feature, note, built: await tree.built(), session: last, head: await tree.head() },
 			draft,
+			round,
 			why,
 			body
 		);
@@ -5860,7 +5869,7 @@ async function revisitLetGo(
 	if (got.secret !== undefined) {
 		const commit = await noteCommit(tree);
 		return handedEnd(deps.tracker, feature.id, 'human', {
-			ask: secretFoundAsk(setup.signals, tree.at.branch, got.side, got.secret, got.pull.url),
+			ask: secretFoundAsk(setup.signals, tree.at.branch, got.secret, got.pull.url),
 			cause: 'secretFound',
 			tickets: noteTickets(feature, await deps.tracker.tickets(feature.id), await tree.built()),
 			session: null,
@@ -5870,7 +5879,7 @@ async function revisitLetGo(
 	return {
 		signal: 'human',
 		note: null,
-		comment: branchMovedComment(setup.signals, tree.at.branch, got.side)
+		comment: branchMovedComment(setup.signals, got.side, deps.tracker.owner)
 	};
 }
 
@@ -5934,24 +5943,19 @@ interface HandingOver {
 	readonly head: string;
 }
 
-// What a person handed a pull request is told: `why` is what the Logbook and the run say, and `cause` its Cause; `detail` says in plain words what the reason means; the comment pointing at the pull request, and at its `section` when one holds the full report.
+// What a person handed a pull request is told: `why` is what the Logbook and the run say, `cause` its Cause, and `sentence` what its Status note says.
 interface HandOverAsk {
 	readonly why: string;
 	readonly cause: Cause;
 	// the Hand-back steps it records, where a step points at something the page acts on (a Tripwire's files); left out, it reads as one step of its Cause
 	readonly steps?: HandBackStep[];
 	readonly sentence: string;
-	readonly detail: string;
-	readonly section?: string;
-	readonly next: NextStep;
 	// the clause the body's first line says it in, in the past tense; the sentence with "Nightjar" as "it" when left out
 	readonly ended?: string;
 	// what the pass leaves to a person, which the body's Your move box lists
 	readonly left: PassLeft;
-	// the detail holds what the body does not, such as the side branch a Conflict fix kept its try on, so the comment keeps it with the numbered Next step rather than pointing to Your move alone
-	readonly detailOnlyHere?: true;
-	// the parts of its Hand-back comment, which then say the Next step too
-	readonly words?: (tickets: readonly Ticket[]) => HandBackWords;
+	// the parts of its Hand-back comment, which say the Next step too
+	readonly words: (tickets: readonly Ticket[]) => HandBackWords;
 }
 
 // What Tickets wait on outside the Feature, each once: a Blocking Feature, or a blocker that has none.
@@ -5978,7 +5982,7 @@ const builtFactsOf = (
 	signals
 });
 
-// The Feature is a person's now: the body as given, which carries the pass's mark so it leaves the pull request alone once the Signal comes off, under a first line that says in the past tense why the pass ended, at its commit, then its Your move box said anew with what the pass left and how to hand back needs a person, and no Conflicts notice; then the pass lets go of the Feature with the Status note saying Waiting on you, needs a person on it, and a comment of the headline and a link to the pull request, whose Your move says what to do (or, with `detailOnlyHere`, the comment saying why with its numbered Next step).
+// The Feature is a person's now: the body as given, which carries the pass's mark so it leaves the pull request alone once the Signal comes off, under a first line that says in the past tense why the pass ended, at its commit, then its Your move box said anew with what the pass left and how to hand back needs a person, and no Conflicts notice; then the pass lets go of the Feature with the Status note saying Waiting on you, needs a person on it, and its Hand-back comment.
 async function handOver(
 	deps: Deps,
 	setup: Pick<Setup, 'signals'>,
@@ -5989,22 +5993,11 @@ async function handOver(
 	body: string
 ): Promise<void> {
 	const { feature, note } = of;
-	const { why, cause, sentence, detail, section } = ask;
+	const { why, cause, sentence } = ask;
 	const steps = ask.steps === undefined ? {} : { steps: ask.steps };
 	const tickets = await deps.tracker.tickets(feature.id);
-	const asks = askInWords(
-		{
-			sentence,
-			cause: detail,
-			pull: {
-				url: pull.url,
-				...(section === undefined ? {} : { section }),
-				...(ask.detailOnlyHere === true ? {} : { yourMove: true })
-			},
-			next: ask.next
-		},
-		ask.words?.(tickets)
-	);
+	const words = ask.words(tickets);
+	const asks: Ask = { sentence, cause: '', pull: { url: pull.url }, words, next: nextOf(words) };
 	deps.status.happened({
 		kind: 'needs-info',
 		feature: feature.id,
@@ -6038,17 +6031,17 @@ async function handOver(
 	sayWords(deps.say, feature.id, asks.words);
 }
 
-// A red draft handed to a person: the comment names its failing Pull checks, and the body holds each round in its Pull checks section.
+// A red draft handed to a person after `tried` Pull-check fix rounds: the comment names its failing Pull checks, and the body holds each round in its Pull checks section.
 function handOverPullChecks(
 	deps: Deps,
 	setup: Setup,
 	of: HandingOver,
 	draft: NightjarDraft,
+	tried: number,
 	why: string,
 	// the pull request body as it is to stay, before the mark
 	body: string
 ): Promise<void> {
-	const failing = draft.checks.failed.map(failingLine);
 	return handOver(
 		deps,
 		setup,
@@ -6058,10 +6051,14 @@ function handOverPullChecks(
 			why,
 			cause: 'pullChecks',
 			sentence: `Nightjar could not make the Pull checks of its pull request green: ${why}.`,
-			detail: `Failing Pull checks:\n\n${failing.join('\n')}`,
-			section: 'Pull checks',
-			next: pullChecksStep(setup.signals),
-			left: { kind: 'pullChecks' }
+			left: { kind: 'pullChecks' },
+			words: () =>
+				pullChecksWords({
+					pull: draft.pull,
+					signals: setup.signals,
+					failed: draft.checks.failed,
+					tried
+				})
 		},
 		markHandedOver(body)
 	);
@@ -6070,14 +6067,19 @@ function handOverPullChecks(
 // "1 Conflict fix", "3 Conflict fixes"
 const conflictFixes = (n: number) => `${String(n)} Conflict fix${n === 1 ? '' : 'es'}`;
 
-// A conflicting draft handed to a person: the comment names the files the merge stopped on and the side branch what the Conflict fix tried is kept on, and points to the Conflicts section when the body holds a Conflict fix. A Conflict fix that gave up says Nightjar could not resolve the conflicts; a draft at its limit (`atLimit`, the count its fixes reached, each of which pushed) says only that it conflicts again.
+// A conflicting draft handed to a person: the comment says how to resolve it, and names the side branch what the Conflict fix tried is kept on. A Conflict fix that gave up says Nightjar could not resolve the conflicts; a draft at its limit (`atLimit`, the count its fixes reached, each of which pushed) says only that it conflicts again. The body's Conflicts section holds the files the merge stopped on.
 function handOverConflicts(
 	deps: Deps,
 	setup: Setup,
 	of: HandingOver & { readonly base: string },
 	pull: Pull,
 	why: string,
-	tried: { readonly files: readonly string[] | null; readonly side: string | null },
+	// `rounds`: the Conflict fixes the draft had; `files`: what the last merge stopped on, null when none was tried
+	tried: {
+		readonly rounds: number;
+		readonly files: readonly string[] | null;
+		readonly side: string | null;
+	},
 	// the pull request body as it is to stay, before the mark
 	body: string,
 	atLimit?: number
@@ -6092,18 +6094,6 @@ function handOverConflicts(
 					sentence: `Its pull request conflicts with ${code(of.base)} again, and ${why}.`,
 					ended: `its pull request conflicted with ${code(of.base)} again, after it had had its ${conflictFixes(atLimit)}.`
 				};
-	const detail = [
-		tried.files === null
-			? `Nightjar did not try another merge of ${code(of.base)}.`
-			: tried.files.length === 0
-				? `The merge of ${code(of.base)} had no conflict to resolve.`
-				: `The merge of ${code(of.base)} stopped on conflicts in ${tried.files.map(code).join(', ')}.`,
-		...(tried.side === null
-			? []
-			: [
-					`What the Conflict fix tried is kept on ${code(tried.side)}, a local branch in the checkout Nightjar runs in.`
-				])
-	].join(' ');
 	return handOver(
 		deps,
 		setup,
@@ -6113,11 +6103,16 @@ function handOverConflicts(
 			why,
 			cause: 'conflict',
 			...said,
-			detail,
-			...(hasConflictFixes(body) ? { section: 'Conflicts' } : {}),
-			next: conflictsStep(setup.signals, of.base),
 			left: { kind: 'conflicts', base: of.base, section: hasConflictFixes(body) },
-			detailOnlyHere: true
+			words: () =>
+				conflictWords({
+					pull,
+					base: branchName(of.base),
+					tried: tried.rounds,
+					atLimit: atLimit !== undefined,
+					clean: tried.files?.length === 0,
+					side: tried.side
+				})
 		},
 		markConflictsHandedOver(body)
 	);
@@ -6193,9 +6188,6 @@ async function holdOnTripwires(
 			steps: [{ cause: 'tripwire', tripwires: steppedTripwires(found) }],
 			sentence: tripwireSentence(found.length),
 			ended: tripwireSentence(found.length, 'then'),
-			detail: found.map(tripwireLine).join('\n'),
-			section: 'Tripwires',
-			next: tripwireStep(setup.signals),
 			left: { kind: 'tripwires', tripwires: found },
 			words: (tickets) =>
 				tripwireWords(
@@ -6648,7 +6640,7 @@ async function resolveConflicting(
 		deps.say(`${hash(feature.id)}: ${pull.url} conflicts with ${base}, and ${why}`);
 		const trailers = await tree.headTrailers();
 		const of = await handing(trailers.get(SESSION_TRAILER) ?? null);
-		const tried = { files: null, side: null };
+		const tried = { rounds: used, files: null, side: null };
 		await handOverConflicts(deps, setup, of, pull, why, tried, draft.body, rounds);
 		return { kind: 'atLimit', pull, rounds };
 	}
@@ -6682,7 +6674,7 @@ async function resolveConflicting(
 		withConflictFix(draft.body, { round, ...f });
 	if (got.kind === 'gaveUp') {
 		const why = `Conflict fix ${String(round)} gave up: ${got.why}`;
-		const tried = { files: got.conflicting, side: got.side };
+		const tried = { rounds: round, files: got.conflicting, side: got.side };
 		const body = ran({
 			outcome: 'gave up',
 			summary: `It gave up: ${got.why}${got.why.endsWith('.') ? '' : '.'}`,
@@ -6884,10 +6876,13 @@ async function withMarkers(tree: Worktree, files: readonly string[]): Promise<st
 	return marked.sort();
 }
 
-// How a push ended: on the Code host; set aside on `side` because a person pushed first, or, with `secret`, because the Code host refused it for a secret at those places (the work is on `side`, and the branch keeps its commits for a person to take the secret out of); or failed on a fault.
+// A secret the Code host refused a push for: which Code host, and where it found it.
+type FoundSecret = Pick<SecretRefused, 'host' | 'spots'>;
+
+// How a push ended: on the Code host; set aside on `side` because a person pushed first, or, with `secret`, because the Code host refused it for that secret (the work is on `side`, and the branch keeps its commits for a person to take the secret out of); or failed on a fault.
 export type PushEnd =
 	| { readonly kind: 'pushed' }
-	| { readonly kind: 'diverged'; readonly side: string; readonly secret?: readonly SecretSpot[] }
+	| { readonly kind: 'diverged'; readonly side: string; readonly secret?: FoundSecret }
 	| { readonly kind: 'fault'; readonly fault: unknown };
 
 // What a push carries: on a fault a Pull-check fix or a Conflict fix is set aside, and a Feedback round's commit too unless an unpushed Ticket's commit lies under it.
@@ -6916,7 +6911,7 @@ async function pushBranch(
 			note({ kind: 'thrownAway', branch: side, why: found });
 			note({ kind: 'handed', to: 'human', why: found, cause: 'secretFound' });
 			deps.say(`${hash(feature)}: handed to a person, ${found}; the work is kept on ${side}`);
-			return { kind: 'diverged', side, secret: fault.spots };
+			return { kind: 'diverged', side, secret: { host: fault.host, spots: fault.spots } };
 		}
 		const outcome = await tree.pushOutcome();
 		if (outcome === 'pushed') {
@@ -7548,15 +7543,19 @@ function reviewOpenCause(open: ReviewLeftOpen, review: Review): string {
 		: `${cause}:\n\n${review.summary}`;
 }
 
-// A branch that moved on the Code host, or whose push the Code host refused for a secret at `secret`, in status.json as every hand-back is, so the page shows its Cause and not an older one; the Logbook's note is pushBranch's.
+// A branch that moved on the Code host, or whose push the Code host refused for a secret, in status.json as every hand-back is, so the page shows its Cause and not an older one, and said on the terminal with the comment's own Next step; the Logbook's note is pushBranch's.
 function branchMovedHappened(
-	deps: Pick<Deps, 'status'>,
+	deps: Pick<Deps, 'status' | 'say'>,
 	feature: ItemId,
 	branch: string,
 	side: string,
 	signals: SignalNames,
-	secret?: readonly SecretSpot[]
+	secret?: FoundSecret
 ): void {
+	const words =
+		secret === undefined
+			? branchMovedWords({ side, signals })
+			: secretFoundWords({ ...secret, branch, signals });
 	deps.status.happened({
 		kind: 'needs-info',
 		feature,
@@ -7564,41 +7563,42 @@ function branchMovedHappened(
 		why:
 			secret === undefined
 				? branchMovedWhy(branch)
-				: `the Code host refused the push of ${branch}: it found a secret${secretIn(secret)}`,
-		next:
-			secret === undefined
-				? pushRejectedStep(signals, side)
-				: secretFoundStep(signals, branch, side),
+				: `the Code host refused the push of ${branch}: it found a secret${secretIn(secret.spots)}`,
+		next: nextOf(words),
 		cause: secret === undefined ? 'conflict' : 'secretFound'
 	});
+	sayWords(deps.say, feature, words);
 }
 
 // Where the Code host found a secret, as a phrase after "a secret": " in `src/a.ts:3`, `b.ts`", or nothing when it named no place. Only the file and line, never the value.
 const secretIn = (spots: readonly SecretSpot[]): string =>
 	spots.length === 0 ? '' : ` in ${spots.map((s) => `\`${spotText(s)}\``).join(', ')}`;
 
-// What a Feature is told when a push of its branch is refused because it holds a secret (docs/adr/0050): the file and line the Code host gave, the side branch that keeps the work, and what to do. `pull` is the Feature's draft when it has one.
-export function secretFoundAsk(
-	n: SignalNames,
+// What a Feature is told when a push of its branch is refused because it holds a secret (docs/adr/0050): the file and line the Code host gave, and what to do. `pull` is the Feature's draft when it has one.
+function secretFoundAsk(
+	signals: SignalNames,
 	branch: string,
-	side: string,
-	spots: readonly SecretSpot[],
+	secret: FoundSecret,
 	pull?: string
 ): Ask {
+	const words = secretFoundWords({ ...secret, branch, signals });
 	return {
-		sentence: `Nightjar could not push \`${branch}\`: the Code host's push protection found a secret${secretIn(spots)}.`,
-		cause: `Nothing was pushed. Nightjar names the file and line the Code host gave and never the secret itself. It kept a copy of its work on the local branch \`${side}\`, and \`${branch}\` still holds its commits, with the secret in them, unpushed.`,
+		sentence: `Nightjar could not push \`${branch}\`: the Code host's push protection found a secret${secretIn(secret.spots)}.`,
+		cause: '',
 		...(pull === undefined ? {} : { pull: { url: pull } }),
-		next: secretFoundStep(n, branch, side)
+		words,
+		next: nextOf(words)
 	};
 }
 
-// What a Feature is told when a push of its branch is rejected because a person pushed to it, whatever the push followed.
-export function branchMovedComment(n: SignalNames, branch: string, side: string): string {
-	return withNext(
-		`Nightjar could not push to \`${branch}\`: the branch moved on the Code host while Nightjar worked, so a person has pushed to it. Nightjar set its own work aside on the local branch \`${side}\`, put \`${branch}\` back at the Code host's head, and will not push to it again on its own.`,
-		pushRejectedStep(n, side),
-		'the-go'
+// What a Feature is told when a push of its branch is rejected because a person pushed to it, whatever the push followed. `owner` is the person a Nightjar App acts for, whom it mentions.
+function branchMovedComment(signals: SignalNames, side: string, owner?: string): string {
+	return handBackCommentText(
+		{
+			...(owner === undefined ? {} : { mention: owner }),
+			words: branchMovedWords({ side, signals })
+		},
+		'conflict'
 	);
 }
 

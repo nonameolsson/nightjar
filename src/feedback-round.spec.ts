@@ -31,7 +31,6 @@ import {
 	settledOf,
 	replyText,
 	thrownAwayAsk,
-	type FeedbackRoundEnd,
 	type Unanswered
 } from './feedback-round.js';
 
@@ -224,36 +223,14 @@ describe('replyText', () => {
 
 describe('thrownAwayAsk', () => {
 	const pull = { id: 7, url: 'https://code.example/pull/7' };
-	const left = [{ feedback: comment(), why: 'out of scope' }];
 
-	it('says the round was thrown away and lists what it left, with no branch when nothing was kept', () => {
-		const end: Extract<FeedbackRoundEnd, { kind: 'failed' }> = {
-			kind: 'failed',
-			pull,
-			why: 'it answered none of the feedback',
-			left,
-			side: null
-		};
-		expect(thrownAwayAsk(end)).toEqual({
+	it('says for the Status note why the round was thrown away, and on which pull request', () => {
+		expect(thrownAwayAsk({ pull, why: 'it answered none of the feedback' })).toEqual({
 			sentence:
 				'Nightjar could not answer the feedback on its pull request: it answered none of the feedback.',
-			cause:
-				'Its Feedback round was thrown away.\n\nLeft unanswered:\n\n- `comment:1` by ann: out of scope',
-			pull: { url: 'https://code.example/pull/7', section: 'Feedback' }
+			cause: '',
+			pull: { url: 'https://code.example/pull/7' }
 		});
-	});
-
-	it('names the branch the attempt is kept on', () => {
-		const end: Extract<FeedbackRoundEnd, { kind: 'failed' }> = {
-			kind: 'failed',
-			pull,
-			why: 'it answered none of the feedback',
-			left,
-			side: 'factory/1071-a-feedback'
-		};
-		expect(thrownAwayAsk(end).cause).toBe(
-			'Its Feedback round was thrown away. The attempt is kept on branch `factory/1071-a-feedback`.\n\nLeft unanswered:\n\n- `comment:1` by ann: out of scope'
-		);
 	});
 });
 

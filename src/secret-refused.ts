@@ -13,7 +13,7 @@ export const spotText = (spot: SecretSpot): string =>
 export class SecretRefused extends Error {
 	constructor(
 		// the adapter's own words for the Code host, such as "GitHub"
-		host: string,
+		readonly host: string,
 		// each place the Code host named; may be empty when it named none
 		readonly spots: readonly SecretSpot[]
 	) {

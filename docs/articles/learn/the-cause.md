@@ -22,7 +22,7 @@ The [Status note](one-build.md#the-status-note-where-it-stands) names it under i
 **Cause**: Machine problem
 ```
 
-The comment that reaches you leads with the same headline, then the reason in full and the [Next step](signals-and-the-go.md#the-next-step). For a Tripwire, a Review not satisfied and a note to read, it [opens with your move](signals-and-the-go.md#when-the-draft-waits-on-you) instead.
+The comment that reaches you leads with the same headline, then the reason in full and the [Next step](signals-and-the-go.md#the-next-step). For a stop on the draft, such as a Tripwire, red CI or a merge conflict, it [opens with your move](signals-and-the-go.md#when-the-draft-waits-on-you) instead.
 
 ## Five families: what kind of move
 
@@ -55,7 +55,7 @@ What was held for safety comes first, then the moves only you can make. [`nightj
 | [Passing fault](spending-and-waiting.md#a-retry-the-build-tries-again-later) | Fix the machine | the network or a service was down, and the build's tries ran out | Give the Go again once the network or the service is back. |
 | Stranded | Fix the machine | the run that took the Feature ended without an outcome | See what the last run left, then give the Go again. |
 | [Tripwire](trusting-the-check.md#a-tripwire-the-branch-changed-what-judges-it) | Held for safety | the branch changes what judges it, and no Ticket asked | Read the Tripwires on the pull request. Undo a change you do not want, or name its file in the Feature, then give the Go again. |
-| Secret found | Held for safety | [the Code host refused a push](../pull-request.md#a-secret-the-code-host-refuses) that holds a secret | Remove the secret from the branch's history, then give the Go again. |
+| Secret found | Held for safety | [the Code host refused a push](../pull-request.md#a-secret-the-code-host-refuses) that holds a secret | Revoke the secret, remove it from the branch's history, then give the Go again. |
 | Cause unknown | Cause unknown | nothing recorded one: a hand-back from before Causes, or a fault Nightjar cannot place | Read the reason and the Next step, then do what they ask. |
 
 ## Four stops on one Feature

@@ -8192,11 +8192,20 @@ describe('the Pull-check pass in --watch', () => {
 			expect(world.tracker.signalsOf('1')).toEqual(['human']);
 			const comments = world.tracker.said('1').slice(said);
 			expect(comments).toHaveLength(1);
-			expect(comments[0]).toContain('factory/1-one-escape');
-			expect(comments[0]).toContain(`\`${SIDE}\``);
-			expect(comments[0]).toContain('will not push to it again');
-			expect(comments[0]).toContain('**Next step**');
+			expect(comments[0]?.split('\n')[0]).toBe('**Choose whose changes to continue from**');
+			expect(comments[0]).toContain(`They are saved on the local branch \`${SIDE}\``);
+			expect(comments[0]).toContain(
+				'- **Let Nightjar continue from your commits:** swap the label `ready-for-human` for `factory-go`.'
+			);
 			expect(endsWithFooter(comments[0] ?? '')).toBe(true);
+			// the page reads the comment's own Next step
+			expect(world.happened.findLast((e) => e.kind === 'needs-info')).toMatchObject({
+				cause: 'conflict',
+				next: [
+					'**Continue by hand:** copy over what you want from that branch.',
+					'**Let Nightjar continue from your commits:** swap the label `ready-for-human` for `factory-go`.'
+				]
+			});
 			// the fix is kept aside, and the branch here is the person's
 			expect(world.trees.sides.get(SIDE)).toEqual(['ci.txt']);
 			expect(world.trees.subjects(tree())[0]).toBe('Fix a typo');
@@ -8247,8 +8256,11 @@ describe('the Pull-check pass in --watch', () => {
 			expect(world.tracker.signalsOf('1')).toEqual(['human']);
 			const comments = world.tracker.said('1').slice(said);
 			expect(comments).toHaveLength(1);
-			expect(comments[0]).toContain('`ci/deploy.sh:4`');
-			expect(comments[0]).toContain(`\`${SIDE}\``);
+			expect(comments[0]).toContain(
+				'The fake Code host refused the push because `ci/deploy.sh`, line 4, contains a key.'
+			);
+			expect(comments[0]).toContain('1. Cancel the key where it was created.');
+			expect(comments[0]).toContain('on the local branch `factory/1-one-escape`');
 			expect(world.tracker.note('1')).toContain('**Cause**: Secret found');
 			expect(world.tracker.note('1')).toContain('`ci/deploy.sh:4`');
 			expect(world.trees.sides.get(SIDE)).toContain('ci.txt');
@@ -8699,7 +8711,7 @@ describe('the limits of the Pull-check pass', () => {
 		});
 	});
 
-	it('hands the Feature to a person when the check stays red: needs a person, a Your move line in the body, and a comment of the headline and the link', async () => {
+	it('hands the Feature to a person when the check stays red: needs a person, a Your move line in the body, and a comment that names the red jobs', async () => {
 		const world = makeWorld();
 		const pull = await redDraft(world);
 		const before = world.tracker.said('1').length;
@@ -8710,17 +8722,20 @@ describe('the limits of the Pull-check pass', () => {
 		expect(world.tracker.signalsOf('1')).toEqual(['human']);
 		expect(world.tracker.said('1')).toHaveLength(before + 1);
 		const comment = lastSaid(world);
-		expect(comment).toMatch(/^\*\*Waiting on you\*\*: Nightjar could not make the Pull checks/);
+		expect(comment.split('\n')[0]).toBe(`**Fix the failing CI jobs on [#100](${pull.url})**`);
 		expect(comment).toContain(
-			'Pull-check fix 1 gave up: `make check` still fails after the fix rounds.'
+			'The code is built, but the jobs `test` and `lint` fail on the pull request. Nightjar tried once and could not fix them.'
 		);
-		// the pull request lists the failing Pull checks and its Your move what to do, so the comment links it and says no more
-		expect(comment).toContain(`The pull request: ${pull.url}`);
+		expect(comment).toContain(
+			'- **Fix it yourself:** push to the branch, then merge when CI is green.\n- **Let Nightjar rebuild:** swap the label `ready-for-human` for `factory-go`.'
+		);
 		expect(comment).not.toContain('```');
-		expect(comment).not.toContain('**Next step**');
-		expect(comment).toContain('Logbook: nightjar ui → #1 (on the machine that ran it)');
+		expect(comment).not.toContain('Logbook');
 		expect(world.tracker.note('1')).toContain(
-			`**Next step**\n\nYour move is at the top of the pull request ${pull.url}: do what it lists. Then hand it back: to have Nightjar build the Feature on its branch again, remove \`ready-for-human\` and add \`factory-go\``
+			'**Next step**\n\n1. **Fix it yourself:** push to the branch, then merge when CI is green.\n2. **Let Nightjar rebuild:** swap the label `ready-for-human` for `factory-go`.'
+		);
+		expect(withoutTermLinks(world.tracker.note('1') ?? '')).toContain(
+			'Pull-check fix 1 gave up: `make check` still fails after the fix rounds.'
 		);
 		const moved = world.host.pulls[0]?.body ?? '';
 		expect(moved).toContain(
@@ -8752,7 +8767,7 @@ describe('the limits of the Pull-check pass', () => {
 		expect(fixes(world)).toHaveLength(1);
 		expect(pushes(world)).toHaveLength(1);
 		expect(world.tracker.signalsOf('1')).toEqual(['human']);
-		expect(lastSaid(world)).toContain(
+		expect(withoutTermLinks(world.tracker.note('1') ?? '')).toContain(
 			'Pull-check fix 1 gave up: the Session could not fix the Pull checks.'
 		);
 	});
@@ -8767,7 +8782,9 @@ describe('the limits of the Pull-check pass', () => {
 		expect(pushes(world)).toHaveLength(1);
 		expect(world.trees.sides.get(`${BRANCH}-attempt-pull-fix-1`)).toEqual(['ci-1-pullChecks.txt']);
 		expect(world.tracker.signalsOf('1')).toEqual(['human']);
-		expect(lastSaid(world)).toContain('Pull-check fix 1 gave up: it reached its cap of $1.50.');
+		expect(withoutTermLinks(world.tracker.note('1') ?? '')).toContain(
+			'Pull-check fix 1 gave up: it reached its cap of $1.50.'
+		);
 	});
 
 	it('gives each Session what is left of fixMinutes, and stops a round that runs past them as given up', async () => {
@@ -8788,7 +8805,9 @@ describe('the limits of the Pull-check pass', () => {
 		]);
 		expect(pushes(world)).toHaveLength(1);
 		expect(world.tracker.signalsOf('1')).toEqual(['human']);
-		expect(lastSaid(world)).toContain('Pull-check fix 1 gave up: it ran past its 30 minutes.');
+		expect(withoutTermLinks(world.tracker.note('1') ?? '')).toContain(
+			'Pull-check fix 1 gave up: it ran past its 30 minutes.'
+		);
 	});
 
 	it('runs the round on fixUsd and fixMinutes as factory.json sets them', async () => {
@@ -8819,13 +8838,14 @@ describe('the limits of the Pull-check pass', () => {
 		expect(fixes(world)).toHaveLength(2);
 		expect(pushes(world)).toHaveLength(3);
 		expect(world.tracker.signalsOf('1')).toEqual(['human']);
-		expect(lastSaid(world)).toContain(
-			'Nightjar could not make the Pull checks of its pull request green: it has had its 2 Pull-check fix rounds.'
+		expect(lastSaid(world)).toContain('Nightjar tried 2 times and could not fix them.');
+		expect(withoutTermLinks(world.tracker.note('1') ?? '')).toContain(
+			'it has had its 2 Pull-check fix rounds.'
 		);
 		// one Your move line for the Pull checks, however many hand-overs said it
 		const body = world.host.pulls[0]?.body ?? '';
 		expect(body.match(/^> - Make the failing /gm)).toHaveLength(1);
-		expect(lastSaid(world)).toContain(`The pull request: ${pull.url}`);
+		expect(lastSaid(world)).toContain(`](${pull.url})**`);
 	});
 
 	it('holds to fixRounds as factory.json sets it', async () => {
@@ -8836,7 +8856,9 @@ describe('the limits of the Pull-check pass', () => {
 		failRed(world, pull);
 		await watch(world, { setup: { limits } });
 		expect(fixes(world)).toHaveLength(1);
-		expect(lastSaid(world)).toContain('it has had its 1 Pull-check fix round.');
+		expect(withoutTermLinks(world.tracker.note('1') ?? '')).toContain(
+			'it has had its 1 Pull-check fix round.'
+		);
 	});
 
 	it('takes the pull request no more once needs a person comes off, its round count kept', async () => {
@@ -9396,7 +9418,7 @@ describe('the Conflict fix in --watch', () => {
 			// no check ran in Feature 1's worktree; Feature 10 builds in its own after it
 			expect(world.checks.filter((c) => c.cwd === tree())).toEqual([]);
 			expect(pushesOf(world)).toBe(1);
-			expect(lastSaid(world)).toContain('npm ci');
+			expect(world.tracker.note('1')).toContain('npm ci');
 		});
 	});
 
@@ -9813,7 +9835,9 @@ describe('the Conflict fix in --watch', () => {
 			expect(body(world).split('\n')[0]).toMatch(
 				/^Nightjar's build ended at `[^`]+`: it could not resolve the conflicts of its pull request with `origin\/main`: Conflict fix 1 gave up: /
 			);
-			expect(lastSaid(world)).toContain(`${pull.url}, in its “Conflicts” section`);
+			expect(lastSaid(world).split('\n')[0]).toBe(
+				`**Resolve the merge conflict in [#100](${pull.url})**`
+			);
 		});
 
 		it('lists every Conflict fix of the branch in order, across runs, the first as it was', async () => {
@@ -9854,16 +9878,18 @@ describe('the Conflict fix in --watch', () => {
 
 			expect(body(world).match(/^### Conflict fix /gm)).toHaveLength(1);
 			expect(conflictsHandedOver(body(world))).toBe(true);
-			expect(lastSaid(world)).toContain(`${pull.url}, in its “Conflicts” section`);
+			expect(lastSaid(world)).toContain(`](${pull.url})**`);
 		});
 
-		it('points the comment to no section when no Conflict fix has been recorded', async () => {
+		it('records no Conflict fix when the draft may have none, and the comment still says how to resolve it', async () => {
 			const world = makeWorld();
 			await conflictingDraft(world);
 			await queue(watch(world, { setup: { limits: { ...LIMITS, conflictFixRounds: 0 } } }), false);
 
-			expect(lastSaid(world)).toContain('it has had its 0 Conflict fixes.');
-			expect(lastSaid(world)).not.toContain('section');
+			expect(world.tracker.note('1')).toContain('0 Conflict fixes.');
+			expect(lastSaid(world)).toContain(
+				'1. Merge `main` into the branch, resolve the conflict, and push.\n2. Review and merge the pull request.'
+			);
 			expect(body(world)).not.toContain('### Conflict fix');
 		});
 	});
@@ -9919,17 +9945,17 @@ describe('the Conflict fix in --watch', () => {
 			expect(world.tracker.signalsOf('1')).toEqual(['human']);
 			expect(world.tracker.said('1')).toHaveLength(before + 1);
 			const comment = lastSaid(world);
-			expect(comment).toMatch(
-				/^\*\*Waiting on you\*\*: Nightjar could not resolve the conflicts of its pull request with `origin\/main`/
+			expect(comment.split('\n')[0]).toBe(`**Resolve the merge conflict in [#100](${pull.url})**`);
+			expect(comment).toContain(
+				'The code is built, but `main` has changed in the same places. Nightjar tried once and could not resolve it.'
 			);
 			expect(comment).toContain(
+				'1. Merge `main` into the branch, resolve the conflict, and push.\n2. Review and merge the pull request.'
+			);
+			expect(comment).toContain(`What Nightjar tried is on the local branch \`${SIDE}\``);
+			expect(withoutTermLinks(world.tracker.note('1') ?? '')).toContain(
 				'Conflict fix 1 gave up: `make check` still fails after the fix rounds.'
 			);
-			expect(comment).toContain('`ticket-2.txt`');
-			expect(comment).toContain(`\`${SIDE}\``);
-			expect(comment).toContain(pull.url);
-			expect(comment).toContain('**Next step**');
-			expect(comment).toContain('remove `ready-for-human` and add `factory-go`');
 			expect(world.tracker.note('1')).toMatch(/^<!-- nightjar:status -->\n\*\*Waiting on you\*\*:/);
 			expect(world.tracker.note('1')).toContain('**Cause**: Merge conflict');
 			expect(handedCauses(world).at(-1)).toBe('conflict');
@@ -9965,7 +9991,7 @@ describe('the Conflict fix in --watch', () => {
 			{ outcome: 'conflicts 1 blocked', end: 'gaveUp' }
 		]);
 		expect(world.tracker.signalsOf('1')).toEqual(['human']);
-		expect(lastSaid(world)).toContain(
+		expect(withoutTermLinks(world.tracker.note('1') ?? '')).toContain(
 			'Conflict fix 1 gave up: the Session is blocked: Both sides renamed it.'
 		);
 		expect(conflictsHandedOver(body(world))).toBe(true);
@@ -9991,7 +10017,7 @@ describe('the Conflict fix in --watch', () => {
 		expect(subjects(world)).toEqual(before);
 		expect(pushesOf(world)).toBe(1);
 		expect(world.tracker.signalsOf('1')).toEqual(['human']);
-		expect(lastSaid(world)).toContain(
+		expect(withoutTermLinks(world.tracker.note('1') ?? '')).toContain(
 			'Conflict fix 1 gave up: it left conflict markers in `ticket-2.txt`.'
 		);
 	});
@@ -10008,7 +10034,7 @@ describe('the Conflict fix in --watch', () => {
 		await queue(watch(world), false);
 
 		expect(pushesOf(world)).toBe(1);
-		expect(lastSaid(world)).toContain(
+		expect(withoutTermLinks(world.tracker.note('1') ?? '')).toContain(
 			'Conflict fix 1 gave up: it left conflict markers in `other.txt`.'
 		);
 	});
@@ -10027,7 +10053,9 @@ describe('the Conflict fix in --watch', () => {
 
 		expect(pushesOf(world)).toBe(1);
 		expect(world.tracker.signalsOf('1')).toEqual(['human']);
-		expect(lastSaid(world)).toContain('Conflict fix 1 gave up: the Session resolved no file.');
+		expect(withoutTermLinks(world.tracker.note('1') ?? '')).toContain(
+			'Conflict fix 1 gave up: the Session resolved no file.'
+		);
 	});
 
 	describe('leaves the draft alone, as a Pull-check fix does', () => {
@@ -10145,7 +10173,9 @@ describe('the Conflict fix in --watch', () => {
 				'Its pull request conflicts with `origin/main` again, and it has had its 1 Conflict fix.';
 			expect(world.tracker.note('1')).toContain(`**Waiting on you**: ${said}`);
 			expect(world.tracker.note('1')).toContain('**Cause**: Merge conflict');
-			expect(lastSaid(world)).toContain(`**Waiting on you**: ${said}`);
+			expect(lastSaid(world)).toContain(
+				'The code is built, but `main` has changed in the same places again. Nightjar resolved conflicts here once before and stops there by itself.'
+			);
 			expect(body(world).split('\n')[0]).toMatch(
 				/^Nightjar's build ended at `[^`]+`: its pull request conflicted with `origin\/main` again, after it had had its 1 Conflict fix\.$/
 			);
@@ -10169,7 +10199,7 @@ describe('the Conflict fix in --watch', () => {
 			const said =
 				'Nightjar could not resolve the conflicts of its pull request with `origin/main`: Conflict fix 2 gave up: the Session is blocked: Both sides renamed it.';
 			expect(world.tracker.note('1')).toContain(`**Waiting on you**: ${said}`);
-			expect(lastSaid(world)).toContain(`**Waiting on you**: ${said}`);
+			expect(lastSaid(world)).toContain('Nightjar tried 2 times and could not resolve it.');
 			expect(body(world).split('\n')[0]).toContain(
 				'it could not resolve the conflicts of its pull request with `origin/main`: Conflict fix 2 gave up'
 			);
@@ -10211,11 +10241,12 @@ describe('the Conflict fix in --watch', () => {
 
 			expect(askedOf(world, 'conflicts')).toHaveLength(6);
 			expect(world.tracker.signalsOf('1')).toEqual(['human']);
-			expect(lastSaid(world)).toContain(
+			expect(world.tracker.note('1')).toContain(
 				'**Waiting on you**: Its pull request conflicts with `origin/main` again, and it has had its 6 Conflict fixes.'
 			);
-			expect(lastSaid(world)).not.toContain('had no conflict to resolve');
-			expect(lastSaid(world)).toContain('did not try another merge of `origin/main`');
+			expect(lastSaid(world)).toContain(
+				'in the same places again. Nightjar resolved conflicts here 6 times before'
+			);
 		});
 	});
 
@@ -10250,7 +10281,9 @@ describe('the Conflict fix in --watch', () => {
 		expect(askedOf(world, 'fix').filter((r) => r.at.branch === BRANCH)).toEqual([]);
 		expect(pushesOf(world)).toBe(1);
 		expect(world.trees.sides.get(SIDE)?.sort()).toEqual(['base.txt', 'ticket-2.txt']);
-		expect(lastSaid(world)).toContain('Conflict fix 1 gave up: it reached its cap of $2.50.');
+		expect(withoutTermLinks(world.tracker.note('1') ?? '')).toContain(
+			'Conflict fix 1 gave up: it reached its cap of $2.50.'
+		);
 	});
 
 	it('gives each Session what is left of fixMinutes, and stops a fix that runs past them as given up', async () => {
@@ -10275,7 +10308,9 @@ describe('the Conflict fix in --watch', () => {
 		const onIt = askedOf(world, 'fix').filter((r) => r.at.branch === BRANCH);
 		expect(onIt.map((r) => r.minutes)).toEqual([20]);
 		expect(pushesOf(world)).toBe(1);
-		expect(lastSaid(world)).toContain('Conflict fix 1 gave up: it ran past its 30 minutes.');
+		expect(withoutTermLinks(world.tracker.note('1') ?? '')).toContain(
+			'Conflict fix 1 gave up: it ran past its 30 minutes.'
+		);
 	});
 
 	describe('a draft the Code host said conflicts that now merges clean', () => {
@@ -10337,10 +10372,12 @@ describe('the Conflict fix in --watch', () => {
 			expect(pushesOf(world)).toBe(1);
 			expect(world.trees.sides.get(SIDE)).toEqual(['base.txt']);
 			expect(world.tracker.signalsOf('1')).toEqual(['human']);
-			expect(lastSaid(world)).toContain(
+			expect(withoutTermLinks(world.tracker.note('1') ?? '')).toContain(
 				'Conflict fix 1 gave up: `make check` still fails after the fix rounds.'
 			);
-			expect(lastSaid(world)).toContain('The merge of `origin/main` had no conflict to resolve.');
+			expect(lastSaid(world)).toContain(
+				'The code is built, but it no longer works with the new `main`.'
+			);
 		});
 	});
 
@@ -10627,7 +10664,7 @@ describe('a Feedback round on the draft pull request', () => {
 			await again();
 			expect(subjects(world)).toEqual(before);
 			expect(world.tracker.signalsOf('1')).toContain('needsInfo');
-			expect(world.tracker.said('1').at(-1)).toContain(
+			expect(withoutTermLinks(world.tracker.note('1') ?? '')).toContain(
 				'it said it answered feedback but changed no file'
 			);
 			expect(world.host.threads).toEqual([]);
@@ -10763,7 +10800,7 @@ describe('a Feedback round on the draft pull request', () => {
 			expect(rounds(world)).toHaveLength(1);
 			expect(subjects(world)).toEqual(before);
 			expect(world.tracker.signalsOf('1')).toContain('needsInfo');
-			expect(world.tracker.said('1').at(-1)).toContain(
+			expect(withoutTermLinks(world.tracker.note('1') ?? '')).toContain(
 				'it said it answered feedback but changed no file'
 			);
 			expect(world.host.threads).toEqual([]);
@@ -11221,19 +11258,22 @@ describe('a Feedback round on the draft pull request', () => {
 				expect(signals.slice(-2)).toEqual(['+needsInfo', '-working']);
 				expect(signals.filter((s) => s === '+needsInfo')).toHaveLength(1);
 				const comment = world.tracker.said('1').at(-1) ?? '';
-				expect(comment).toMatch(/^\*\*Waiting on you\*\*: Nightjar could not answer the feedback/);
-				expect(comment).toContain(why);
-				expect(comment).toContain(`- \`${id}\` by ann on \`src/marks.ts:3\``);
-				// the pull request holds the report, so the comment points to its section
-				expect(comment).toContain(`${pull.url}, in its “Feedback” section`);
-				expect(comment).toContain('**Next step**');
-				expect(comment).toContain('Logbook: nightjar ui → #1 (on the machine that ran it)');
-				// the one new comment notifies; the Status note says the same, in place
-				const asked = world.tracker.said('1').filter((c) => c.startsWith('**Waiting on you**'));
-				expect(asked).toHaveLength(1);
-				expect(world.tracker.note('1')).toContain(
-					'**Waiting on you**: Nightjar could not answer the feedback'
+				const headline = `**Reply to 1 comment on [#${String(pull.id)}](${pull.url})**`;
+				expect(comment.split('\n')[0]).toBe(headline);
+				expect(comment).toContain(
+					'Nightjar tried to act on the feedback there, but its change did not work and was thrown away.'
 				);
+				expect(comment).toContain(
+					'- **Let Nightjar try again:** make the comment clearer, then swap the label `needs-info` for `factory-go`.'
+				);
+				// the one new comment notifies; the Status note says where it stands and why
+				const asked = world.tracker.said('1').filter((c) => c.startsWith(headline));
+				expect(asked).toHaveLength(1);
+				const note = withoutTermLinks(world.tracker.note('1') ?? '');
+				expect(note).toContain('**Waiting on you**: Nightjar could not answer the feedback');
+				expect(note).toContain(why);
+				// the pull request holds the report, with each piece it left
+				expect(world.host.pulls[0]?.body).toContain(`\`${id}\``);
 				expect(world.host.threads).toEqual([]);
 				expect(world.happened).toContainEqual(
 					expect.objectContaining({ kind: 'needs-info', feature: '1', ticket: null })
@@ -11336,8 +11376,8 @@ describe('a Feedback round on the draft pull request', () => {
 			// the side branch keeps what the last Try left, not a mix of Tries
 			expect(world.trees.sides.has('factory/1-one-escape-attempt-feedback')).toBe(true);
 			expect(world.tracker.signalsOf('1')).toContain('needsInfo');
-			const comment = world.tracker.said('1').at(-1) ?? '';
-			for (const n of ['1', '2', '3']) expect(comment).toContain(`try ${n}: claude exited`);
+			const note = world.tracker.note('1') ?? '';
+			for (const n of ['1', '2', '3']) expect(note).toContain(`try ${n}: claude exited`);
 			expect(
 				ledger(world)
 					.filter((e) => e.step === 'feedback')
@@ -11496,7 +11536,7 @@ describe('a Feedback round on the draft pull request', () => {
 			]);
 		});
 
-		it('says why a round that answered nothing was thrown away, as its comment does', async () => {
+		it('says why a round that answered nothing was thrown away, while its comment says what to do', async () => {
 			const world = makeWorld();
 			const { pull, again } = await opened(world);
 			lineComment(world, pull);
@@ -11515,7 +11555,9 @@ describe('a Feedback round on the draft pull request', () => {
 			expect(seen.at(-1)).toBe(
 				'**Waiting on you**: Nightjar could not answer the feedback on its pull request: it reports itself blocked: the reviewers disagree.'
 			);
-			expect(world.tracker.said('1').at(-1)?.split('\n')[0]).toBe(seen.at(-1));
+			expect(world.tracker.said('1').at(-1)?.split('\n')[0]).toBe(
+				`**Reply to 1 comment on [#${String(pull.id)}](${pull.url})**`
+			);
 			// the request for changes still stands, so that is the Cause
 			expect(world.happened.findLast((e) => e.kind === 'needs-info')).toMatchObject({
 				cause: 'changes'
@@ -11598,11 +11640,11 @@ describe('a push of the build that the Code host refused for a secret', () => {
 
 		const comments = world.tracker.said('1');
 		expect(comments).toHaveLength(1);
-		expect(comments[0]).toContain('push protection found a secret in `src/client.ts:12`, `.env`');
-		expect(comments[0]).toContain(`\`${SIDE}\``);
-		expect(comments[0]).toContain('Remove the secret from the history of `factory/1-one-escape`');
-		expect(comments[0]).toContain('**Next step**');
+		expect(comments[0]).toContain('`src/client.ts:12` and `.env` contain a key');
+		expect(comments[0]).toContain('1. Cancel the key where it was created. Treat it as leaked.');
+		expect(comments[0]).toContain('on the local branch `factory/1-one-escape`');
 		const note = world.tracker.note('1') ?? '';
+		expect(note).toContain('push protection found a secret in `src/client.ts:12`, `.env`');
 		expect(note).toContain('**Cause**: Secret found');
 		expect(note).toContain('`src/client.ts:12`');
 		expect(world.happened.findLast((e) => e.kind === 'needs-info')).toMatchObject({
@@ -11690,7 +11732,7 @@ describe('a push of the build that a person beat', () => {
 		const comments = world.tracker.said('1').slice(said);
 		expect(comments).toHaveLength(1);
 		expect(comments[0]).toContain(`\`${SIDE}\``);
-		expect(comments[0]).toContain('will not push to it again');
+		expect(comments[0]).toContain('- **Let Nightjar continue from your commits:**');
 		expect(endsWithFooter(comments[0] ?? '')).toBe(true);
 		expect(world.host.threads).toEqual([]);
 		expect(world.host.pulls[0]?.body).toBe(bodyBefore);
@@ -11745,7 +11787,7 @@ describe('a push of the build that a person beat', () => {
 			expect(comments[0]).not.toContain('rejected');
 			// no draft was opened, so the comment speaks of none
 			expect(comments[0]).not.toContain('draft');
-			expect(comments[0]).toContain('will not push to it again');
+			expect(comments[0]).toContain('- **Let Nightjar continue from your commits:**');
 			expect(world.host.pulls).toEqual([]);
 			expect(world.trees.sides.get(SIDE)).toEqual(['ticket-2.txt', 'ticket-3.txt']);
 			expect(subjects(world)).toEqual(['Fix a typo']);
@@ -13619,16 +13661,19 @@ describe('a request for changes under --watch', () => {
 		expect(await run(true)).toBe(0);
 		expect(rounds(world)).toHaveLength(5);
 		expect(world.tracker.signalsOf('1')).toContain('human');
-		const limit = '5 automatic Feedback rounds';
+		const limit = 'Nightjar has already done 5 rounds of them';
 		const said = () => world.tracker.said('1').filter((c) => c.includes(limit));
 		expect(said()).toHaveLength(1);
 		const [why] = said();
+		expect(why?.split('\n')[0]).toBe(
+			`**Say if Nightjar should keep changing [#${String(pull.id)}](${pull.url})**`
+		);
 		expect(why).toContain(
+			'- **Yes, continue:** swap the label `ready-for-human` for `factory-go`. Nightjar then does one more round.'
+		);
+		expect(world.tracker.note('1')).toContain(
 			'**Waiting on you**: Nightjar did not answer the changes ann asked for on its pull request.'
 		);
-		expect(why).toContain(`The pull request: ${pull.url}`);
-		expect(why).toContain('**Next step**');
-		expect(world.tracker.note('1')).toContain('**Waiting on you**');
 
 		await run();
 		expect(said()).toHaveLength(1);
@@ -13652,9 +13697,9 @@ describe('a request for changes under --watch', () => {
 		}
 		expect(rounds(world)).toHaveLength(2);
 		expect(world.tracker.signalsOf('1')).toContain('human');
-		expect(world.tracker.said('1').some((c) => c.includes('2 automatic Feedback rounds'))).toBe(
-			true
-		);
+		expect(
+			world.tracker.said('1').some((c) => c.includes('Nightjar has already done 2 rounds of them'))
+		).toBe(true);
 	});
 
 	it('counts only the rounds a request for changes started, not those a Go started', async () => {
@@ -13876,12 +13921,15 @@ describe('a request for changes under --watch', () => {
 			expect(await run(true)).toBe(0);
 			expect(rounds(world)).toHaveLength(5);
 			expect(world.tracker.signalsOf('1')).toContain('human');
-			const said = () => world.tracker.said('1').filter((c) => c.includes('5 automatic Feedback'));
+			const said = () =>
+				world.tracker.said('1').filter((c) => c.includes('already done 5 rounds of changes'));
 			expect(said()).toHaveLength(1);
-			expect(said()[0]).toContain(
+			expect(said()[0]?.split('\n')[0]).toBe(
+				`**Say if Nightjar should act on your picks in [#${String(pull.id)}](${pull.url})**`
+			);
+			expect(world.tracker.note('1')).toContain(
 				'**Waiting on you**: Nightjar did not act on the Choices bea picked'
 			);
-			expect(said()[0]).toContain(`The pull request: ${pull.url}`);
 
 			await run();
 			expect(said()).toHaveLength(1);
@@ -13917,11 +13965,10 @@ describe('a request for changes under --watch', () => {
 			pick(world, pull, await review(), 'B');
 			expect(await run(true)).toBe(0);
 			expect(rounds(world)).toHaveLength(5);
-			const said = () => world.tracker.said('1').filter((c) => c.includes('5 automatic Feedback'));
+			const said = () =>
+				world.tracker.said('1').filter((c) => c.includes('already done 5 rounds of changes'));
 			expect(said()).toHaveLength(1);
-			expect(said()[0]).toContain(
-				'**Waiting on you**: Nightjar did not act on the Choices bea picked'
-			);
+			expect(said()[0]?.split('\n')[0]).toContain('**Say if Nightjar should act on your picks in ');
 
 			await run();
 			await run(true);
