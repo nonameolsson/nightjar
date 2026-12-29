@@ -85,6 +85,14 @@ describe('the status box', () => {
 		);
 	});
 
+	it('draws Take it back between the move and what comes after it, only while the Go can come off', () => {
+		const back = html`<button type="button" data-saction="takeBack">Take it back</button>`;
+		expect(box({ move: null, toSettle: 0 }, { takeBack: back })).toContain(
+			`<div class="lb-do">${back}<p class="lb-then">Then give the Go.</p>`
+		);
+		expect(box({ move: null, toSettle: 0 })).not.toContain('takeBack');
+	});
+
 	it('says how to start Nightjar where that is the move', () => {
 		expect(box({ move: { kind: 'start' } }, { start: html`Run <code>it</code>` })).toContain(
 			'<div class="lb-do"><p class="lb-why">Run <code>it</code></p>'
