@@ -25,7 +25,9 @@ For any other system, you write an **Adapter**: a JavaScript module that connect
    nightjar contract ./tools/my-tracker.contract.js
    ```
 
-   It runs the same tests that the built-in Adapters pass. You see each thing your Adapter must do, and which ones fail. In a script, read the exit code: it is 1 when any test fails.
+   You see each thing your Adapter must do, and which ones fail. They are the same tests that the built-in Adapters pass.
+
+   In a script, read the exit code: it is 1 when any test fails.
 
 If Nightjar can't load your module, or a required method is missing, it says so and refuses to start.
 
