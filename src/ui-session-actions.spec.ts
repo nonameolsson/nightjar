@@ -701,10 +701,11 @@ describe('the Feature page’s Give the Go', () => {
 		expect(settle).toContain(
 			'<button type="button" class="fact go" data-saction="giveGo" data-starget="8" data-sask="Replied? Press again" aria-label="Give the Go #8" title="A Session fixes what it can: a new build acts on any replies, then runs the Review again with fresh Review rounds.">Give the Go</button>'
 		);
-		expect(settle.indexOf('Reply to')).toBeLessThan(settle.indexOf('data-saction'));
+		expect(settle).toContain('Reply in its Review thread');
+		expect(settle.indexOf('Reply in its')).toBeLessThan(settle.indexOf('data-saction'));
 		// a person's issue waits for its reply, so the button is drawn quiet and says it comes after
 		expect(settle).toMatch(
-			/<li class="lb-after"><span class="lb-step"><div class="sactions"[^>]*><button[^]*?<\/div><\/span><span class="lb-line">Once you have replied/
+			/<span class="lb-step"><span class="lb-after"><div class="sactions"[^>]*><button[^]*?<\/div><\/span><\/span><span class="lb-line">Once you have replied/
 		);
 		expect(settle).toContain('data-sresult');
 		expect(page).toContain('function sactClick');
@@ -712,13 +713,35 @@ describe('the Feature page’s Give the Go', () => {
 		expect(res.headers.get('content-security-policy')).toContain("connect-src 'self'");
 	});
 
-	it('says the Go is on in the box, with no button and no To settle tab, and keeps the place a press’s result shows', async () => {
+	it('says in words that a second press is still to come, where only the Go is left', async () => {
+		world();
+		started('8', 0);
+		session('s-8', '8', 4);
+		log('8', 5, {
+			kind: 'handed',
+			to: 'human',
+			why: 'its Review still asks for changes',
+			open: [{ axis: 'standards', text: 'Name the constant.', fix: 'agent' }],
+			rounds: { used: 2, limit: 2 },
+			head: 'abc1234',
+			reviewUsd: 3.25
+		});
+		const mine = tracker();
+		mine.add({ id: '8', title: 'Feature 8', assignees: ['ann'], signals: ['human'] });
+		await open(mine);
+		const box = boxOf(await get('/features/8'));
+		expect(box).toContain('Ready for the Go</h2>');
+		expect(box).toContain('data-sask="Press again to give the Go"');
+	});
+
+	it('says the Go is on in the box, with no button and no To settle tab, and says it once', async () => {
 		await open(withReview(['go']));
 		const page = await get('/features/8');
 		const box = boxOf(page);
 		expect(box).toContain('The Go is on</h2>');
 		expect(box).not.toContain('<button');
-		expect(box).toContain('data-sresult');
+		// what a press said would say it again under the headline
+		expect(box).not.toContain('data-sresult');
 		expect(settleOf(page)).toBe('');
 	});
 
@@ -726,7 +749,7 @@ describe('the Feature page’s Give the Go', () => {
 		await open(withReview(['needsInfo', 'human']), null);
 		const page = await get('/features/8');
 		const settle = settleOf(page);
-		expect(settle).toContain('<ol class="lb-steps"');
+		expect(settle).toContain('Once you have replied');
 		expect(settle).not.toContain('<button');
 		expect(settle).not.toContain('data-sresult');
 		expect(page).not.toContain('function sactClick');

@@ -1535,7 +1535,11 @@ describe('the script of the factory', () => {
 				picked('comment:1', 'B');
 				return { status: 200, said: 'B, it fits' };
 			});
+			// the button says why it is off until something is picked
+			const hidden = () => page.one('[data-pick-first]').hasAttribute('hidden');
+			expect(hidden()).toBe(false);
 			page.pick(1, 'B');
+			expect(hidden()).toBe(true);
 			page.note(1).value = 'it fits';
 			page.note(1).dispatchEvent(new page.window.Event('input', { bubbles: true }));
 			expect(page.one('[data-send-all]').textContent).toBe('Send 1 reply');

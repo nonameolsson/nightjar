@@ -8027,7 +8027,7 @@ describe('nightjar ui Logbook page', () => {
 			});
 			const { box, text: said } = boxOf(drawn());
 			expect(said).toMatch(
-				/^Waiting on you After 2 of 2 Review rounds, the Review asks you 1 question\. \S.* Then give the Go\.$/
+				/^Waiting on you The Review asks you 1 question\. Answer the question .*Then give the Go\. A new build also fixes the other Open issue\./
 			);
 			expect([...box.matchAll(/<(?:button|a) /g)]).toHaveLength(1);
 			expect(box).toContain('data-opens-tab="settle"');
@@ -8035,12 +8035,13 @@ describe('nightjar ui Logbook page', () => {
 			expect(box).not.toContain('Pick a cache size.');
 			const { label, panel: shown } = defined(settleOf(drawn()), 'To settle');
 			expect(label).toBe('To settle 1 answer needed');
-			expect(shown).toContain('<b>Spec</b> It escapes twice. <code>src/marks.ts:3</code>');
 			expect(shown).toContain('<span class="lb-q"><b>Standards</b> Pick a cache size.</span>');
 			expect(shown).toContain('<div class="lb-row"><code>src/cache.ts</code>');
-			// a person's issue shows under its own words, a Session's waits in a fold
-			expect(shown).toContain('>For you to settle</h3>');
-			expect(shown).toContain('<summary>And 1 Open issue a Session can fix</summary>');
+			expect(shown).toContain('>Question for you</h3>');
+			// a Session's waits in a fold of the box
+			expect(shown).not.toContain('It escapes twice.');
+			expect(box).toContain('<summary>Read the Open issue</summary>');
+			expect(box).toContain('<b>Spec</b> It escapes twice. <code>src/marks.ts:3</code>');
 		});
 
 		it('has no To settle tab for a hand-back recorded without Open issues, and says its reason and what else to do in the box', () => {
@@ -8048,8 +8049,8 @@ describe('nightjar ui Logbook page', () => {
 			handed();
 			const page = drawn();
 			expect(settleOf(page)).toBeNull();
-			expect(boxOf(page).text).toBe(
-				'Waiting on you Its last Build was handed back: its Review still asks for changes. Reply in its Review thread first, or fix it on the branch yourself.'
+			expect(boxOf(page).text).toMatch(
+				/^Waiting on you Its last Build was handed back: its Review still asks for changes\. Reply in its Review thread first, or fix it on the branch yourself\. Other ways to finish it/
 			);
 		});
 
@@ -8085,8 +8086,8 @@ describe('nightjar ui Logbook page', () => {
 				reviewUsd: 5.5
 			});
 			const { panel: shown } = defined(settleOf(drawn()), 'To settle');
-			expect(shown.indexOf('Reply to your Open issue')).toBeGreaterThan(-1);
-			expect(shown.indexOf('Reply to your Open issue')).toBeLessThan(
+			expect(shown.indexOf('Reply in its Review thread')).toBeGreaterThan(-1);
+			expect(shown.indexOf('Reply in its Review thread')).toBeLessThan(
 				shown.indexOf('>Give the Go<')
 			);
 			// the page writes nothing to the Tracker here, so no button
@@ -8193,7 +8194,7 @@ describe('nightjar ui Logbook page', () => {
 		});
 
 		describe('the conflict and stale lines, from what the Code host says of the draft', () => {
-			const conflict = 'The draft conflicts with its base branch';
+			const conflict = 'The draft conflicts with its base branch, and Nightjar leaves that to you.';
 			const stale =
 				'The branch changed after this Review, so some of these Open issues may be fixed already';
 			// Feature 261's draft on a fake Code host, its branch at `head`, opened in the Logbook and read once as the page reads it
@@ -8221,11 +8222,11 @@ describe('nightjar ui Logbook page', () => {
 				watch.stop();
 				return pullsView(root, watch.known(), at);
 			};
-			const pageOver = (code: ReturnType<typeof pullsView>) =>
+			const pageOver = (code: ReturnType<typeof pullsView>, fixesConflict = false) =>
 				logbookPage(
 					readLogbook(root, '261'),
 					readFactory(root, { alive: () => alive }),
-					NO_LINKS,
+					{ ...NO_LINKS, fixesConflict: () => fixesConflict },
 					undefined,
 					undefined,
 					undefined,
@@ -8243,24 +8244,28 @@ describe('nightjar ui Logbook page', () => {
 				const code = await hostRead('def5678', true);
 				handed(recorded);
 				const page = pageOver(code);
-				expect(boxOf(page).text).toBe(
-					`Waiting on you ${conflict}, so it cannot merge as it is. Merge the base branch into the branch Then give the Go.`
-				);
-				const settle = settleOf(page);
-				// merging the base in asks for no answer, so the tab has no number
-				expect(settle?.label).toBe('To settle');
-				expect(settle?.panel).toContain(conflict);
-				expect(settle?.panel).toContain(stale);
+				expect(boxOf(page).text).toContain(`Waiting on you conflict ${conflict}`);
+				expect(boxOf(page).text).toContain('Then give the Go.');
+				expect(boxOf(page).box).toContain(stale);
+				// resolving it asks for no answer, so no tab holds it
+				expect(settleOf(page)).toBeNull();
 			});
 
-			it("marks the conflict in To settle and under the pull request's link in Details", async () => {
+			it("marks the conflict in the box and under the pull request's link in Details", async () => {
 				seed();
 				const code = await hostRead('abc1234', true);
 				handed(recorded);
 				const page = pageOver(code);
-				expect(settleOf(page)?.panel).toContain('<span class="pf cf">');
+				expect(boxOf(page).box).toContain('<span class="pf cf">');
 				const details = page.slice(page.indexOf('id="lb-details"'));
 				expect(details).toMatch(/<\/a><span class="pfs"><span class="pf cf">/);
+			});
+
+			it('asks nothing about a conflict that a Conflict fix takes', async () => {
+				seed();
+				const code = await hostRead('abc1234', true);
+				handed(recorded);
+				expect(boxOf(pageOver(code, true)).text).not.toContain(conflict);
 			});
 
 			it('says neither when the Code host reads no conflict and the recorded head', async () => {
@@ -8270,18 +8275,10 @@ describe('nightjar ui Logbook page', () => {
 				const page = pageOver(code);
 				// only a Session's issues are left, so the Go is all there is to give and no tab holds a step
 				expect(settleOf(page)).toBeNull();
-				expect(boxOf(page).text).toBe(
-					'Waiting on you After 2 of 2 Review rounds, the Review left 1 issue that a Session can fix. Fix it on the branch yourself, or mark the pull request ready as it is.'
+				expect(boxOf(page).text).toMatch(
+					/^Waiting on you The Review left 1 Open issue, and a Session can fix it\. Fix it on the branch yourself, or mark the pull request ready as it is\./
 				);
-			});
-
-			it('says in the box that the branch moved since the Review where no tab holds a step', async () => {
-				seed();
-				const code = await hostRead('def5678', false);
-				handed(recorded);
-				expect(boxOf(pageOver(code)).text).toContain(
-					'The branch changed since that Review, so some may be fixed already.'
-				);
+				expect(boxOf(page).box).not.toContain(stale);
 			});
 		});
 	});

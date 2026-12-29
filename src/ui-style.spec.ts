@@ -690,7 +690,7 @@ describe('the page stylesheet', () => {
 		// a phone: 44px tall, and a Build's line wraps rather than run off the side
 		const phone = STYLE.split('@media (max-width: 760px) {')[1]?.split('\n}')[0] ?? '';
 		expect(phone).toContain(
-			'.lb-body .lb-tabs [role="tab"], .lb-body .wf-views button { min-height: 44px; }'
+			'.lb-body .lb-tabs [role="tab"], .lb-body .wf-views button, .lb-folds summary { min-height: 44px; }'
 		);
 		expect(phone).toMatch(/\.lb-body \.lb-builds a\.lb-nth \{[^}]*min-height: 44px;/);
 		expect(phone).toMatch(/\.lb-body \.lb-builds > li \{[^}]*flex-wrap: wrap;/);

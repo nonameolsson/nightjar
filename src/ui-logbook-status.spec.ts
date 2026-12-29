@@ -8,7 +8,7 @@ const waiting: FeatureStatus = {
 	mark: 'handed',
 	headline: 'Waiting on you',
 	why: 'The branch changes `package.json`, <which> no Ticket named.',
-	move: { kind: 'settle', words: 'Keep or undo `package.json`' },
+	move: { kind: 'settle', words: 'Keep or undo `package.json`', below: 'Settle it below.' },
 	after: 'Then give the Go.',
 	toSettle: 1,
 	answers: 1,
@@ -30,7 +30,7 @@ describe('the status box', () => {
 			'<p class="lb-why">The branch changes <code>package.json</code>, &#60;which&#62; no Ticket named.</p>'
 		);
 		expect(drawn).toContain(
-			'<div class="lb-do"><button type="button" class="act go" data-alone data-opens-tab="settle">Keep or undo <code>package.json</code></button><p class="lb-then">Then give the Go.</p></div>'
+			'<div class="lb-do"><button type="button" class="act go" data-alone data-opens-tab="settle">Keep or undo <code>package.json</code></button><p class="lb-then"><span class="lb-below">Settle it below. </span>Then give the Go.</p></div>'
 		);
 	});
 
@@ -56,6 +56,18 @@ describe('the status box', () => {
 		expect(buttons({ kind: 'answer' })).toEqual([]);
 		expect(buttons({ ...pull, kind: 'pull', url: 'javascript:alert(1)' })).toEqual([]);
 		expect(buttons(null)).toEqual([]);
+	});
+
+	it('links a merge conflict to where it is resolved, and folds what it is given under the move', () => {
+		const url = 'https://github.com/o/app/pull/9';
+		const [link = ''] = buttons({ kind: 'conflict', url });
+		expect(link).toContain(`href="${url}/conflicts"`);
+		expect(link).toContain('>Resolve on GitHub<');
+		expect(buttons({ kind: 'conflict', url: 'javascript:alert(1)' })).toEqual([]);
+		const drawn = box({}, { folds: html`<div class="lb-folds"></div>` });
+		expect(drawn).toMatch(/<\/p><\/div><div class="lb-folds"><\/div><\/section>$/);
+		// only a move that opens To settle points below while that tab is open
+		expect(box({ move: { kind: 'conflict', url } })).not.toContain('lb-below');
 	});
 
 	it('leads a sentence on the open pull request with the fact’s chip', () => {

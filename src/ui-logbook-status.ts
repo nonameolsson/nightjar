@@ -1,6 +1,7 @@
 // The status box of a Feature's Logbook page, over its tabs in every state: how the Feature stands, one sentence that says why, the person's next move as its one button, and what comes after it. It draws what `src/feature-status.ts` works out and decides nothing; what a page alone can give (where a link leads, the Fleet's own Give the Go) comes in beside it.
 import type { FeatureStatus, Move } from './feature-status.js';
 import { escape, html, withCode, type Html } from './html.js';
+import { conflictLink } from './ui-drawer.js';
 import { EXTERNAL, safeUrl } from './ui-links.js';
 import { stateIcon } from './ui-logbook-map.js';
 import { factChip } from './ui-pull-facts.js';
@@ -18,6 +19,8 @@ export interface StatusParts {
 	readonly tracker?: { readonly url: string; readonly name: string } | undefined;
 	// the Feature or Ticket whose question waits on the Tracker
 	readonly asks?: { readonly id: string; readonly url: string; readonly name: string } | undefined;
+	// what folds under the move, where the status says it does (`reviewFoldsHtml`)
+	readonly folds?: Html;
 	// where what a press of the Go did shows
 	readonly result?: Html | '';
 }
@@ -45,6 +48,10 @@ function moveHtml(move: Move, parts: StatusParts): Html {
 		}
 		case 'pull':
 			return link(move.url, move.words, 'pull');
+		case 'conflict': {
+			const to = conflictLink(move.url);
+			return to === null ? html`` : link(to.href, to.words, 'pull');
+		}
 		case 'answer':
 			return asks === undefined
 				? html``
@@ -56,7 +63,7 @@ function moveHtml(move: Move, parts: StatusParts): Html {
 
 export function statusHtml(status: FeatureStatus, parts: StatusParts = {}): Html {
 	const { mark, headline, why, move, after, toSettle, settled } = status;
-	const { ring = '', doing, mergedAt, result = '' } = parts;
+	const { ring = '', doing, mergedAt, folds, result = '' } = parts;
 	const merged = mergedAt !== undefined;
 	const said = merged ? html`${withCode(why.replace(/\.$/, ''))} ${mergedAt}.` : withCode(why);
 	const button = move === null ? html`` : moveHtml(move, parts);
@@ -68,6 +75,9 @@ export function statusHtml(status: FeatureStatus, parts: StatusParts = {}): Html
 		mark === 'live' && doing !== undefined
 			? html`<span>${doing}</span>${place === undefined ? '' : html` ${escape(place)}`}`
 			: html`${fact === undefined ? '' : html`${factChip(fact)} `}${said}${doing === undefined ? '' : html` <span>${doing}</span>`}`;
+	// while To settle is open its button would lead nowhere, so the stylesheet draws these words in its place
+	const below =
+		move?.kind === 'settle' ? html`<span class="lb-below">${escape(move.below)} </span>` : '';
 	// the headline alone is announced as a live event changes it: the step line and its clocks change all the time
-	return html`<section class="lb-standing lb-is-${mark}${merged ? ' lb-merged' : ''}" aria-labelledby="lb-status" data-settled="${escape(settled)}"><h2 class="lb-head" id="lb-status" aria-live="polite">${mark === 'live' && ring !== '' ? ring : stateIcon(mark)}${escape(headline)}</h2><p class="lb-why">${sentence}</p><div class="lb-do">${button}<p class="lb-then">${withCode(after)}</p></div>${told}</section>`;
+	return html`<section class="lb-standing lb-is-${mark}${merged ? ' lb-merged' : ''}" aria-labelledby="lb-status" data-settled="${escape(settled)}"><h2 class="lb-head" id="lb-status" aria-live="polite">${mark === 'live' && ring !== '' ? ring : stateIcon(mark)}${escape(headline)}</h2><p class="lb-why">${sentence}</p><div class="lb-do">${button}<p class="lb-then">${below}${withCode(after)}</p></div>${told}${folds ?? ''}</section>`;
 }

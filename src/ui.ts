@@ -367,9 +367,12 @@ import {
 	settledOf,
 	settleHtml,
 	withMerge,
+	questionsFor,
 	yoursHtml,
 	standingOf as partStandingOf,
 	type DraftRead,
+	reviewFoldsHtml,
+	staleLine,
 	type GoAction,
 	type EntriesHtml
 } from './ui-logbook-map.js';
@@ -410,6 +413,7 @@ import {
 } from './session-where.js';
 import { linksHtml, sessionLogbookLink, whereFields, whereHtml } from './ui-session-head.js';
 import {
+	GO_AGAIN,
 	GO_BEFORE_REPLY,
 	SESSION_ACTION_RESULT,
 	SESSION_ACTIONS_SCRIPT,
@@ -3067,8 +3071,7 @@ function askedMove(
 			? {}
 			: {
 					inPlace: {
-						answers: (issues) =>
-							yoursHtml(issues, 'Open issues for you to settle', pull ?? null, acts),
+						answers: (issues) => yoursHtml(issues, questionsFor(issues.length), pull ?? null, acts),
 						change: (tripwire) => {
 							const change = home ? here.change(tripwire) : null;
 							const whole = pull !== undefined && fileDiffHref(pull, tripwire.file) !== null;
@@ -4956,6 +4959,10 @@ function fleetNow(
 	};
 }
 
+// Which pull requests' conflicts a Conflict fix takes, by the Code host's last read
+const conflictsTaken = (root: string, code: PullsView | undefined) =>
+	conflictFixes(root, code?.cache?.open.flatMap((p) => (p.fixable === true ? [p.url] : [])) ?? []);
+
 // What every drawing of the page starts from: the Features, each marked with its latest Build, the Fleet's repos, the Features that carry the Go, and the links with what the page may press on each
 function drawnFrom(
 	root: string,
@@ -4975,10 +4982,7 @@ function drawnFrom(
 	const goes = new Set((all.queue ?? []).map((c) => c.id));
 	const known: Links = {
 		...given,
-		fixesConflict: conflictFixes(
-			root,
-			code?.cache?.open.flatMap((p) => (p.fixable === true ? [p.url] : [])) ?? []
-		)
+		fixesConflict: conflictsTaken(root, code)
 	};
 	const links: Links =
 		fleet.actions === true
@@ -6207,7 +6211,7 @@ function goButton(
 		feature,
 		['giveGo'],
 		handedForReview(last?.reason ?? null, last?.handed ?? null),
-		unanswered === true ? GO_BEFORE_REPLY : held
+		unanswered === true ? GO_BEFORE_REPLY : (held ?? GO_AGAIN)
 	);
 }
 
@@ -6318,7 +6322,6 @@ export function logbookMain(
 		read === undefined
 			? null
 			: {
-					...(read.conflict === true ? { conflict: true as const } : {}),
 					...(read.head === undefined ? {} : { head: read.head })
 				};
 	// the Code host says the pull request merged: the Board stands the Feature in Merged, and the page leads with it, whatever the last build left
@@ -6362,7 +6365,8 @@ export function logbookMain(
 					...(canReply
 						? { post: `/features/${encodeURIComponent(book.feature)}/reply`, sent }
 						: {}),
-					result: SESSION_ACTION_RESULT
+					// with the Go on, the box itself says so
+					...(goOn ? {} : { result: SESSION_ACTION_RESULT })
 				};
 	const asks = card === undefined ? undefined : asksAt(card, links);
 	const about = aboutCard(
@@ -6418,9 +6422,9 @@ export function logbookMain(
 					: {
 							published: read.draft === false,
 							conflict: read.conflict,
+							fixesConflict: links.fixesConflict?.(read.url) === true,
 							red: read.checks === 'red',
-							changes: read.changes,
-							head: read.head
+							changes: read.changes
 						}
 		}
 	});
@@ -6438,6 +6442,17 @@ export function logbookMain(
 					go: go.button ?? '',
 					tracker: onIt,
 					asks,
+					...(status.folds === undefined
+						? {}
+						: {
+								folds: reviewFoldsHtml(
+									last?.handed?.open ?? [],
+									status.folds,
+									status.move?.kind === 'conflict',
+									go,
+									staleLine(last?.handed?.head, draftRead)
+								)
+							}),
 					result: go.result ?? ''
 				});
 	const settle: LogbookTab[] =
@@ -7030,11 +7045,18 @@ export function startUi(o: UiOptions): Promise<Ui> {
 	// links that name the view a page was opened from, for the Session links of its content; none when the address named none
 	const fromView = (links: Links, from: View | null): Links =>
 		from === null ? links : inView(links, from);
+	// a Feature page's links, which also know whether a Conflict fix takes its pull request's conflict
+	const featureLinks = (
+		links: Links,
+		from: View | null,
+		root: string,
+		code: PullsView | undefined
+	): Links => ({ ...fromView(links, from), fixesConflict: conflictsTaken(root, code) });
 	const logbookNow = (feature: string, from: View | null) =>
 		logbookMain(
 			readLogbook(o.root, feature),
 			factoryNow(),
-			fromView(linksFor(o.root, origin), from),
+			featureLinks(linksFor(o.root, origin), from, o.root, pullsNow()),
 			undefined,
 			tracker?.lists(),
 			featureActions(o.root, feature),
@@ -7050,7 +7072,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		logbookMain(
 			readLogbook(at, feature),
 			factoryAt(at),
-			fromView(linksOf(at), from),
+			featureLinks(linksOf(at), from, at, pullsAt(at)),
 			undefined,
 			tracker?.lists(),
 			featureActions(at, feature),
@@ -7872,7 +7894,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 					const page = logbookPage(
 						readLogbook(at, id),
 						factoryAt(at),
-						trailOf(fromView(linksOf(at), from)),
+						trailOf(featureLinks(linksOf(at), from, at, pullsAt(at))),
 						undefined,
 						tracker?.lists(),
 						repo,
@@ -7892,7 +7914,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 					logbookNow(id, from)
 				);
 			} else {
-				const links = trailOf(fromView(linksFor(o.root, origin), from));
+				const links = trailOf(featureLinks(linksFor(o.root, origin), from, o.root, pullsNow()));
 				const page = logbookPage(
 					readLogbook(o.root, id),
 					factoryNow(),
