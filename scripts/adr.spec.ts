@@ -5,6 +5,18 @@ import { describe, expect, it } from 'vitest';
 const adrs = readdirSync('docs/adr').filter((f) => f.endsWith('.md'));
 const number = (file: string) => file.slice(0, 4);
 
+// a number below this was taken in sequence; from it on, an ADR has its issue's number
+const firstIssueNumber = 1000;
+
+const repeated = (files: string[]) => files.map(number).filter((n, i, all) => all.indexOf(n) !== i);
+
+// the numbers missing from the sequential records
+const gaps = (files: string[]) => {
+	const taken = new Set(files.map(number).map(Number));
+	const last = Math.max(0, ...[...taken].filter((n) => n < firstIssueNumber));
+	return Array.from({ length: last }, (_, i) => i + 1).filter((n) => !taken.has(n));
+};
+
 const repoFiles = () =>
 	execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {
 		encoding: 'utf8'
@@ -14,14 +26,24 @@ const repoFiles = () =>
 
 describe('docs/adr', () => {
 	it('numbers each ADR once', () => {
-		const numbers = adrs.map(number);
-		expect(numbers).toEqual([...new Set(numbers)]);
+		expect(repeated(adrs)).toEqual([]);
+		expect(repeated(['1476-a.md', '1476-b.md'])).toEqual(['1476']);
 	});
 
-	it('is numbered 0001 upward with no gap', () => {
-		expect(adrs.map(number).sort()).toEqual(
-			adrs.map((_, i) => String(i + 1).padStart(4, '0')).sort()
-		);
+	it('has no gap among the records numbered in sequence', () => {
+		expect(gaps(adrs)).toEqual([]);
+		expect(gaps(['0001-a.md', '0003-b.md'])).toEqual([2]);
+	});
+
+	it("takes an ADR numbered by its issue, far above the sequence's last", () => {
+		expect(gaps(['0001-a.md', '0002-b.md', '1476-c.md'])).toEqual([]);
+	});
+
+	it("is numbered by its issue, as domain.md says, over ADR-FORMAT.md's sequence", () => {
+		const domain = readFileSync('docs/agents/domain.md', 'utf8');
+		expect(domain).toContain("A new ADR takes the number of the Feature's issue");
+		expect(domain).toMatch(/replaces the sequential numbering .*`ADR-FORMAT\.md`/);
+		expect(domain).not.toContain('one past the highest');
 	});
 
 	it('is linked, wherever it is named, by a file that exists', () => {
