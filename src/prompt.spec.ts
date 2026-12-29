@@ -17,7 +17,9 @@ import {
 	SURVEY_SCHEMA,
 	TESTS_SCHEMA,
 	buildPrompt,
+	explorePrompt,
 	readSurveyAnswer,
+	surveyPrompt,
 	conflictsPrompt,
 	feedbackPrompt,
 	freshPullChecksPrompt,
@@ -866,6 +868,50 @@ describe('the Bash rules every Session prompt carries', () => {
 		expect(rules).toContain('never say Bash is unavailable');
 		expect(bashBlock(prompt)).toBe(bashBlock(prompts.build));
 	});
+
+	// the prompts with command rules of their own
+	const ownRules = {
+		'Standards review': standardsPrompt('main', 'rules'),
+		'Spec review': specPrompt(feature, 'main', []),
+		judge: judgePrompt({
+			feature,
+			ticket: { id: '2', title: 'T', body: 'b', open: true, signals: [], blockedBy: [] },
+			takes: []
+		}),
+		Exploration: explorePrompt({
+			issue: feature,
+			comments: [],
+			referenced: [],
+			allowed,
+			check: 'make check',
+			base: 'origin/main'
+		}),
+		Retro: retroPrompt({
+			days: 30,
+			failures: [],
+			more: 0,
+			failureCounts: { read: 0, left: 0, classes: [] },
+			issues: [],
+			issuesMore: 0,
+			preflights: [],
+			preflightsMore: 0,
+			corrections: [],
+			correctionsMore: 0,
+			correctionsNote: null,
+			base: 'main',
+			last: null
+		}),
+		Survey: surveyPrompt({ measures: 'none', path: null })
+	};
+
+	it.each(Object.entries({ ...prompts, ...ownRules }))(
+		'the %s prompt says a saved output file cannot be read',
+		(_, prompt) => {
+			expect(prompt).toContain(
+				'saved a long output or search result to a file, you cannot read that file here: run a narrower command'
+			);
+		}
+	);
 
 	it('says none when no command is listed', () => {
 		expect(feedbackPrompt({ ...shared, allowed: [], feedback: [] })).toContain(
