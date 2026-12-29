@@ -601,6 +601,8 @@
 		return next;
 	};
 
+	// how much of the tab beside the open one stays in the row's sight, so a row that goes on looks cut off there and not at its end
+	const PEEK = 28;
 	// Brings the open tab into its row's sight, which scrolls sideways inside itself on a phone, and never moves the page
 	const showTab = () => {
 		const row = tabRow();
@@ -608,8 +610,10 @@
 		if (row === null || tab === null) return;
 		const outer = row.getBoundingClientRect();
 		const box = tab.getBoundingClientRect();
-		if (box.left < outer.left) row.scrollLeft += box.left - outer.left;
-		else if (box.right > outer.right) row.scrollLeft += box.right - outer.right;
+		const before = box.left - PEEK - outer.left;
+		const after = box.right + PEEK - outer.right;
+		if (before < 0) row.scrollLeft += before;
+		else if (after > 0) row.scrollLeft += after;
 	};
 	// Goes to the place the address names in the open tab, with its fold open, or else to the tab's start
 	const land = () => {
@@ -658,6 +662,8 @@
 		if (!moves) return;
 		if (screen === 'open') {
 			reveal('open');
+			// a row of tabs that was off the screen has no place it was scrolled to
+			showTab();
 			void readOpen();
 			return;
 		}
@@ -735,12 +741,14 @@
 		const held = session.keep(next.content);
 		const read = sessionPlace()?.dataset.sessionId;
 		// the same Feature's tabs come back where its Session stood: as they were left, where they are the ones it was opened from
-		const returns =
+		const left =
 			read !== undefined &&
 			next.content.querySelector('#session') === null &&
 			next.content.querySelector<HTMLElement>('#open')?.dataset.open === before;
+		// a person who went on back to a phone's list stays where they are in it
+		const returns = left && !listAlone();
 		const from =
-			returns &&
+			left &&
 			came?.feature === before &&
 			came?.tab === next.content.querySelector('#tabs [aria-selected="true"]')?.id
 				? came
@@ -833,8 +841,8 @@
 	// Puts a Feature at its address. A phone holds one Feature over its list, whichever led there, so its Back leads to the list and not through every Feature a Go went on from; a wider window has an entry for each.
 	const goTo = (query: string) => {
 		if (phone.matches) {
-			// a Session is a screen over its Feature's, whose entry takes the address
-			if (seat === 'session') stepBack(query);
+			// a Session is a screen over its Feature's, whose entry takes the address; one that leads to another Feature's Session gives that its own place, still over the tab the person came from
+			if (seat === 'session' && sessionOf(query) === null) stepBack(query);
 			else setAddress(query);
 			return;
 		}
@@ -974,6 +982,7 @@
 			const to = leaving;
 			leaving = null;
 			rename(to);
+			seatOver();
 			return;
 		}
 		const list = listAlone();
@@ -996,6 +1005,7 @@
 		// a link within the page (the skip link) moves the address too, and asks for no other drawing
 		if (same) {
 			rename();
+			seatOver();
 			return;
 		}
 		settle();
@@ -1005,6 +1015,8 @@
 		// a tab a Session was opened from comes back as it was left, not at the part its address names
 		lands = !list && partOf(to) !== null && next === null && (reading === null || came === null);
 		listen(to);
+		// a tab of a wider window, which had no list under it, has one on the phone that window was turned to
+		seatOver();
 	});
 	// The tabs' own keys: the left and right arrows go round the row, Home and End to its ends, and each opens the tab it comes to. `j`, `k` and the other arrows are the list's (below).
 	factory.addEventListener('keydown', (e) => {
@@ -1031,11 +1043,31 @@
 		seatOver();
 		rename();
 		showScreen(true);
+		if (seat !== 'list') placeAt()?.scrollIntoView({ block: 'nearest' });
+		refit();
+		void readOpen();
+	});
+	// Where the person is in the open Feature: the line they chose in a Session, else what has the focus. A Session's heading has it from the opening on, however far down they read, so it tells nothing.
+	const placeAt = () => {
 		const open = pane();
 		const on = document.activeElement;
-		if (seat !== 'list' && open !== null)
-			(on !== null && open.contains(on) ? on : open).scrollIntoView({ block: 'nearest' });
-		void readOpen();
+		const reading = sessionPlace();
+		const chosen = line === null ? null : reading?.querySelector('.tx-list a[aria-current="true"]');
+		if (chosen != null) return chosen;
+		if (on !== null && open?.contains(on) === true && on.id !== 'session-name') return on;
+		return reading ?? open;
+	};
+	// what a new width moves inside its own box: the row of tabs, and the end of a Session that is followed
+	const refit = () => {
+		showTab();
+		session.resized();
+	};
+	// a phone's bar and its keyboard change the height alone, which moves neither
+	let width = innerWidth;
+	addEventListener('resize', () => {
+		if (innerWidth === width) return;
+		width = innerWidth;
+		refit();
 	});
 
 	// a phone's way past the wall, which leaves no entry in its history

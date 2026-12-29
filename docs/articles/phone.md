@@ -52,14 +52,21 @@ Answer everything that waits on you from one page. [The factory](try-the-factory
 
    Only **Your move** and **Building** have windows on a phone. **Pull request**, **Queue**, **Shelf** and **Merged** show a count: press the name to list its Features.
 3. Do its steps there: pick a Choice, keep or undo a guarded change, and give the Go. The next Feature that waits on you opens on the same screen.
-4. To read its record, press **Summary**, **Map**, **Entries** or **Details** in the row of tabs. The row scrolls sideways.
+4. To read its record, press **Summary**, **Map**, **Entries** or **Details** in the row of tabs. The row scrolls sideways, and says the same as [the Logbook page](logbook.md#open-it).
 
-   The Map is a list here: press a row to read that part under it. A Session opens on a screen of its own, and Back leads to the tab you came from.
-5. Press **Back to the list**, or use your phone's own Back. You return to the same place in the list.
+   The Map is a list here: press a row to read that part under it.
+5. Press a Session to read it on a screen of its own. **Before** and **After** lead to the Feature's other Sessions.
+
+### Go back
+
+Your phone's own Back leads one screen back:
+
+- **From a Session**, to the tab you opened it from, however many Sessions you read. The link at the top, such as **Back to Entries**, does the same.
+- **From a Feature**, to the same place in the list, however many tabs you read. **Back to the list** does the same.
 
 **Menu**, at the top, holds the other pages. **Today's page**, beside it, takes you back to the page you had.
 
-You can turn your phone while you answer. The Feature stays open, and so does a pick you have not sent.
+You can turn your phone at any time. The tab, the Session and the line you chose stay open, and a pick you have not sent stays too.
 
 ## What your phone can change
 

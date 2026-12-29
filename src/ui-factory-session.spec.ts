@@ -385,6 +385,16 @@ describe('the stream of an open Session', () => {
 	});
 });
 
+// The page's stylesheet in a forced palette of its own, as happy-dom knows none of the system's colours
+const PALETTE: Readonly<Record<string, string>> = {
+	Canvas: 'white',
+	CanvasText: 'black',
+	Highlight: 'blue',
+	HighlightText: 'yellow'
+};
+const inPalette = (page: string) =>
+	page.replace(/(?<=: )(?:Canvas|Highlight)(?:Text)?\b/g, (word) => PALETTE[word] ?? word);
+
 describe('the script over an open Session', () => {
 	// The page at an address with its scripts run, each stream answered as the server answers it
 	const open = async (
@@ -392,8 +402,18 @@ describe('the script over an open Session', () => {
 		{
 			width = 1024,
 			more = {},
-			refuses
-		}: { width?: number; more?: Partial<Fleet>; refuses?: string } = {}
+			refuses,
+			finger = false,
+			device = {}
+		}: {
+			width?: number;
+			more?: Partial<Fleet>;
+			refuses?: string;
+			// the page is used by touch
+			finger?: boolean;
+			// what the person asked their system for
+			device?: { prefersReducedMotion?: string; forcedColors?: string };
+		} = {}
 	) => {
 		const draw = drawer(await listed(), more);
 		const window = new Window({
@@ -401,7 +421,9 @@ describe('the script over an open Session', () => {
 			url: `http://127.0.0.1/factory${query}`,
 			settings: {
 				enableJavaScriptEvaluation: true,
-				suppressInsecureJavaScriptEnvironmentWarning: true
+				suppressInsecureJavaScriptEnvironmentWarning: true,
+				navigator: { maxTouchPoints: finger ? 5 : 0 },
+				device
 			}
 		});
 		const listens: EventSource[] = [];
@@ -473,7 +495,11 @@ describe('the script over an open Session', () => {
 				scrolled();
 			}
 		});
-		window.document.write(withStyles(draw(query).page()));
+		window.document.write(
+			device.forcedColors === 'active'
+				? inPalette(withStyles(draw(query).page()))
+				: withStyles(draw(query).page())
+		);
 		window.dispatchEvent(new window.Event('resize'));
 		const event = () => {
 			const [now] = listens.filter((l) => !l.closed);
@@ -534,6 +560,13 @@ describe('the script over an open Session', () => {
 			line: () => one('#session .tx-list a[aria-current="true"]').dataset.at,
 			follows: () => one('#follow-said').textContent.startsWith('Following'),
 			said: () => window.document.getElementById('fy-said')?.textContent,
+			// which of a phone's two screens is shown
+			screen: () => one('#factory').dataset.screen,
+			// turns the phone, or resizes the window
+			resize: (to: number) => {
+				window.happyDOM.setViewport({ width: to });
+			},
+			style: (selector: string) => window.getComputedStyle(one(selector)),
 			close: () => window.happyDOM.close()
 		};
 		page.event();
@@ -680,8 +713,8 @@ describe('the script over an open Session', () => {
 		await page.close();
 	});
 
-	it('keeps a pick that is not sent, for the way back', async () => {
-		built();
+	// hands #1 back with one Open issue to pick a Choice of
+	const asks = () => {
 		const issue: OpenIssue = {
 			text: 'Pick a cache size.',
 			fix: 'person',
@@ -703,22 +736,36 @@ describe('the script over an open Session', () => {
 			...handed
 		});
 		status().happened({ kind: 'needs-info', feature: '1', ticket: null, ...handed });
-		const page = await open('?group=yours&feature=1', { more: { replies: true } });
-		page.click('form[data-reply] input[value="B"]');
-		expect(page.one('[data-send-all]').textContent).toBe('Send 1 reply');
-		page.go('#tab-entries');
-		page.go(LINK);
-		expect(page.session()).toBe('one');
-		await page.back();
-		page.go('#tab-yours');
-		const radio = page.one('form[data-reply] input[value="B"]');
-		expect(radio instanceof page.window.HTMLInputElement && radio.checked).toBe(true);
-		page.click('[data-send-all]');
-		await vi.waitFor(() => {
-			expect(page.posts).toEqual(['/features/1/reply?question=comment%3A1']);
-		});
-		await page.close();
-	});
+	};
+	const PICK = 'form[data-reply] input[value="B"]';
+	const picked = (page: Awaited<ReturnType<typeof open>>) => {
+		const radio = page.one(PICK);
+		return radio instanceof page.window.HTMLInputElement && radio.checked;
+	};
+
+	it.each([1024, 390])(
+		'keeps a pick that is not sent through the Map and a Session at %i px, and sends it on return',
+		async (width) => {
+			built();
+			asks();
+			const page = await open('?group=yours', { width, more: { replies: true } });
+			page.go('#row-1');
+			page.click(PICK);
+			expect(page.one('[data-send-all]').textContent).toBe('Send 1 reply');
+			page.go('#tab-map');
+			page.go('#tab-entries');
+			page.go(LINK);
+			expect(page.session()).toBe('one');
+			await page.back();
+			page.go('#tab-yours');
+			expect(picked(page)).toBe(true);
+			page.click('[data-send-all]');
+			await vi.waitFor(() => {
+				expect(page.posts).toEqual(['/features/1/reply?question=comment%3A1']);
+			});
+			await page.close();
+		}
+	);
 
 	it('moves in the Transcript with the arrows while the focus is there, and steps the list with j and k', async () => {
 		built();
@@ -778,7 +825,243 @@ describe('the script over an open Session', () => {
 		await direct.close();
 	});
 
-	it.each([1440, 960, 390])(
+	it('leads a phone’s Back to the tab and to the same place in the list, after several tabs and several Sessions', async () => {
+		built();
+		const page = await open('?group=yours', { width: 390 });
+		page.scroll(420);
+		page.go('#row-1');
+		for (const tab of ['summary', 'details', 'map', 'entries']) page.go(`#tab-${tab}`);
+		for (const _ of [1, 2]) {
+			page.scroll(300);
+			page.go(LINK);
+			page.go('#session-after');
+			page.go('#session-after');
+			page.go('#session-before');
+			expect([page.session(), page.top()]).toEqual(['two', 0]);
+			await page.back();
+			expect([page.session(), page.tab(), page.top()]).toEqual([null, 'tab-entries', 300]);
+		}
+		await page.back();
+		expect([page.screen(), page.address()]).toEqual(['list', '?group=yours']);
+		expect([page.top(), page.focused()]).toEqual([420, 'row-1']);
+		await page.close();
+	});
+
+	it('leaves a person who goes back twice at once where they were in the list', async () => {
+		built();
+		const page = await open('?group=yours', { width: 390 });
+		page.scroll(420);
+		page.go('#row-1');
+		page.go('#tab-entries');
+		page.scroll(300);
+		page.go(LINK);
+		page.window.history.back();
+		page.window.history.back();
+		await vi.waitFor(() => {
+			expect(page.screen()).toBe('list');
+		});
+		// the tab they passed is drawn only now
+		page.event();
+		expect(page.tab()).toBe('tab-entries');
+		expect([page.top(), page.focused()]).toEqual([420, 'row-1']);
+		await page.close();
+	});
+
+	it('leads from a Session opened in a wide window to its tab and the list, once the window is a phone’s', async () => {
+		built();
+		const page = await open('?group=yours&feature=1&tab=entries');
+		page.go(LINK);
+		page.resize(390);
+		expect([page.screen(), page.session()]).toEqual(['open', 'one']);
+		await page.back();
+		expect([page.screen(), page.session(), page.tab()]).toEqual(['open', null, 'tab-entries']);
+		await page.back();
+		expect([page.screen(), page.address()]).toEqual(['list', '?group=yours']);
+		await page.close();
+	});
+
+	it('leads from another Feature’s Session back to the tab the person came from', async () => {
+		built();
+		transcribe('other', FIRST);
+		spent('other', 20, 5, { feature: '2' });
+		const page = await open('?group=yours&feature=1&tab=map&session=other', { width: 390 });
+		page.go('#session a[data-go]');
+		expect([page.address(), page.session()]).toEqual([
+			'?group=yours&feature=2&session=other',
+			'other'
+		]);
+		await page.back();
+		expect([page.screen(), page.address(), page.session()]).toEqual([
+			'open',
+			'?group=yours&feature=1&tab=map',
+			null
+		]);
+		await page.back();
+		expect(page.screen()).toBe('list');
+		await page.close();
+	});
+
+	it('keeps the tab, the Session, the chosen line and a pick as the phone is turned', async () => {
+		built();
+		asks();
+		const page = await open('?group=yours', { width: 390, more: { replies: true } });
+		const turn = () => {
+			page.resize(844);
+			page.resize(390);
+		};
+		page.go('#row-1');
+		page.click(PICK);
+		turn();
+		expect([page.screen(), page.tab(), picked(page)]).toEqual(['open', 'tab-yours', true]);
+		page.go('#tab-entries');
+		turn();
+		expect([page.screen(), page.tab()]).toEqual(['open', 'tab-entries']);
+		page.go(LINK);
+		page.click('#session a[data-at="call-1"]');
+		const place = page.one('#session');
+		const seen = vi.spyOn(page.one('#session a[data-at="call-1"]'), 'scrollIntoView');
+		turn();
+		expect([page.one('#session'), page.line(), page.address()]).toEqual([
+			place,
+			'call-1',
+			'?group=yours&feature=1&tab=entries&session=one&line=call-1'
+		]);
+		expect(seen).toHaveBeenCalledTimes(2);
+		// and the way back is as it was
+		await page.back();
+		page.go('#tab-yours');
+		expect(picked(page)).toBe(true);
+		await page.back();
+		expect(page.screen()).toBe('list');
+		await page.close();
+	});
+
+	it('goes on following a running Session as the phone is turned, and moves nobody who paused it', async () => {
+		running();
+		const page = await open('?group=building&feature=7&session=live', { width: 390 });
+		// the lines wrap elsewhere, so the end is further down
+		page.grow();
+		page.resize(844);
+		expect([page.follows(), page.top()]).toEqual([true, 4700]);
+		page.grow();
+		page.resize(900);
+		expect([page.follows(), page.top()]).toEqual([true, 5200]);
+		page.scroll(1000);
+		const heading = vi.spyOn(page.one('#session-name'), 'scrollIntoView');
+		page.resize(390);
+		expect([page.follows(), page.top()]).toEqual([false, 1000]);
+		expect(heading).not.toHaveBeenCalled();
+		await page.close();
+	});
+
+	it('gives the tabs, the links back, Before, After and Follow 44px to a finger', async () => {
+		built();
+		fileLogbook(root).write({
+			at: minutesAgo(30),
+			feature: '1',
+			kind: 'review',
+			axis: 'standards',
+			verdict: 'approve',
+			summary: null,
+			issues: []
+		});
+		running();
+		for (const width of [320, 390, 1024]) {
+			const tall = async (query: string, selectors: readonly string[]) => {
+				const page = await open(query, { width, finger: true });
+				for (const selector of selectors) {
+					const found = [...page.doc.querySelectorAll(selector)];
+					expect(found.length, selector).toBeGreaterThan(0);
+					for (const el of found)
+						expect(page.window.getComputedStyle(el).minHeight, selector).toBe('44px');
+				}
+				await page.close();
+			};
+			await tall('?group=yours&feature=1&tab=map', [
+				'#tabs [role="tab"]',
+				'.fy-tolist',
+				'#panel-map .lb-back a'
+			]);
+			await tall('?group=yours&feature=1&tab=map&session=two', [
+				'#session-back',
+				'#session-before',
+				'#session-after',
+				'#session .tx-results [role="tab"]'
+			]);
+			await tall('?group=building&feature=7&session=live', ['#follow']);
+		}
+	});
+
+	it('gives a Session a phone’s screen under its Feature’s title and state, with the links left to the Feature', async () => {
+		built();
+		for (const [width, links] of [
+			[390, 'none'],
+			[1024, 'flex']
+		] as const) {
+			const page = await open('?group=yours&feature=1&tab=map', { width });
+			// a Feature of the spec has no page elsewhere, so its links are put there
+			expect(page.style('#open-name').display).not.toBe('none');
+			page.go('[data-session]');
+			const list = page.doc.createElement('ul');
+			list.className = 'fy-links';
+			page.one('#open').append(list);
+			expect(page.window.getComputedStyle(list).display).toBe(links);
+			expect(page.style('.fy-at').display).not.toBe('none');
+			// one way back at a time
+			expect(page.style('.fy-tolist').display).toBe('none');
+			expect(page.style('.fy-sbar').position).toBe('sticky');
+			await page.close();
+		}
+	});
+
+	it('leaves motion out for a person who asked for less of it, in every tab and a Session', async () => {
+		running();
+		for (const at of [
+			'&tab=summary',
+			'&tab=map',
+			'&tab=entries',
+			'&tab=details',
+			'&session=live'
+		]) {
+			const moving = async (prefersReducedMotion: string) => {
+				const page = await open(`?group=building&feature=7${at}`, {
+					width: 390,
+					device: { prefersReducedMotion }
+				});
+				const moves = [...page.doc.querySelectorAll('#open, #open *')].filter((el) => {
+					const { animation } = page.window.getComputedStyle(el);
+					return animation !== '' && !animation.startsWith('none');
+				});
+				await page.close();
+				return moves.length;
+			};
+			expect(await moving('reduce'), at).toBe(0);
+			// the build in flight turns its mark on the Map for anyone else, so the check sees motion
+			if (at === '&tab=map') expect(await moving('no-preference')).toBeGreaterThan(0);
+		}
+	});
+
+	it('tells the open tab by its line in forced colours, and what Your move asks by its shape', async () => {
+		built();
+		asks();
+		const page = await open('?group=yours&feature=1&tab=entries', {
+			width: 390,
+			device: { forcedColors: 'active' }
+		});
+		const line = (el: Parameters<typeof page.window.getComputedStyle>[0]) =>
+			page.window.getComputedStyle(el).borderBottomColor;
+		for (const tab of page.doc.querySelectorAll('#tabs [role="tab"]'))
+			expect(line(tab), tab.id).toBe(tab.id === 'tab-entries' ? PALETTE.Highlight : PALETTE.Canvas);
+		expect(page.style('.fy-asks').backgroundColor).toBe(PALETTE.CanvasText);
+		page.go(LINK);
+		const results = page.one('#session .tx-results [role="tab"]');
+		expect(line(results)).toBe(PALETTE.Highlight);
+		results.setAttribute('aria-selected', 'false');
+		expect(line(results)).toBe(PALETTE.Canvas);
+		await page.close();
+	});
+
+	it.each([1440, 960, 390, 320])(
 		'has nothing at %i px that scrolls the page sideways',
 		async (width) => {
 			running();
@@ -795,6 +1078,8 @@ describe('the script over an open Session', () => {
 			expect([style('#open').minWidth, style('#session').minWidth]).toEqual(['0', '0']);
 			expect(style('#session .tx-pane').position).toBe('static');
 			expect(style('.fy-sbar').flexWrap).toBe('wrap');
+			// how a Tool call came out goes under its target where a phone has no room beside it
+			if (width <= 760) expect(style('#session .tx-call a').flexWrap).toBe('wrap');
 			await page.close();
 		}
 	);

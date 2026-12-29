@@ -17,6 +17,8 @@ interface OpenedSession {
 	readonly take: (event: unknown) => void;
 	// the address names another line of it now
 	readonly moved: () => void;
+	// the window has another width
+	readonly resized: () => void;
 	readonly stop: () => void;
 }
 
@@ -123,6 +125,9 @@ function factorySession(host: SessionHost): OpenedSession {
 		take,
 		moved: () => {
 			moved();
+		},
+		resized: () => {
+			following?.resized();
 		},
 		stop
 	};

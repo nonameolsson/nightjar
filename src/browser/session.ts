@@ -16,6 +16,8 @@ interface SessionPage {
 interface SessionPart {
 	// takes one event of the Session's stream (`sessionChanges` in src/ui.ts), which another stream may have brought
 	readonly take: (got: unknown) => void;
+	// the window has another width, so the lines wrap elsewhere: a page that follows goes to the end again
+	readonly resized: () => void;
 	readonly stop: () => void;
 }
 
@@ -223,6 +225,9 @@ function startSession(panels: HTMLElement, page: SessionPage): SessionPart | nul
 	};
 	const part: SessionPart = {
 		take,
+		resized: () => {
+			if (following) toEnd();
+		},
 		stop: () => {
 			isOver = true;
 			ended?.abort();

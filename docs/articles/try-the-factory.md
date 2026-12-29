@@ -91,7 +91,7 @@ After the last Feature, the page says that nothing waits on you. It also names w
 
 You can bookmark a group, an open Feature, one of its tabs, a part of its Map or a line of a Session, as each has an address of its own. The browser's Back button works too. The address of a Feature merged long ago still opens it, though the wall no longer has a window for it.
 
-**On a phone**, or in a narrow window, the open Feature has a screen of its own, and the other pages are behind **Menu**. See [Try the factory on your phone](phone.md#try-the-factory-on-your-phone).
+**On a phone**, or in a narrow window, the open Feature has a screen of its own, and so has a Session. Back leads from the Session to its tab, and from the Feature to the list. See [Try the factory on your phone](phone.md#try-the-factory-on-your-phone).
 
 ## Leave it open
 

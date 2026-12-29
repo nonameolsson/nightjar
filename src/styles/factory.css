@@ -239,6 +239,16 @@ body.factory { background: var(--bg); display: block; height: auto; min-height: 
 	.fy-tolist, .fy-jump { display: inline-flex; }
 	.fy-keys, .fy-atlist { display: none; }
 	.fy-twice { display: block; }
+	/* a Session is a screen of its own, over its Feature's: the title and the state over it give it the room, and the links wait on the Feature's own screen */
+	.fy-open:has(> .fy-session) > h2 { font-size: var(--text-xl); }
+	.fy-open:has(> .fy-session) > .fy-links { display: none; }
+	/* the row that stays in sight may take two lines here, and a place that is gone to stands under both */
+	.fy-session #session :is(li, a, h3, section) { scroll-margin-top: 108px; }
+	/* a Tool call's line wraps where how it came out has no room beside its target */
+	.fy-session #session .tx-call a, .fy-session #session .tx-fold summary { flex-wrap: wrap; row-gap: 0; }
+	.fy-session #session .tx-target:not(:empty) { min-width: 5rem; }
+	/* the Table is a block to a part here (phone.css) and scrolls no more, so a long word in it breaks */
+	.fy-open .lb-table td { min-width: 0; overflow-wrap: anywhere; }
 	/* the list and the open Feature are a screen each, which the page's script names (src/browser/factory.ts); without it the Feature stands under the list */
 	.factory > main[data-screen="open"] > :is(.fy-head, .fy-wall), .factory > main[data-screen="open"] .fy-side, .factory > main[data-screen="list"] .fy-open { display: none; }
 	/* the open Feature's screen has no head, save for the line that says the page is cut off */
@@ -259,11 +269,14 @@ body.factory { background: var(--bg); display: block; height: auto; min-height: 
 	.fy-keys { display: none; }
 }
 @media (pointer: coarse) {
-	.fy-row, .fy-links a, .fy-sbar a, .fy-session #session .sactions button.fact, .fy-open .tx-follow button, .fy-open .lb-body .lb-tabs [role="tab"], .fy-rest a, .fy-open :is(.move, .fy-acts, .fy-did) :is(a.act, button.act, button.fact), .fy-find > input { min-height: 44px; }
+	.fy-row, .fy-links a, .fy-sbar a, .fy-session #session .sactions button.fact, .fy-open .tx-follow button, .fy-session .verdict a, .fy-session .tx-jump a, .fy-session .tx-prompt summary, .fy-session .tx-results [role="tab"], .fy-open .lb-body .lb-tabs [role="tab"], .fy-rest a, .fy-open :is(.move, .fy-acts, .fy-did) :is(a.act, button.act, button.fact), .fy-find > input { min-height: 44px; }
 	.fy-reads summary, .fy-open .next > summary { min-height: 44px; }
 	/* a short link in a line of the open Feature (its pull request, a Ticket's number, a waiting Ticket's too, the change itself, the thread under a question's Choices) takes a finger's height too; one in the words of a spec keeps its line */
 	.fy-open :is(.dfacts, .dline, .fy-did, .more, .tickets, .lb-via) a:any-link:not(.act), .fy-read a:any-link:not(.act, .endat, .md a) { align-items: center; display: inline-flex; margin-block: 0; min-height: 44px; min-width: 44px; padding-block: 0; }
 	.fy-read .endat:any-link { line-height: 44px; }
+	/* the way back from a round to the whole Review, and Before and After, which are short words */
+	.fy-open .lb-back a { align-items: center; display: inline-flex; min-height: 44px; }
+	.fy-beside a { justify-content: center; min-width: 44px; }
 	/* 16px here, so a phone does not zoom in on a note */
 	.fy-open .lb-note-field textarea { font-size: var(--text-md); min-height: 44px; }
 }

@@ -2535,6 +2535,55 @@ describe('the script of the factory', () => {
 			await small.close();
 		});
 
+		it.each([390, 320])(
+			'has its tabs in one row at %i px, which scrolls inside itself and shows the open one whole',
+			async (width) => {
+				// a row as wide as the window less its gutters, over tabs that are wider together
+				const names = ['yours', 'summary', 'map', 'entries', 'details'] as const;
+				const WIDTHS = { yours: 190, summary: 88, map: 52, entries: 96, details: 74 };
+				vi.spyOn(DomElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+					this: DomElement
+				) {
+					const row = this.closest('#tabs');
+					const window = this.ownerDocument.defaultView;
+					if (row === null || window === null) return fromPartial({ left: 0, right: 0, top: 0 });
+					if (this === row) return fromPartial({ left: 12, right: window.innerWidth - 12, top: 0 });
+					const nth = names.findIndex((n) => this.id === `tab-${n}`);
+					const left =
+						12 - row.scrollLeft + names.slice(0, nth).reduce((sum, n) => sum + WIDTHS[n], 0);
+					return fromPartial({ left, right: left + WIDTHS[names[nth] ?? 'map'], top: 0 });
+				});
+				const page = await review(width);
+				const row = () => page.element('tabs');
+				expect(page.window.getComputedStyle(row()).overflowX).toBe('auto');
+				expect(page.window.getComputedStyle(row()).flexWrap).toBe('nowrap');
+				const inSight = (what: string) => {
+					const box = page.element(page.tab() ?? '').getBoundingClientRect();
+					expect(box.left, what).toBeGreaterThanOrEqual(12);
+					expect(box.right, what).toBeLessThanOrEqual(page.window.innerWidth - 12);
+				};
+				for (const name of [...names, ...[...names].reverse()]) {
+					page.press(`tab-${name}`);
+					expect(page.tab()).toBe(`tab-${name}`);
+					inSight(name);
+				}
+				// turned to a wide window and back, and over the list and back
+				page.press('tab-details');
+				page.resize(844);
+				row().scrollLeft = 0;
+				page.resize(width);
+				inSight('turned');
+				page.window.history.back();
+				expect(page.screen()).toBe('list');
+				row().scrollLeft = 0;
+				page.window.history.forward();
+				expect(page.screen()).toBe('open');
+				inSight('back from the list');
+				vi.restoreAllMocks();
+				await page.close();
+			}
+		);
+
 		it('opens the red check with the focus on it, from the button and from its address', async () => {
 			redCheck();
 			const draw = await drawn();
