@@ -252,7 +252,7 @@ Set `loneIssues: true` when your Tracker can tell whether an issue has sub-issue
 Each of these fills one part of [`nightjar ui`](articles/reference/cli.md#nightjar-ui). Without it, the page says what your Tracker cannot list.
 
 - `waitingOn(person)` lists the open Features assigned to `person` that wait on them, oldest first. Each has `signal: 'needsInfo'` or `'human'`, and `needsInfo` when it carries both.
-- `shelf(person, max)` gives `{ features, total }`: the open Features assigned to `person` with no Signal, last updated first. A stray ready counts as none. `total` counts those past `max` too.
+- `shelf(person, max)` gives `{ features, total }`: the open Features assigned to `person` with no Signal, last updated first. A stray ready counts as no Signal, and `total` counts those past `max` too.
 - `ticketCounts(ids)` gives a `Map` from each id to `{ total, closed }`, or to `null` when it cannot be read.
 - `readMany(ids, ask)` reads many items in a few calls, as a `Map` from id to `{ feature, standing, comments, tickets, featureOf }`. Without it, the page reads them one at a time, every minute.
 
@@ -282,11 +282,13 @@ To find a Source's Features, search for the text `nightjar:source=NAME`. Then re
 Nightjar makes a Feature that reports a red base ([ADR 0029](adr/0029-a-check-red-only-on-the-base-passes-and-the-base-is-run-to-tell.md)), and needs `createFeature` and `featuresFrom` for it. Two more methods keep it true. Without them it goes stale or stays open, and Nightjar says so.
 
 - `rewriteFeature(id, { title, body })` replaces the title and body, and nothing else.
-- `closeFeature(id)` closes the Feature as done, never as "not planned" or Removed. One that is already closed stays as it is. Leave its Tickets alone.
+- `closeFeature(id)` closes the Feature as done, never as "not planned" or Removed. Leave its Tickets alone, and a Feature that is already closed as it is.
 
 ### Run Explorations
 
-- `explorations(person)` lists the open items assigned to `person` that carry the explore Signal and not the working Signal, oldest first, as `{ id, title, createdAt }`. Any item will do, but not a pull request. Without it, [`--watch`](articles/reference/cli.md#nightjar-build) runs no Exploration, and [`nightjar doctor`](articles/reference/cli.md#nightjar-doctor) says `explore: not supported`.
+- `explorations(person)` lists the open items assigned to `person` that carry the explore Signal and not the working Signal, oldest first, as `{ id, title, createdAt }`. Any item will do, but not a pull request.
+
+  Without it, [`--watch`](articles/reference/cli.md#nightjar-build) runs no Exploration, and [`nightjar doctor`](articles/reference/cli.md#nightjar-doctor) says `explore: not supported`.
 - `referenced(id, max)` reads up to `max` items that the body or a comment of `id` refers to, as `{ id, title, body, comments }`. Without it, an Exploration still runs, with no referenced issues.
 
 For `referenced`, keep the order of first mention, the body before the comments, and give each item once. Do not follow what those items refer to. Skip one you cannot read, and read the next in its place.
@@ -319,8 +321,8 @@ When your Tracker refuses one of these, throw. Nightjar writes the refusal to th
 
 ### Say who Nightjar acts for
 
-- `owner` is a field, not a method. Set it to the person's login when `me` gives another one, as with a [Nightjar App](articles/nightjar-app.md). Nightjar then @mentions that person when a Feature waits on them.
-- `account()` gives `{ name, id }`: the name `me` gives, and your Tracker's own id for it, or `null`. A client of the run state compares by it. Without it, the client compares names.
+- `owner` is a field, not a method: set it to the person's login when `me` gives another one, as with a [Nightjar App](articles/nightjar-app.md). Nightjar then @mentions that person when a Feature waits on them.
+- `account()` gives `{ name, id }`: the name `me` gives, and your Tracker's own id for it, or `null`. A client of the run state compares by the id, or by name without it.
 
 ## Optional Code host methods
 
@@ -396,7 +398,9 @@ Add `feedback(pull)` and `reply(pull, feedbackId, body)`, and Nightjar answers c
 Give line comments, comments in the conversation, reviews with a body, and checks that failed or timed out. Leave these out:
 
 - **Nightjar's own words.** Skip whatever ends with the footer, whoever wrote it, as Nightjar often posts as the reviewer's own login. The older `_Built by Nightjar._` counts too.
-- **A resolved Review thread**, with every reply in it, until someone reopens it. Keep a trusted reply that [picks a Choice](#let-a-person-pick-a-choice). If your host cannot say whether a thread is resolved, throw.
+- **A resolved Review thread**, with every reply in it, until someone reopens it. Keep a trusted reply that [picks a Choice](#let-a-person-pick-a-choice).
+
+  If your host cannot say whether a thread is resolved, throw.
 
 A check's author is an app. Trust the ones in [`codeHost.trustedChecks`](articles/reference/factory-json.md#codehosttrustedchecks), as the GitHub Code host does.
 
@@ -410,7 +414,7 @@ It lists the open pull requests, draft or not, on this repo's own branches that 
 
 - `commits` holds those the base lacks, oldest first, each with its whole message, trailers too. Give each its `id`, the full hash, so the page can tell whether a red draft's [head commit is Nightjar's](articles/ui.md#failed-pull-checks).
 - `changesRequested` holds every review that requested changes, oldest first, with the same `id` and `trusted` as in `feedback`.
-- `headCommit` is the commit the branch points at on your host. When Nightjar answers no more requests for changes, its Status note names this commit. Leave it out and the note names none.
+- `headCommit` is the commit the branch points at on your host. When Nightjar answers no more requests for changes, its Status note names this commit, or none if you leave it out.
 
 The Settings page of [`nightjar ui`](articles/reference/cli.md#nightjar-ui) calls it too, with `nightjar-settings/`, to find an open pull request that [changes Repo settings](articles/ui.md#change-repo-settings). The next save goes into that one, and `body` must hold its whole description, as the page rewrites the list in it. Without `openPulls`, each save opens a new pull request.
 
@@ -480,11 +484,13 @@ Add `botPulls(prefixes)` for a [`botPulls` Source](articles/dependency-bots.md),
 
 - Leave out one from a fork, so that only someone with push access can start a build.
 - Give `checks` as in [`nightjarDrafts`](#fix-failed-pull-checks). A failed check with no `job`, `step` or `logTail` counts as one that never started, and makes no Feature.
-- Set `behind: true` when the base has commits the head lacks. Nightjar then waits until the branch is brought up to date. Leave it out when your host cannot tell.
+- Set `behind: true` when the base has commits the head lacks, and Nightjar waits until the branch is brought up to date. Leave it out when your host cannot tell.
 
 ### Read the host's checks and settings
 
-- `commitChecks(commit)` says what your host's checks say of one commit: `'passed'`, `'failed'`, `'pending'` or `'none'`. The report of a red base then says whether the failure is only on your machine. One red check is `'failed'`, even while others run.
+- `commitChecks(commit)` says what your host's checks say of one commit: `'passed'`, `'failed'`, `'pending'` or `'none'`. One red check is `'failed'`, even while others run.
+
+  The report of a red base then says whether the failure is only on your machine.
 - `pushProtection()` says whether your host refuses a push that holds a secret: `'yes'`, `'no'` or `'unknown'`. [`nightjar doctor`](articles/reference/cli.md#nightjar-doctor) warns on `'no'`.
 
 Both only read. Throw when the answer cannot be read, which Nightjar treats as not knowing.
