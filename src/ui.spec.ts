@@ -43,7 +43,11 @@ import {
 	logbookShown,
 	mapPart,
 	renderPanels,
+	sessionHeadPart,
 	sessionPage,
+	sessionResultsPart,
+	sessionShown,
+	sessionTranscriptPart,
 	startUi,
 	summaryPart,
 	templatePage,
@@ -6220,6 +6224,44 @@ describe('nightjar ui Session page', () => {
 				'Check red <small>fix round 2 of 3</small>'
 			);
 			expect(resultsOf(sessionPage(found))).toContain('Results <small>0</small>');
+		});
+
+		it('draws the head, the Transcript and the results each alone, as the page holds them', () => {
+			transcript('sess-1', [init, prompt('go'), assistant({ type: 'text', text: 'built' })]);
+			logged({ step: 'build', outcome: 'built' });
+			const found = defined(readSession(root, 'sess-1'), 'sess-1');
+			const book = [
+				{
+					at: minute(0),
+					feature: '261',
+					kind: 'checkRed' as const,
+					report: 'red',
+					round: 2,
+					rounds: 3,
+					session: 'sess-1'
+				}
+			];
+			const shown = sessionShown(found, NO_LINKS, { book });
+			const parts = {
+				head: String(sessionHeadPart(shown)),
+				transcript: String(sessionTranscriptPart(shown)),
+				results: String(sessionResultsPart(shown))
+			};
+			const page = String(sessionPage(found, NO_LINKS, { book }));
+			// in the page's order, and nothing of another part in any, by what each alone draws
+			const places = Object.values(parts).map((alone) => page.indexOf(alone));
+			expect(places).not.toContain(-1);
+			expect(places).toEqual([...places].sort((a, b) => a - b));
+			for (const [name, own] of [
+				['head', '<h1>Session <span>sess-1</span></h1>'],
+				['transcript', '<div class="tx-view">'],
+				['results', '<section class="tx-results"']
+			] as const)
+				expect(
+					Object.entries(parts).flatMap(([part, alone]) => (alone.includes(own) ? [part] : [])),
+					own
+				).toEqual([name]);
+			expect(Object.values(parts).join('')).not.toMatch(/<main|id="scroll"|class="pagebar"/);
 		});
 
 		it('gives a Session with no Passage its context and its results too', async () => {

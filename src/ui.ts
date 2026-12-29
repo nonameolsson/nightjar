@@ -410,12 +410,7 @@ import {
 	workflowMain,
 	workflowsMain
 } from './ui-workflows.js';
-import {
-	secretHider,
-	sessionPassages,
-	type PassagesOptions,
-	type SessionPassages
-} from './passages.js';
+import { secretHider, sessionPassages, type PassagesOptions } from './passages.js';
 import {
 	TRANSCRIPT_SCRIPT,
 	failuresLine,
@@ -438,7 +433,7 @@ import {
 	sessionActionsHtml,
 	takeBackAct
 } from './ui-session-actions.js';
-import { sessionContext, sessionResults, type CheckResult } from './session-context.js';
+import { sessionContext, sessionResults } from './session-context.js';
 import { contextHtml, resultsHtml, verdictHtml } from './ui-session-context.js';
 import { compareWith, triesOf } from './session-compare.js';
 import { pageMark, pacedRedraws } from './ui-redraw.js';
@@ -5846,7 +5841,7 @@ const REPLY_SCRIPT = browserScript('reply');
 // a Feature page that posts a person's call on a Tripwire, Keep this change or Undo it (docs/adr/0066)
 const TRIPWIRE_SCRIPT = browserScript('tripwire');
 
-// The Session page's own script: it follows a running Session, each event bringing the head again, which `swapIn` morphs in, and the whole Transcript view (src/browser/session.ts). It runs after the Transcript's script (TRANSCRIPT_SCRIPT), which selects a line and answers the keys.
+// The script that follows a running Session, each event bringing the head again, which `swapIn` morphs in, and what changed of the Transcript view (src/browser/session.ts). It runs after the Transcript's script (TRANSCRIPT_SCRIPT), which selects a line and answers the keys.
 const SESSION_SCRIPT = joinScripts(
 	serverValues({ two, elapsed, ago, viewPatched }),
 	browserScript('morph'),
@@ -6149,21 +6144,53 @@ function aliveHtml(alive: Alive): Html {
 	return html`<span class="alive">for <time data-since="${escape(alive.startedAt)}" datetime="${escape(alive.startedAt)}"${alive.wroteAt === null ? limit : ''}>${since(alive.startedAt, elapsed)}</time>${wrote}</span><span class="stuck" role="status" data-minutes="${minutes}"${quiet ? html` title="Nothing written to its Transcript for ${minutes} minutes or more"` : ''}>${stuck}</span>`;
 }
 
-// What `/sessions/<id>` shows above the Transcript: the header, which says running while the Session is followed, the Fleet's actions offered on its Build, the latest red Result, the line counting its failed Tool calls by class, the ledger's lines for it, and where it sits (its repo and branches, which Build and try it is, its model, and the links on from it). A fact `where` lacks is left out.
-function sessionHead(
+// That a Session is running, for how long, and when it last wrote; nothing on one that is not. `role` makes it a status on a page that follows it.
+function runningHtml(live: boolean, where: SessionWhere | null, role: Html = html``): Html {
+	if (!live) return html``;
+	const alive = where?.alive ?? null;
+	return html` <span class="state"${role}>running</span>${alive === null ? '' : aliveHtml(alive)}`;
+}
+
+// What a Session's page shows, worked out once from what the page read. Its head, its Transcript and its results are each drawn from it alone (`sessionHeadPart` and the ones after it), so a page may draw one and not the rest; the Session page and each event of its stream (`sessionUpdate`) are put together from the same ones.
+export function sessionShown(
 	session: SessionView,
-	links: Links,
-	live: boolean,
-	where: SessionWhere | null,
-	// the environment whose secrets the refused calls hide, as the Passages hide them
-	env: PassagesOptions['env'],
-	// the Fleet's actions on the Session's Build (`buildActions`)
-	actions: readonly FleetAction[] = [],
-	// what the check said of its work (`sessionResults`), whose latest red the head leads with
-	results: readonly CheckResult[] = [],
-	// its Passages, whose failed Tool calls the head counts by class under that red (`failuresLine`); left out, it counts none
-	found?: SessionPassages
-): Html {
+	links: Links = NO_LINKS,
+	{
+		live = false,
+		passages = { env: {}, check: [] },
+		where = null,
+		book = [],
+		actions
+	}: Pick<SessionPageOptions, 'live' | 'passages' | 'where' | 'book' | 'actions'> = {}
+) {
+	return {
+		session,
+		links,
+		live,
+		where,
+		// the environment whose secrets the refused calls hide, as the Passages hide them
+		env: passages.env,
+		// the Fleet's actions on the Session's Build (`buildActions`); undefined where the page writes nothing
+		actions,
+		// what the check said of its work, whose latest red the head leads with
+		results: sessionResults(book, session.id, passages.env),
+		// its Passages, whose failed Tool calls the head counts by class under that red
+		found: sessionPassages(session.transcript, passages)
+	};
+}
+type SessionShown = ReturnType<typeof sessionShown>;
+
+// The head alone, what `/sessions/<id>` shows above the Transcript: the header, which says running while the Session is followed, the Fleet's actions offered on its Build, the latest red Result, the line counting its failed Tool calls by class, the ledger's lines for it, and where it sits (its repo and branches, which Build and try it is, its model, and the links on from it). A fact `where` lacks is left out.
+export function sessionHeadPart({
+	session,
+	links,
+	live,
+	where,
+	env,
+	actions = [],
+	results,
+	found
+}: SessionShown): Html {
 	let runs: Html;
 	const last = session.runs.length - 1;
 	const hide = secretHider(env);
@@ -6185,17 +6212,52 @@ function sessionHead(
 		const running = where?.running ?? null;
 		runs = html`${running === null ? '' : runningRun(running, links)}<p class="empty">Its outcome and cost are recorded once it ends.</p>`;
 	} else runs = html`<p class="empty">No outcome or cost was recorded for this Session.</p>`;
-	const alive = live ? (where?.alive ?? null) : null;
-	const state = live
-		? html` <span class="state" role="status">running</span>${alive === null ? '' : aliveHtml(alive)}`
-		: '';
+	const state = runningHtml(live, where, html` role="status"`);
 	const sits = where === null ? '' : whereHtml(where, links);
 	const feature = where?.feature ?? null;
 	const act = feature === null ? '' : sessionActionsHtml(feature, actions, where?.review === true);
 	// the Fleet's actions stand on the heading's line, at its end, as the page's one move
 	// the id is in the heading, so a list of the page's headings says which Session it is
-	const failures = found === undefined ? '' : failuresLine(found);
-	return html`<header><h1>Session <span>${escape(session.id)}</span></h1>${state}${act}</header>${verdictHtml(results)}${failures}${runs}${sits}`;
+	return html`<header><h1>Session <span>${escape(session.id)}</span></h1>${state}${act}</header>${verdictHtml(results)}${failuresLine(found)}${runs}${sits}`;
+}
+
+// Where the selected line's detail stands: beside the Transcript, as on the Session page, or under the line it belongs to, on a page too narrow for a second pane
+export type LineDetail = 'beside' | 'under';
+
+// The Transcript alone: the timeline, and the pane with the selected line's detail
+export const sessionTranscriptPart = (
+	{ session, found }: Pick<SessionShown, 'session' | 'found'>,
+	detail: LineDetail = 'beside'
+): Html =>
+	transcriptView(found, session.runs, session.id, {
+		kind: 'chosen',
+		lines: `/sessions/${encodeURIComponent(session.id)}/lines/`,
+		under: detail === 'under'
+	});
+
+// The results alone: what the check said of the Session's work
+export const sessionResultsPart = ({ results }: Pick<SessionShown, 'results'>): Html =>
+	resultsHtml(results);
+
+// The Session's context, its Transcript and the results tab: what a running Session's page draws again on each push.
+const sessionView = (shown: SessionShown, detail?: LineDetail): Html =>
+	html`${contextHtml(sessionContext(shown.session.transcript, shown.env))}${sessionTranscriptPart(shown, detail)}${sessionResultsPart(shown)}`;
+
+// Follow, under the Transcript of a running Session and kept in view as the page scrolls: it says whether the page follows the end of the Transcript, and brings it back to following once paused.
+const FOLLOW_BAR = html`<p class="tx-follow" id="follow-bar"><button type="button" id="follow">Follow</button> <span id="follow-said" role="status">Following the end of the Transcript.</span></p>`;
+
+// A whole Session, as the Session page has it in its <main>, for any element of a page. A running one stands in the boxes its script fills again (src/browser/session.ts), with Follow under them. `open` is what leads on from it, between the head and the Transcript; a page that can write carries the place a press's result shows.
+export function sessionMain(
+	shown: SessionShown,
+	open: Html = html``,
+	detail: LineDetail = 'beside'
+): Html {
+	const head = sessionHeadPart(shown);
+	const view = sessionView(shown, detail);
+	const said = shown.actions === undefined ? '' : SESSION_ACTION_RESULT;
+	return shown.live
+		? html`<div id="session-head">${head}</div>${said}${open}<div id="session-view" class="live">${view}</div>${FOLLOW_BAR}`
+		: html`${head}${said}${open}${view}`;
 }
 
 // How `/sessions/<id>` draws a Session: `live` is a Session still being written, `copy` the command that opens a copy in Claude Code (null where Claude Code or the worktree no longer has it), `passages` what its Passages are read with, `where` which Build and repo it sits in (left out, the header says only what the ledger does), `book` its Feature's Logbook, oldest first, which the results tab reads for this Session's work (left out, the tab says it holds none), and `tries` the ledger lines of its work's other tries, newest first, which "Compare with…" lists (left out, it is not offered), and `actions` the Fleet's actions offered on its Build now, which its header holds (left out, the page writes nothing to the Tracker and carries neither the buttons nor their script).
@@ -6212,18 +6274,6 @@ export interface SessionPageOptions {
 	// the Feature's title, for the trail through its Logbook; left out, the trail names the Feature by its id
 	readonly title?: string;
 }
-
-// The Session's context, its Transcript (the timeline and the pane) and the results tab: what a running Session's page draws again on each push.
-const sessionView = (
-	session: SessionView,
-	passages: PassagesOptions,
-	found: SessionPassages,
-	results: readonly CheckResult[]
-): Html =>
-	html`${contextHtml(sessionContext(session.transcript, passages.env))}${transcriptView(found, session.runs, session.id, { kind: 'chosen', lines: `/sessions/${encodeURIComponent(session.id)}/lines/` })}${resultsHtml(results)}`;
-
-// Follow, under the Transcript of a running Session and kept in view as the page scrolls: it says whether the page follows the end of the Transcript, and brings it back to following once paused.
-const FOLLOW_BAR = html`<p class="tx-follow" id="follow-bar"><button type="button" id="follow">Follow</button> <span id="follow-said" role="status">Following the end of the Transcript.</span></p>`;
 
 // The command that opens a copy of the Session in Claude Code: a path, a resume id and flags, too long for a line of prose, so it stands as its own block under its label, wrapping anywhere, with the copy button beside the label.
 const resumeHtml = (command: string): Html =>
@@ -6248,39 +6298,32 @@ export function sessionPage(
 	// the trail starts at the view the link named, which `links` carries; its Logbook link keeps it
 	const trail = sessionTrail(where, featureTitle, links);
 	const open = html`${copy === null ? '' : resumeHtml(copy)}${compareHtml(session.id, tries)}`;
-	const results = sessionResults(book, session.id, passages.env);
-	const found = sessionPassages(session.transcript, passages);
+	const shown = sessionShown(session, links, {
+		live,
+		passages,
+		where,
+		book,
+		...(actions === undefined ? {} : { actions })
+	});
 	// how the Session stands, kept in sight in the strip the Transcript scrolls under: a running one opens at its end, past the line that counts its failures
-	const stands = html`<p class="bar-said" data-bar-said${failuresShort(found) === '' ? ' hidden' : ''}>${escape(failuresShort(found))}</p>`;
-	const head = sessionHead(session, links, live, where, passages.env, actions, results, found);
-	const view = sessionView(session, passages, found, results);
-	// a page that can write carries the place a press's result shows and the script that posts it
-	const said = actions === undefined ? '' : SESSION_ACTION_RESULT;
+	const short = failuresShort(shown.found);
+	const stands = html`<p class="bar-said" data-bar-said${short === '' ? ' hidden' : ''}>${escape(short)}</p>`;
+	const main = sessionMain(shown, open);
+	// a page that can write carries the script that posts a press
 	const acts = actions === undefined ? [] : [SESSION_ACTIONS_SCRIPT];
 	const title = `nightjar: Session ${session.id}`;
 	if (!live)
-		return sessionShell(
-			title,
-			html`${head}${said}${open}${view}`,
-			links,
-			[TRANSCRIPT_SCRIPT, ...acts],
-			counts,
-			trail,
-			{ place: 'session', from: `/sessions/${encodeURIComponent(session.id)}` }
-		);
-	return shell(
-		title,
-		html`Session`,
-		html`<div id="session-head">${head}</div>${said}${open}<div id="session-view" class="live">${view}</div>${FOLLOW_BAR}`,
-		links,
-		{
-			events: escape(`/sessions/${session.id}/events${queryOf(undefined, links.from)}`),
-			scripts: [MORPH_SCRIPT, TRANSCRIPT_SCRIPT, SESSION_SCRIPT, ...acts],
-			counts,
-			trail: html`${trail}${stands}`,
-			help: { place: 'session', from: `/sessions/${encodeURIComponent(session.id)}` }
-		}
-	);
+		return sessionShell(title, main, links, [TRANSCRIPT_SCRIPT, ...acts], counts, trail, {
+			place: 'session',
+			from: `/sessions/${encodeURIComponent(session.id)}`
+		});
+	return shell(title, html`Session`, main, links, {
+		events: escape(`/sessions/${session.id}/events${queryOf(undefined, links.from)}`),
+		scripts: [MORPH_SCRIPT, TRANSCRIPT_SCRIPT, SESSION_SCRIPT, ...acts],
+		counts,
+		trail: html`${trail}${stands}`,
+		help: { place: 'session', from: `/sessions/${encodeURIComponent(session.id)}` }
+	});
 }
 
 // One side of a compared pair: a Session, whether it is still running, and where it sits.
@@ -6346,11 +6389,7 @@ export function comparePage(
 				? html`<p class="empty">Its outcome and cost are recorded once it ends.</p>`
 				: ends;
 		const more = where === null ? '' : linksHtml(where, links, !samePull);
-		const alive = live ? (where?.alive ?? null) : null;
-		const state = live
-			? html` <span class="state">running</span>${alive === null ? '' : aliveHtml(alive)}`
-			: '';
-		return html`<section class="cmp-side" aria-labelledby="${id}-h"><header><h2 id="${id}-h">Session <a href="${sessionHref(session.id, links.from)}">${id}</a></h2>${state}</header><section class="run">${own === '' ? '' : html`<dl>${own}</dl>`}${runs}${more}</section><div class="cmp-tl">${compareTimeline(sessionPassages(session.transcript, passages), session.runs, session.id)}</div></section>`;
+		return html`<section class="cmp-side" aria-labelledby="${id}-h"><header><h2 id="${id}-h">Session <a href="${sessionHref(session.id, links.from)}">${id}</a></h2>${runningHtml(live, where)}</header><section class="run">${own === '' ? '' : html`<dl>${own}</dl>`}${runs}${more}</section><div class="cmp-tl">${compareTimeline(sessionPassages(session.transcript, passages), session.runs, session.id)}</div></section>`;
 	};
 	const both = joinHtml((facts[0] ?? []).filter(([name]) => isShared(name)).map(([, h]) => h));
 	const pullLink =
@@ -6393,7 +6432,9 @@ export function sessionUpdate(
 	passages: PassagesOptions = { env: {}, check: [] },
 	where: SessionWhere | null = null,
 	book: readonly LogbookEntry[] = [],
-	actions: readonly FleetAction[] = []
+	actions: readonly FleetAction[] = [],
+	// where the page that takes the events has a line's detail
+	detail: LineDetail = 'beside'
 ): SessionUpdate {
 	if (followed === null) {
 		return {
@@ -6403,13 +6444,31 @@ export function sessionUpdate(
 		};
 	}
 	const live = followed.state === 'going';
-	const results = sessionResults(book, followed.session.id, passages.env);
-	const found = sessionPassages(followed.session.transcript, passages);
+	const shown = sessionShown(followed.session, links, { live, passages, where, book, actions });
 	return {
 		// the head counts the failed Tool calls, so it changes as the Transcript grows
-		head: sessionHead(followed.session, links, live, where, passages.env, actions, results, found),
-		view: sessionView(followed.session, passages, found, results),
+		head: sessionHeadPart(shown),
+		view: sessionView(shown, detail),
 		done: !live
+	};
+}
+
+// What one event of a running Session says to the page's script (`take` in src/browser/session.ts): the head, and the view as a patch of the one the event before it brought.
+export interface SessionEvent {
+	readonly head: string;
+	readonly view: readonly (number | string)[];
+	readonly done: boolean;
+}
+
+// The events of one stream that carries a running Session, whichever page's it is: each update as what changed since the one before, the first of them whole, and null for one that says nothing new.
+export function sessionChanges(): (update: SessionUpdate) => SessionEvent | null {
+	let sent: SessionUpdate | null = null;
+	return (update) => {
+		if (sent !== null && !update.done && update.view === sent.view && update.head === sent.head)
+			return null;
+		const view = viewPatch(sent?.view ?? '', update.view);
+		sent = update;
+		return { head: update.head, view, done: update.done };
 	};
 }
 
@@ -7708,9 +7767,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		let cursor: FollowCursor | null = null;
 		let previous = '';
 		let done = false;
-		// the view this stream last sent, so the next sends only the pieces of it that changed (src/view-patch.ts)
-		let sent = '';
-		let head = '';
+		// each event sends only the pieces of the view that changed since the one before (src/view-patch.ts)
+		const changes = sessionChanges();
 		const passages = passagesOptions(at);
 		const render = () => {
 			if (done) return previous;
@@ -7727,11 +7785,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			if (followed !== null) cursor = followed.cursor;
 			done = update.done;
 			// nothing new: the same event as before, which is not sent again
-			if (previous !== '' && update.view === sent && update.head === head && !done) return previous;
-			const view = viewPatch(sent, update.view);
-			sent = update.view;
-			head = update.head;
-			previous = JSON.stringify({ head: update.head, view, done: update.done });
+			const event = changes(update);
+			if (event !== null) previous = JSON.stringify(event);
 			return previous;
 		};
 		listen(streamTo(req, res), `/sessions/${id}#${String(followers++)}`, render, {

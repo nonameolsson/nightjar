@@ -1,10 +1,11 @@
 {
-	// The factory: its own script with its presses, the post it shares with today's page, the picks and calls it takes as the Feature page does, the swap it takes an event with and the copy button (`factoryPage` in src/ui-factory.ts). The scripts of the Logbook's parts are checked beside them, so none claims a name the factory's own have.
+	// The factory: its own script with its presses, the post it shares with today's page, the picks and calls it takes as the Feature page does, the swap it takes an event with and the copy button (`factoryPage` in src/ui-factory.ts). The scripts of the Logbook's parts and of a Session's are checked beside them, so none claims a name the factory's own have.
 	"extends": "./tsconfig.json",
 	"compilerOptions": { "noEmit": true, "noCheck": false },
 	"include": [],
 	"files": [
 		"factory-values.d.ts",
+		"session-values.d.ts",
 		"morph.ts",
 		"shell.ts",
 		"fleet-post.ts",
@@ -14,6 +15,9 @@
 		"factory.ts",
 		"logbook.ts",
 		"map.ts",
-		"tabs.ts"
+		"tabs.ts",
+		"transcript.ts",
+		"session.ts",
+		"session-actions.ts"
 	]
 }

@@ -57,6 +57,16 @@ describe('transcriptView', () => {
 		expect(drawn(lines).match(/<article class="tx-detail"/g)).toHaveLength(2);
 	});
 
+	it('says of a pane that it stands under its line, only when asked to', () => {
+		const lines = [assistant([{ type: 'text', text: 'Reading the views.' }])];
+		const found = sessionPassages(lines, { env: {}, check: [] });
+		const paneOf = (page: string) => /<section id="tx-pane"[^>]*>/.exec(page)?.[0] ?? '';
+		expect(paneOf(transcriptView(found, [], 'sess-1', { kind: 'all', under: true }))).toContain(
+			' data-under>'
+		);
+		expect(paneOf(drawn(lines))).not.toContain('data-under');
+	});
+
 	it('says plainly when the Transcript has nothing to show yet', () => {
 		const page = drawn([JSON.stringify({ type: 'system', subtype: 'init' })]);
 		expect(page).toContain('The Transcript has nothing to show yet.');

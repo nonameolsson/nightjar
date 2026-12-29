@@ -7,7 +7,7 @@ import { fromPartial } from '@total-typescript/shoehorn';
 import { Element as DomElement, HTMLElement as DomHTMLElement, Window } from 'happy-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { withStyles } from './fakes/page-style.js';
-import { MORPH_SCRIPT } from './browser-script.js';
+import { browserScript, joinScripts, MORPH_SCRIPT, serverValues } from './browser-script.js';
 import { featureMarker } from './build.js';
 import { CAUSES } from './cause.js';
 import { FakeCodeHost } from './fakes/code-host.js';
@@ -30,6 +30,10 @@ import {
 	logbookShown,
 	mapPart,
 	renderPanels,
+	sessionChanges,
+	sessionMain,
+	sessionShown,
+	sessionUpdate,
 	startUi,
 	summaryPart
 } from './ui.js';
@@ -40,7 +44,12 @@ import { pullsView, watchPulls, type PullsView } from './ui-pulls.js';
 import { clock } from './ui-reads.js';
 import { SHELF_MAX } from './tracker.js';
 import { readUpcoming, type TrackerLists } from './ui-tracker.js';
+import { sessionPassages } from './passages.js';
+import type { SessionWhere } from './session-where.js';
+import { SESSION_ACTIONS_PART } from './ui-session-actions.js';
+import { TRANSCRIPT_SCRIPT, transcriptDetail } from './ui-transcript.js';
 import { factoryAsk, wallOf } from './ui-wall.js';
+import { viewPatched } from './view-patch.js';
 
 // the machine's own Claude login and its Pause never reach a page
 ownLogin();
@@ -2068,6 +2077,370 @@ describe('the script of the factory', () => {
 			expect(page.one('.wf-map').scrollLeft).toBe(240);
 			expect(page.one('#lb-entries details[data-key]').hasAttribute('open')).toBe(true);
 			expect(page.focused()).toBe('find');
+			await page.close();
+		});
+	});
+
+	// A Session's head, Transcript and two-press buttons started inside the open Feature by a page that is not the Session page: their scripts run in one scope with the factory's own, that element scrolls, the address keeps the line in its query, and a line's detail stands under it
+	describe('with a Session inside the open Feature', () => {
+		const said = (content: object) =>
+			JSON.stringify({ type: 'assistant', message: { content: [content] } });
+		const words = (text: string) => said({ type: 'text', text });
+		const reads = (id: string, file: string) =>
+			said({ type: 'tool_use', id, name: 'Read', input: { file_path: file } });
+		const result = (id: string, content: string) =>
+			JSON.stringify({
+				type: 'user',
+				message: { content: [{ type: 'tool_result', tool_use_id: id, content }] }
+			});
+		// two running Sessions, of Feature 1 and Feature 2
+		const FIRST = [words('Reading the log'), reads('a', 'a.ts'), result('a', 'one')];
+		const SECOND = [words('Writing the report'), reads('b', 'b.ts'), result('b', 'two')];
+		const viewOf = (id: string, transcript: readonly string[]) => ({
+			id,
+			runs: [],
+			lines: [],
+			transcript
+		});
+		const where = (feature: string): SessionWhere => ({
+			feature,
+			repo: 'o/app',
+			home: true,
+			base: 'main',
+			branch: `factory/${feature}`,
+			build: 1,
+			building: true,
+			attempt: null,
+			model: null,
+			effort: null,
+			commit: null,
+			pullUrl: null,
+			running: null,
+			review: false,
+			alive: {
+				startedAt: minutesAgo(5),
+				wroteAt: minutesAgo(1),
+				stuckMs: 600_000,
+				readAt: at.toISOString()
+			}
+		});
+		const HOLDER = `
+			const at = document.createElement('div');
+			at.id = 'session';
+			document.getElementById('open').append(at);
+			const line = () => new URLSearchParams(location.search).get('line');
+			const go = (to) => {
+				const query = new URLSearchParams(location.search);
+				if (to === null) query.delete('line');
+				else query.set('line', to);
+				history.replaceState(history.state, '', '?' + query.toString());
+			};
+			let session;
+			window.hold = (markup, events) => {
+				go(null);
+				if (events === null) delete at.dataset.events;
+				else at.dataset.events = events;
+				swapIn(at, markup);
+				startTranscript(at, {
+					named: line,
+					name: go,
+					follow: (moved, ended) => addEventListener('popstate', moved, { signal: ended })
+				});
+				startSessionActions(at);
+				session = startSession(at, {
+					box: () => at,
+					scrolls: (moved, ended) => at.addEventListener('scroll', moved, { signal: ended }),
+					named: () => line() !== null,
+					forget: () => go(null)
+				});
+			};
+			window.take = (event) => session.take(event);`;
+		const holding = async () => {
+			const draw = await drawn();
+			const page = open((q) => {
+				const { page: whole, main } = draw(q);
+				const end = '</script>\n</body>';
+				const scripts = joinScripts(
+					serverValues({ viewPatched }),
+					TRANSCRIPT_SCRIPT,
+					browserScript('session'),
+					SESSION_ACTIONS_PART
+				).source;
+				return { page: () => whole().replace(end, () => `${scripts}{${HOLDER}}${end}`), main };
+			}, '?group=yours&feature=1');
+			// each line's detail as the server gives it; `held` keeps the answers until they are let go
+			const transcripts = new Map<string, readonly string[]>();
+			const asked: string[] = [];
+			const held: (() => void)[] = [];
+			let holds = false;
+			const ticking = new Set<unknown>();
+			const fetch = page.window.fetch.bind(page.window);
+			const every = page.window.setInterval.bind(page.window);
+			const never = page.window.clearInterval.bind(page.window);
+			Object.assign(page.window, {
+				fetch: (url: string, init?: Parameters<typeof fetch>[1]) => {
+					const [, id = '', name = ''] = /^\/sessions\/([^/]+)\/lines\/(.+)$/.exec(url) ?? [];
+					if (id === '') return fetch(url, init);
+					asked.push(url);
+					const found = sessionPassages(transcripts.get(id) ?? [], { env: {}, check: [] });
+					const answer = {
+						ok: true,
+						text: () => Promise.resolve(String(transcriptDetail(found, [], id, name)))
+					};
+					if (!holds) return Promise.resolve(answer);
+					return new Promise((done) => {
+						held.push(() => done(answer));
+					});
+				},
+				// the clocks that run, each a second apart
+				setInterval: (then: () => void, ms: number) => {
+					const timer = every(then, ms);
+					ticking.add(timer);
+					return timer;
+				},
+				clearInterval: (timer: Parameters<typeof never>[0]) => {
+					ticking.delete(timer);
+					never(timer);
+				}
+			});
+			const el = page.element('session');
+			let height = 1000;
+			Object.defineProperties(el, {
+				scrollHeight: { get: () => height },
+				clientHeight: { value: 400 }
+			});
+			const one = (selector: string) => {
+				const found = page.doc.querySelector(`#session ${selector}`);
+				if (!(found instanceof page.window.HTMLElement)) throw new Error(`no ${selector}`);
+				return found;
+			};
+			// the stream that carries the Session, and what it has brought so far
+			let changes = sessionChanges();
+			const shown = (id: string) => page.doc.querySelector(`#session [data-at="${id}"]`);
+			return {
+				...page,
+				one,
+				el,
+				asked,
+				ticking,
+				shown,
+				hold: (id: string, feature: string, lines: readonly string[], events?: string) => {
+					transcripts.set(id, lines);
+					changes = sessionChanges();
+					const main = sessionMain(
+						sessionShown(viewOf(id, lines), NO_LINKS, {
+							live: true,
+							where: where(feature),
+							actions: ['stop']
+						}),
+						undefined,
+						'under'
+					);
+					page.window.eval(`hold(${JSON.stringify(main)}, ${JSON.stringify(events ?? null)})`);
+				},
+				// an event of the Session, brought by a stream that is not its own
+				take: (id: string, feature: string, lines: readonly string[], ends = false) => {
+					transcripts.set(id, lines);
+					height += 100;
+					const event = changes(
+						sessionUpdate(
+							{
+								session: viewOf(id, lines),
+								lines: [],
+								cursor: { start: null, given: lines.length },
+								state: ends ? 'ended' : 'going'
+							},
+							NO_LINKS,
+							undefined,
+							where(feature),
+							[],
+							['stop'],
+							'under'
+						)
+					);
+					page.window.eval(`take(${JSON.stringify(event)})`);
+				},
+				press: (selector: string, detail = 1) => {
+					page.click(`#session ${selector}`, detail);
+				},
+				scroll: (to: number) => {
+					el.scrollTop = to;
+					el.dispatchEvent(new page.window.Event('scroll'));
+				},
+				// the line selected, and what the pane says right under it
+				line: () => one('.tx-list a[aria-current="true"]').dataset.at,
+				under: () => {
+					const on = one('.tx-list a[aria-current="true"]');
+					const pane = (on.closest('.tx-words') ?? on).nextElementSibling;
+					if (pane.id !== 'tx-pane') return null;
+					return [...pane.querySelectorAll('.tx-detail')]
+						.filter((d) => !d.hasAttribute('hidden'))
+						.map((d) => d.getAttribute('data-at'));
+				},
+				follows: () => one('#follow-said').textContent.startsWith('Following'),
+				wait: () => {
+					holds = true;
+				},
+				letGo: () => {
+					holds = false;
+					for (const answer of held.splice(0)) answer();
+				}
+			};
+		};
+
+		it('runs beside the factory’s own scripts, with no clash, and takes its events from another stream', async () => {
+			const page = await holding();
+			// the page has the scripts and starts none of them itself
+			expect(page.element('session').innerHTML).toBe('');
+			page.hold('s-1', '1', FIRST);
+			expect([page.line(), page.follows(), page.el.scrollTop]).toEqual(['call-1', true, 1000]);
+			// it opens no stream of its own
+			expect(page.streams()).toEqual(['/factory/events?group=yours&feature=1']);
+			page.take('s-1', '1', [...FIRST, words('Now the report')]);
+			expect([page.line(), page.el.scrollTop]).toEqual(['passage-2', 1100]);
+
+			// Stop asks first, in the Session's own element, and posts once
+			page.press('[data-saction="stop"]');
+			expect(page.one('[data-saction="stop"]').textContent).toBe('Stop it?');
+			page.take('s-1', '1', [...FIRST, words('Now the report'), reads('c', 'c.ts')]);
+			expect(page.one('[data-saction="stop"]').textContent).toBe('Stop it?');
+			page.press('[data-saction="stop"]', 0);
+			await vi.waitFor(() => {
+				expect(page.one('[data-sresult]').textContent).toBe('Stopping');
+			});
+			expect(page.posts).toEqual(['/fleet/stop?feature=1']);
+
+			// the factory's own script still steps its list, and takes its stream
+			page.element('row-1').focus();
+			page.key('j');
+			expect(page.focused()).toBe('row-2');
+			await vi.waitFor(() => {
+				expect(page.streams()).toEqual(['/factory/events?group=yours&feature=2']);
+			});
+			page.event();
+			expect(page.opened()).toBe('2');
+			await page.close();
+		});
+
+		it('shows a line’s detail under its line, and moves it with the line', async () => {
+			const page = await holding();
+			page.hold('s-1', '1', FIRST);
+			await vi.waitFor(() => {
+				expect(page.under()).toEqual(['call-1']);
+			});
+			expect(page.asked).toEqual(['/sessions/s-1/lines/call-1']);
+			expect(page.one('#tx-pane').textContent).toContain('a.ts');
+			page.press('a[data-at="passage-1"]');
+			expect([page.line(), page.under()]).toEqual(['passage-1', ['passage-1']]);
+			// the pane is one, and stands inside the line's own item
+			expect(page.doc.querySelectorAll('#tx-pane')).toHaveLength(1);
+			expect(page.one('#tx-pane').closest('li')?.id).toBe('passage-1');
+			// Enter opens it with the focus in it, and Escape goes back to the line
+			page.press('a[data-at="call-1"]', 0);
+			expect(page.focused()).toBe('tx-pane');
+			page.key('Escape');
+			expect(page.doc.activeElement).toBe(page.one('a[data-at="call-1"]'));
+			page.key('ArrowUp');
+			expect([page.line(), page.under()]).toEqual(['passage-1', ['passage-1']]);
+			await page.close();
+		});
+
+		it('never shows another line’s detail under a line while its own is read, and keeps it as the Session goes on', async () => {
+			const page = await holding();
+			page.hold('s-1', '1', FIRST);
+			await vi.waitFor(() => {
+				expect(page.under()).toEqual(['call-1']);
+			});
+			page.wait();
+			page.take('s-1', '1', [...FIRST, words('Now the report')]);
+			page.press('a[data-at="call-1"]');
+			// read before, and read again since the event: what it said stays until the answer
+			expect(page.under()).toEqual(['call-1']);
+			page.press('a[data-at="passage-2"]');
+			expect(page.under()).toEqual([]);
+			page.letGo();
+			await vi.waitFor(() => {
+				expect(page.under()).toEqual(['passage-2']);
+			});
+			await page.close();
+		});
+
+		it('stands the detail of a line in a closed fold under the fold, and under the line once it opens', async () => {
+			const page = await holding();
+			page.hold('s-1', '1', [
+				...FIRST,
+				reads('b', 'b.ts'),
+				result('b', 'two'),
+				reads('c', 'c.ts'),
+				result('c', 'three')
+			]);
+			expect(page.line()).toBe('call-3');
+			const fold = page.one('.tx-fold > details');
+			expect(fold.nextElementSibling.id).toBe('tx-pane');
+			fold.setAttribute('open', '');
+			fold.dispatchEvent(new page.window.Event('toggle'));
+			expect(page.one('#tx-pane').closest('li')?.id).toBe('call-3');
+			await page.close();
+		});
+
+		it('pauses following on a chosen line or a scroll up of the box the page names, and Follow goes on', async () => {
+			const page = await holding();
+			page.hold('s-1', '1', FIRST);
+			page.press('a[data-at="passage-1"]');
+			expect(page.follows()).toBe(false);
+			// the address is the page's own, with the open Feature still in it and nothing after a `#`
+			expect(page.address()).toBe('?group=yours&feature=1&line=passage-1');
+			expect(page.window.location.hash).toBe('');
+			const more = [...FIRST, words('Now the report')];
+			page.take('s-1', '1', more);
+			expect(page.line()).toBe('passage-1');
+			page.press('#follow');
+			expect([page.line(), page.follows(), page.el.scrollTop]).toEqual(['passage-2', true, 1100]);
+			expect(page.address()).toBe('?group=yours&feature=1');
+			page.scroll(1100);
+			page.scroll(100);
+			expect(page.follows()).toBe(false);
+			page.press('#follow');
+			page.take('s-1', '1', more, true);
+			expect(page.one('#follow-bar').hidden).toBe(true);
+			expect(page.one('#session-view').classList.contains('live')).toBe(false);
+			await page.close();
+		});
+
+		it('leaves no selected line, timer, stream or listener of the first Session as a second takes its element', async () => {
+			const page = await holding();
+			const before = page.ticking.size;
+			page.wait();
+			page.hold('s-1', '1', FIRST, '/sessions/s-1/events');
+			page.press('a[data-at="call-1"]');
+			page.press('[data-saction="stop"]');
+			expect(page.follows()).toBe(false);
+			expect(page.ticking.size).toBe(before + 1);
+
+			page.hold('s-2', '2', SECOND, '/sessions/s-2/events');
+			expect([page.line(), page.follows()]).toEqual(['call-1', true]);
+			expect(page.ticking.size).toBe(before + 1);
+			expect(page.streams()).toEqual([
+				'/factory/events?group=yours&feature=1',
+				'/sessions/s-2/events'
+			]);
+			// what the first had asked for comes late, and is not shown under the second's line
+			page.letGo();
+			await vi.waitFor(() => {
+				expect(page.one('#tx-pane').textContent).toContain('b.ts');
+			});
+			expect(page.one('#tx-pane').textContent).not.toContain('a.ts');
+			// each press is heard once: twice would post twice
+			expect(page.one('[data-saction="stop"]').textContent).toBe('Stop');
+			page.press('[data-saction="stop"]', 0);
+			expect(page.posts).toEqual([]);
+			page.press('[data-saction="stop"]', 0);
+			expect(page.posts).toEqual(['/fleet/stop?feature=2']);
+			// a scroll moves only the second, and the address names only its line
+			page.press('a[data-at="passage-1"]');
+			expect(page.address()).toBe('?group=yours&feature=1&line=passage-1');
+			page.press('#follow');
+			expect(page.address()).toBe('?group=yours&feature=1');
 			await page.close();
 		});
 	});

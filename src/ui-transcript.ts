@@ -529,8 +529,10 @@ function details(
 }
 
 // How the pane is drawn: `all` holds every line's detail, hidden but the first; `chosen` holds only the first, and the page's script asks `lines` (`/sessions/<id>/lines/`) for a line's detail when it is selected, so a Transcript of hundreds of Tool calls is not drawn, nor sent again on each push of a running Session, in full.
-export type PaneDetails =
-	{ readonly kind: 'all' } | { readonly kind: 'chosen'; readonly lines: string };
+// `under` stands the pane under the line it belongs to, where the page's script puts it (`data-under`), instead of beside the timeline.
+export type PaneDetails = (
+	{ readonly kind: 'all' } | { readonly kind: 'chosen'; readonly lines: string }
+) & { readonly under?: boolean };
 
 // The timeline and the pane, or a plain line when the Transcript has nothing to show yet.
 export function transcriptView(
@@ -545,7 +547,8 @@ export function transcriptView(
 	const all = details(found, runs, session, first);
 	const shown = pane.kind === 'all' ? all : all.filter((d) => d.at === first);
 	const lines = pane.kind === 'all' ? '' : html` data-lines="${escape(pane.lines)}"`;
-	return html`<div class="tx-view">${timeline(found, runs)}<section id="tx-pane" class="tx-pane" role="region" aria-label="The selected line" tabindex="0"${lines}>${joinHtml(shown.map((d) => d.html))}</section></div>`;
+	const under = pane.under === true ? html` data-under` : '';
+	return html`<div class="tx-view">${timeline(found, runs)}<section id="tx-pane" class="tx-pane" role="region" aria-label="The selected line" tabindex="0"${lines}${under}>${joinHtml(shown.map((d) => d.html))}</section></div>`;
 }
 
 // One line's pane detail, shown, as `/sessions/<id>/lines/<passage-n|call-n>` serves it to the page's script; null for an address the Transcript has no line at.

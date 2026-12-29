@@ -247,6 +247,19 @@ describe('a followed Session page', () => {
 		expect(selected()).toBe('call-3');
 	});
 
+	it('keeps the selected line’s detail beside the Transcript, through a choice and an event', () => {
+		const { view, send } = follow([text('Reading'), read('a', 'a.ts')]);
+		const beside = () => {
+			const pane = element(view.querySelector('#tx-pane'));
+			return [pane.parentElement?.className, pane.previousElementSibling.className];
+		};
+		expect(beside()).toEqual(['tx-view', 'tx-timeline']);
+		element(view.querySelector('a[data-at="passage-1"]')).click();
+		expect(beside()).toEqual(['tx-view', 'tx-timeline']);
+		send([read('b', 'b.ts')]);
+		expect(beside()).toEqual(['tx-view', 'tx-timeline']);
+	});
+
 	it('opens paused at the line its address names', () => {
 		const { send, selected } = follow([text('Reading'), read('a', 'a.ts')], '#passage-1');
 		expect(selected()).toBe('passage-1');

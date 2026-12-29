@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createContext, runInContext } from 'node:vm';
+import { Window } from 'happy-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { featureMarker } from './build.js';
 import type { Build, BuildState } from './builds.js';
@@ -11,13 +12,22 @@ import { FakeCodeHost } from './fakes/code-host.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { fileSpend, ledgerPath, record } from './ledger.js';
 import { fileLogbook, type Decision } from './logbook.js';
-import { readSession } from './logbook-reader.js';
+import { readLogbook, readSession } from './logbook-reader.js';
 import { answerKey } from './step-state.js';
 import type { SessionWhere } from './session-where.js';
 import type { Entry } from './spend.js';
+import { readFactory } from './status-reader.js';
 import { StatusFile, type Building } from './status.js';
 import { stopsFolder, watchStops } from './stop-request.js';
-import { sessionPage, startUi, type Ui, type UiOptions } from './ui.js';
+import {
+	logbookMain,
+	sessionMain,
+	sessionPage,
+	sessionShown,
+	startUi,
+	type Ui,
+	type UiOptions
+} from './ui.js';
 import {
 	buildActions,
 	unansweredWhy,
@@ -25,7 +35,11 @@ import {
 	type FleetAction
 } from './ui-fleet-actions.js';
 import { NO_LINKS } from './ui-links.js';
-import { SESSION_ACTIONS_SCRIPT } from './ui-session-actions.js';
+import {
+	SESSION_ACTION_RESULT,
+	SESSION_ACTIONS_SCRIPT,
+	sessionActionsHtml
+} from './ui-session-actions.js';
 import type { SignalWriter } from './ui-tracker.js';
 import { readUpcoming } from './ui-tracker.js';
 import { defined } from './fakes/defined.js';
@@ -701,6 +715,179 @@ describe('the Session page’s script on a press', () => {
 		await gone.once();
 		expect(gone.out.textContent).toBe(`Could not take over: ${unansweredWhy(0)}`);
 		expect(gone.button.attributes.get('aria-disabled')).toBe('false');
+	});
+});
+
+// the same script in a simulated DOM, where a press, a key and the focus reach it as in a browser
+describe('the two-press buttons in a browser', () => {
+	const windows: Window[] = [];
+	afterEach(async () => {
+		await Promise.all(windows.splice(0).map((w) => w.happyDOM.close()));
+	});
+	// `run` is what the page's own script does after the buttons' script
+	const browse = (page: string, run = '') => {
+		const window = new Window({
+			url: 'http://127.0.0.1/',
+			settings: {
+				enableJavaScriptEvaluation: true,
+				suppressInsecureJavaScriptEnvironmentWarning: true
+			}
+		});
+		windows.push(window);
+		const posts: string[] = [];
+		Object.assign(window, {
+			fetch: (url: string) => {
+				posts.push(url);
+				return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) });
+			}
+		});
+		const { document } = window;
+		document.write(`<!doctype html><html>${page}</html>`);
+		window.eval(`${SESSION_ACTIONS_SCRIPT.source}${run}`);
+		const one = (selector: string) => {
+			const el = document.querySelector(selector);
+			if (!(el instanceof window.HTMLElement)) throw new Error(`the page has no ${selector}`);
+			return el;
+		};
+		const tap = (selector: string, detail = 0) => {
+			one(selector).dispatchEvent(
+				new window.MouseEvent('click', { bubbles: true, cancelable: true, detail })
+			);
+		};
+		return {
+			document,
+			posts,
+			one,
+			run: (js: string) => void window.eval(js),
+			// a click that leaves the focus where it is
+			tap,
+			// a click as a pointer (`detail` counts its clicks) or the keyboard (0) makes it
+			click: (selector: string, detail = 0) => {
+				one(selector).focus();
+				tap(selector, detail);
+			},
+			key: (key: string) => {
+				const e = new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+				document.activeElement.dispatchEvent(e);
+				return e.defaultPrevented;
+			},
+			// the head comes again, as a push draws it
+			redraw: (selector: string, markup: string) => {
+				one(selector).innerHTML = markup;
+				one(selector).dispatchEvent(new window.CustomEvent('head-drawn'));
+			}
+		};
+	};
+	const GO = 'button[data-saction="giveGo"]';
+	const ASIDE = '<button type="button" id="aside">Elsewhere</button>';
+	const inPanels = (main: string) => `<body><main id="panels">${main}</main>${ASIDE}</body>`;
+	const pages = {
+		'Session page': () => {
+			session('s-2', '2', 10);
+			const found = defined(readSession(root, 's-2'), 's-2');
+			const where: SessionWhere = {
+				feature: '2',
+				repo: 'o/app',
+				home: true,
+				base: 'main',
+				branch: 'factory/2',
+				build: 1,
+				building: false,
+				attempt: null,
+				model: null,
+				effort: null,
+				commit: null,
+				pullUrl: null,
+				running: null,
+				review: false
+			};
+			return inPanels(sessionMain(sessionShown(found, NO_LINKS, { where, actions: ['giveGo'] })));
+		},
+		'Logbook page': () => {
+			world();
+			return inPanels(
+				logbookMain(
+					readLogbook(root, '2'),
+					readFactory(root, { now: () => at, alive: () => true }),
+					undefined,
+					undefined,
+					undefined,
+					['giveGo']
+				)
+			);
+		}
+	};
+
+	it.each(['Session page', 'Logbook page'] as const)(
+		'counts a double-click as one press on the %s, and calls a press off on Escape, a click elsewhere and the focus leaving',
+		(name) => {
+			const page = browse(pages[name]());
+			const armed = () => page.one(GO).dataset['armed'] === 'true';
+			page.click(GO, 1);
+			page.click(GO, 2);
+			expect([armed(), page.posts]).toEqual([true, []]);
+			expect(page.key('Escape')).toBe(true);
+			expect(armed()).toBe(false);
+			// with nothing asked, Escape is the page's own again
+			expect(page.key('Escape')).toBe(false);
+			page.click(GO);
+			page.tap('#aside');
+			expect(armed()).toBe(false);
+			page.click(GO);
+			page.one('#aside').focus();
+			expect(armed()).toBe(false);
+			page.click(GO);
+			page.click(GO);
+			expect(page.posts).toEqual(['/fleet/giveGo?feature=2']);
+		}
+	);
+
+	// two elements of one page, each with a heading, the action and the place its result shows
+	const box = (id: string, feature: string) =>
+		`<section id="${id}"><h2 id="lb-status">${id}</h2>${sessionActionsHtml(feature, ['giveGo'])}${SESSION_ACTION_RESULT}</section>`;
+	const TWO = `<body data-holds-parts>${box('first', '1')}${box('second', '2')}${ASIDE}</body>`;
+	const start = (id: string) => `startSessionActions(document.getElementById('${id}'));`;
+
+	it('works inside the element it is given alone: its button, its result and its heading', async () => {
+		const page = browse(TWO, start('second'));
+		// the page says it starts its parts itself, so the first element's button is nobody's
+		page.click(`#first ${GO}`);
+		expect(page.one(`#first ${GO}`).dataset['armed']).toBeUndefined();
+		page.click(`#second ${GO}`);
+		expect(page.one(`#second ${GO}`).textContent).toBe('Give the Go?');
+		expect(page.one('#second [data-sasked]').textContent).toBe(
+			'Press again to give the Go, Escape to leave it'
+		);
+		// another element's button is elsewhere
+		page.tap(`#first ${GO}`);
+		expect(page.one(`#second ${GO}`).textContent).toBe('Give the Go');
+		page.click(`#second ${GO}`);
+		page.click(`#second ${GO}`);
+		await vi.waitFor(() => {
+			expect(page.one('#second [data-sresult]').textContent).toBe('Go given');
+		});
+		expect(page.one('#first [data-sresult]').textContent).toBe('');
+		expect(page.posts).toEqual(['/fleet/giveGo?feature=2']);
+		// the head comes without the button, whose focus goes to this element's heading
+		page.redraw('#second', '<h2 id="lb-status">second</h2>');
+		expect(page.document.activeElement).toBe(page.one('#second #lb-status'));
+	});
+
+	it('leaves nothing of the first as it starts again in the same element', async () => {
+		const page = browse(TWO, `window.again = () => { ${start('second')} }; again();`);
+		page.click(`#second ${GO}`);
+		page.click(`#second ${GO}`);
+		// the answer to the first one's press is still on its way
+		page.run('again()');
+		await new Promise((done) => setImmediate(done));
+		await new Promise((done) => setImmediate(done));
+		expect(page.one('#second [data-sresult]').hidden).toBe(true);
+		expect(page.posts).toHaveLength(1);
+		// one press asks and the next posts once, as one script hears them
+		page.click(`#second ${GO}`);
+		expect(page.posts).toHaveLength(1);
+		page.click(`#second ${GO}`);
+		expect(page.posts).toHaveLength(2);
 	});
 });
 
