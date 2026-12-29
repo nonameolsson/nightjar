@@ -161,7 +161,7 @@ Ticket #43: Moved from the login work to the login default: the login work is pa
 
 The reason is one of these:
 
-- a limit the login is paused on: Claude's usage limit, your [Usage reserve](learn/spending-and-waiting.md#the-usage-reserve-room-you-keep-for-yourself) or [paid overage](limits.md#paid-overage-past-your-plan);
+- a limit the login is paused on: Claude's usage limit, your [Usage reserve](learn/spending-and-waiting.md#the-usage-reserve-room-you-keep-for-yourself) or [paid overage](learn/spending-and-waiting.md#paid-overage-past-your-plan);
 - the login is signed out: it was when the run started, or it failed to authenticate since;
 - a login earlier in your list is free again.
 

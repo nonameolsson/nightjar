@@ -27,7 +27,7 @@ You don't need the file, and every key in it is optional. If the file is not val
 | --- | --- | --- |
 | `dailyUsd` | `60` | The most a run may spend in one repo in a day, in dollars. The run then pauses until midnight, your time. The spend is an estimate. |
 | `usageReserve` | none | How much of your Claude plan to keep for yourself, in percent, from `0` to `99`. With `20`, the run pauses when a usage limit is 80% used, until that limit resets. See [the Usage reserve](learn/spending-and-waiting.md#the-usage-reserve-room-you-keep-for-yourself). |
-| `useOverage` | `false` | Set it to `true` to let Nightjar go on past your plan, for extra money. Without it, the run pauses until your plan has room again. See [Paid overage](limits.md#paid-overage-past-your-plan). |
+| `useOverage` | `false` | Set it to `true` to let Nightjar go on past your plan, for extra money. Without it, the run pauses until your plan has room again. See [Paid overage](learn/spending-and-waiting.md#paid-overage-past-your-plan). |
 
 ### What a run builds, and how often it looks
 
@@ -96,14 +96,6 @@ A run that is going with [`--watch`](reference/cli.md#nightjar-build) picks up m
 
 [`--once`](reference/cli.md#nightjar-build) and [`nightjar <id>`](reference/cli.md#nightjar-build) read the file once, when they start.
 
-### End a pause early
-
-| The run paused on | To go on now |
-| --- | --- |
-| your daily limit | Raise `dailyUsd` to at least a dollar more than today's spend. |
-| your Usage reserve | Lower `usageReserve` until the limit has room again. |
-| paid overage | Set `useOverage` to `true`. The run then spends extra money. With `profiles`, it does so only [once no login is free](limits.md#paid-overage-past-your-plan). |
-
-No setting ends a pause on Claude's own usage limit, or on overage that is used up. Those wait for the reset.
+To end a pause with one of these keys, see [A Pause](learn/spending-and-waiting.md#a-pause-the-run-waits-and-loses-nothing).
 
 Next: [The Nightjar App](nightjar-app.md)

@@ -431,6 +431,7 @@
 		"the-day-and-tries-after-a-fault",
 		"the-review-and-the-draft",
 		"what-no-setting-changes",
+		"when-a-limit-is-reached",
 		"when-one-build-waits",
 		"when-the-run-pauses"
 	],
@@ -943,10 +944,12 @@
 		"a-pause-the-run-waits-and-loses-nothing",
 		"a-retry-the-build-tries-again-later",
 		"one-night-four-stops",
+		"paid-overage-past-your-plan",
 		"the-caps-on-a-ticket-what-one-ticket-may-spend",
 		"the-daily-limit-what-one-day-may-spend",
 		"the-usage-limit-what-your-claude-plan-allows",
 		"the-usage-reserve-room-you-keep-for-yourself",
+		"two-stops-that-need-you",
 		"what-it-may-spend-and-when-it-waits",
 		"what-it-unlocks"
 	],
@@ -1129,6 +1132,7 @@
 		"keep-the-login",
 		"run-unattended",
 		"see-which-login-a-session-runs-on",
+		"sign-in-again",
 		"use-more-than-one-claude-login",
 		"what-to-know-about-the-pool",
 		"when-a-login-is-signed-out",

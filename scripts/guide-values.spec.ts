@@ -133,11 +133,11 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 		`| Tries of a build a Passing fault stops (a Retry) | ${String(PASSING_TRIES)} (the next ${firstWait} min later, then ${secondWait} min) |`
 	],
 	[
-		'limits.md',
+		'troubleshooting.md',
 		'FIRST_WAIT_MS, WAIT_GROWTH',
-		`its next try comes ${firstWait} minutes later, then ${secondWait}.`
+		`tries the Feature again on its own, ${firstWait} and then ${secondWait} minutes later`
 	],
-	['limits.md', 'PASSING_TRIES', `The ${lastTry} passing fault in a row hands the Feature back`],
+	['troubleshooting.md', 'PASSING_TRIES', `If the ${lastTry} try fails too`],
 	[
 		'limits.md',
 		'DEFAULT_VERIFIER',

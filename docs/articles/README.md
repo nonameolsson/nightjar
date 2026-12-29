@@ -18,7 +18,7 @@ Nightjar builds your repo's Features while nobody is at the keyboard, and opens 
 - [One build, start to finish](learn/one-build.md): what happens between the Go and the draft, and why you can trust it
 - [Why a build stopped: the Cause](learn/the-cause.md): whose move it is when a Feature comes back to you
 - [Watching from afar](learn/watching.md): what happened while you were away, and what needs you
-- [What it may spend, and when it waits](learn/spending-and-waiting.md): what stops a run from burning money, and why it paused
+- [What it may spend, and when it waits](learn/spending-and-waiting.md): what stops a run from burning money, why it paused, and how to go on sooner
 - [Talk back on the draft](learn/talk-back.md): how Nightjar answers your review, and keeps its drafts green and mergeable
 - [The Review](learn/the-review.md): how the draft is read and fixed before you read it, with only your decisions left
 - [Is the check telling the truth?](learn/trusting-the-check.md): how a red check comes to be the Feature's fault, and a green one to prove something
@@ -41,7 +41,7 @@ Nightjar builds your repo's Features while nobody is at the keyboard, and opens 
 - [Run it](run.md): start a build, and follow along
 - [The draft pull request](pull-request.md): read the draft, or ask for changes on it
 - [Limits](limits.md): what a Ticket or a day may spend, and what no setting changes
-- [Run unattended](unattended.md): [`--watch`](reference/cli.md#nightjar-build) overnight, without the login expiring
+- [Run unattended](unattended.md): [`--watch`](reference/cli.md#nightjar-build) overnight, on one Claude login or several
 - [When the check is red](red-check.md): a check that fails on tests the Feature did not touch
 - [Proof](proof.md): each Ticket's new tests, shown to fail without the change
 - [Verifier](verifier.md): each acceptance criterion, tested by a spec Nightjar runs
