@@ -20,7 +20,7 @@ import { escape } from './html.js';
 import { fileSpend, record } from './ledger.js';
 import { readLogbook, readSession } from './logbook-reader.js';
 import { fileLogbook, type Decision, type Place } from './logbook.js';
-import { recordSent } from './ui-reply.js';
+import { recordSent, type SentReply } from './ui-reply.js';
 import { copyCommand } from './session-copy.js';
 import type { SessionWhere } from './session-where.js';
 import { folderFor, worktreesFor } from './worktree.js';
@@ -10368,6 +10368,59 @@ describe('the Feature page’s replies sent together', () => {
 		expect(answers.map((a) => a.status)).toEqual([200, 200, 200]);
 		expect(posted.sort()).toEqual(['comment:1', 'comment:2', 'comment:3']);
 		expect(reads).toBe(1);
+	});
+});
+
+// what is left on the draft pull request, on the map as on the Summary
+describe('the Feature page’s count of what a hand-back left', () => {
+	it('takes a question answered from the page off the map’s draft pull request', () => {
+		const book = fileLogbook(root);
+		const when = at.toISOString();
+		const write = (entry: Decision) => book.write({ at: when, feature: '8', ...entry });
+		const ask = (n: number) => ({
+			text: `Pick size ${String(n)}.`,
+			fix: 'person' as const,
+			question: `comment:${String(n)}`
+		});
+		write({ kind: 'buildStarted', by: 'go', branch: 'factory/8', workflow: null });
+		write({
+			kind: 'review',
+			axis: 'spec',
+			verdict: 'changes',
+			summary: null,
+			issues: [1, 2].map((n) => ({
+				file: 'src/a.ts',
+				problem: `Pick size ${String(n)}.`,
+				fix: 'person' as const,
+				axis: 'spec' as const
+			}))
+		});
+		write({ kind: 'pullOpened', url: 'https://github.com/o/app/pull/31', created: true });
+		write({
+			kind: 'handed',
+			to: 'human',
+			why: 'its Review left issues for a person to settle',
+			cause: 'review',
+			open: [ask(1), ask(2)]
+		});
+		const map = (sent: ReadonlyMap<string, SentReply>) =>
+			/<svg class="wm-svg"[^]*?<\/svg>/.exec(
+				logbookMain(
+					readLogbook(root, '8'),
+					readFactory(root, { alive: () => true }),
+					undefined,
+					undefined,
+					undefined,
+					['giveGo'],
+					undefined,
+					false,
+					true,
+					sent
+				)
+			)?.[0];
+		expect(map(new Map())).toContain('>2 questions ');
+		const answered = { said: 'A', letter: 'A', note: '', at: when };
+		expect(map(new Map([['comment:1', answered]]))).toContain('>1 question ');
 	});
 });
 
