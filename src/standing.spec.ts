@@ -276,6 +276,22 @@ describe('standingOf with what the Code host says of the pull request', () => {
 		expect(stands({ pull: merged(8), listed: true })).toBe('shelf');
 	});
 
+	it('does not call a merged Feature failed while the page cannot tell whether the Tracker lists it', () => {
+		const unread = { history: failed, listed: undefined };
+		expect(standingOf(input({ ...unread, pull: merged(3), now }))).toEqual({
+			standing: 'merged',
+			because: 'merged',
+			since: daysAgo(3),
+			pull: { url, at: daysAgo(3), state: 'merged' }
+		});
+		expect(standingOf(input({ ...unread, pull: merged(8), now }))).toBeNull();
+		// the Tracker lists it, so it is open and its failure is the person's to look into
+		expect(stands({ history: failed, pull: merged(3), listed: true })).toBe('waiting');
+		// a pull request that did not merge leaves the failure standing
+		expect(stands({ ...unread, pull: closed })).toBe('waiting');
+		expect(stands({ ...unread, pull: open })).toBe('waiting');
+	});
+
 	it('counts the 7 days from the moment given, and never hides a merge for want of a date', () => {
 		expect(standing({ pull: merged(3), listed: false })).toBe('merged');
 		const unreadable: PullFact = { state: 'merged', url, at: 'not a date' };
