@@ -98,20 +98,20 @@ Nightjar does not take its word. It runs your check on the branch as it stands:
 - **Green**: the Ticket counts as built, and the Build goes on to the next Ticket. The Status note and the draft pull request list it as built.
 - **Red**: the usual fix rounds run, and a round that changes a file makes the Ticket's ordinary commit. If the rounds change nothing, the Ticket comes back to you with the Cause Check failed.
 
-A Session that says it built the Ticket but changed no file, without answering already done, comes back to you with the Cause Out of reach. Its comment quotes what the Session said, so the reason is on the Ticket.
+A Session that says it built the Ticket but changed no file, without answering already done, comes back to you with the Cause Out of reach. The Feature's comment quotes what the Session said, so the reason is there.
 
 <details>
 <summary>What Nightjar records for an already-done Ticket</summary>
 
 - A commit with no change in it. It carries the usual `Factory-Ticket` and `Factory-Session` trailers, and its message holds the Session's summary and its evidence.
 - The [Logbook](../logbook.md) lists the Ticket as built, and says "already done on the branch".
-- A Ticket handed back after a red check: its comment quotes what the Session said and its evidence.
+- A Ticket handed back after a red check: the Feature's comment quotes what the Session said and its evidence.
 
 </details>
 
 ## Where you see the Cause
 
-- **On your Tracker**: the Status note names it under its headline, with a hidden line that keeps its key for tools.
+- **On your Tracker**: Nightjar's comment ends with a link to the Article on it. The Status note keeps its key in a hidden line for tools.
 - **In [`nightjar ui`](../reference/cli.md#nightjar-ui)**: each Feature that waits on you leads with its Cause, grouped by family ([Your move](../ui.md#your-move)).
 
 <details>

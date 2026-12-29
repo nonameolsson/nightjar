@@ -42,6 +42,8 @@ import {
 	questionsNote,
 	ticketsWords,
 	unfoldedDetails,
+	alsoAsked,
+	withAlso,
 	type TicketsFacts
 } from './hand-back.js';
 import {
@@ -140,6 +142,9 @@ const handedBack = (handed: readonly LeftTicket[], lone = false): TicketsFacts =
 	lone,
 	signals: DEFAULT_SIGNAL_NAMES
 });
+
+// what a run that ends on a fault or a refused push asks for the Ticket it handed back before
+const ALSO = alsoAsked(handedBack([handedFor('4', 'budget')]));
 
 const QUESTIONS = { issues: [QUESTION, QUESTION], end: { kind: 'person' } } as const;
 const GUARDED: HandBackStep = {
@@ -413,6 +418,44 @@ const STOPS: readonly {
 		stop: 'an interrupted run that handed a Ticket back',
 		cause: 'stranded',
 		words: strandedWords(handedBack([handedFor('4', 'budget')]))
+	},
+	{
+		stop: 'a fault after a Ticket was handed back',
+		cause: 'unknown',
+		words: withAlso(
+			faultWords({
+				signals: DEFAULT_SIGNAL_NAMES,
+				where: 'while building Ticket #5',
+				reason: 'the disk is full'
+			}),
+			ALSO
+		)
+	},
+	{
+		stop: 'passing faults that ran out of tries after a Ticket was handed back',
+		cause: 'passing',
+		words: withAlso(passingWords({ signals: DEFAULT_SIGNAL_NAMES, tries: 3, also: true }), ALSO)
+	},
+	{
+		stop: 'a branch that moved after a Ticket was handed back',
+		cause: 'conflict',
+		words: withAlso(
+			branchMovedWords({ side: 'factory/1-side', signals: DEFAULT_SIGNAL_NAMES }),
+			ALSO
+		)
+	},
+	{
+		stop: 'a secret found after a Ticket was handed back',
+		cause: 'secretFound',
+		words: withAlso(
+			secretFoundWords({
+				host: 'GitHub',
+				spots: [{ file: 'config.ts', line: 12 }],
+				branch: 'factory/1',
+				signals: DEFAULT_SIGNAL_NAMES
+			}),
+			ALSO
+		)
 	},
 	{
 		stop: 'several steps: Tickets left for a person, for every reason',
@@ -850,6 +893,24 @@ describe('ticketsWords', () => {
 		expect(words.move).toBe('Make this issue smaller, or let Nightjar try again');
 		expect(words.lines.at(-1)).toMatch(/^Swap the label `needs-info` for `factory-go`\./);
 		expect(words.lines.join(' ')).not.toContain('ready-for-agent');
+	});
+
+	it('asks beside another stop only for the Tickets whose hand-back is known, and for the feedback a round left', () => {
+		const left = handedBack([handedFor('4', 'budget')]);
+		const facts = { ...left, waiting: [...left.waiting, waits('5', 'not reached')] };
+		const thrown = thrownAwayWords({ pull: PULL, signals: DEFAULT_SIGNAL_NAMES, left: 1 });
+		expect(alsoAsked(facts, thrown)).toEqual([
+			'Make Ticket #4 smaller or clearer, as Nightjar reached its time limit on it. Saved work: `factory/1-attempt-4`.',
+			'On #4, swap the label `needs-info` for `ready-for-agent`.',
+			`Reply to 1 comment on ${LINK}, as Nightjar's change for it was thrown away.`
+		]);
+		expect(alsoAsked(handedBack([]))).toEqual([]);
+	});
+
+	it('says nothing is wrong with the Feature after passing faults only when no Ticket was handed back', () => {
+		const facts = { signals: DEFAULT_SIGNAL_NAMES };
+		expect(passingWords(facts).why).toContain('Nothing is wrong with the Feature');
+		expect(passingWords({ ...facts, also: true }).why).not.toContain('Nothing is wrong');
 	});
 
 	it('names what an interrupted run handed back before it ended', () => {

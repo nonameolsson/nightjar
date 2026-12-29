@@ -7,6 +7,7 @@ import { runCheck, type RunCheck } from './check.js';
 import type { Ready } from './checks.js';
 import { codingAgent, pauseFacts, type CodingAgent, type ExploreOutcome } from './coding-agent.js';
 import { DEFAULT_EXPLORE, serveReadyMs } from './config.js';
+import { foldedWriteUp } from './exploration-fold.js';
 import { footer } from './footer.js';
 import { fingerprinter, type Fingerprinter, type FingerprintSetup } from './fingerprint.js';
 import type { Env } from './git.js';
@@ -85,7 +86,7 @@ export function explorationText(a: ExploreAnswer, signals: SignalNames): string 
 	const body = [
 		cause,
 		`### What you can do\n\n${listed(exploredStep(signals, a.fix !== ''), () => '-')}`,
-		`<details>\n<summary>Reproduction, probable fix and side effects</summary>\n\n${rest}\n\n</details>`
+		foldedWriteUp(rest)
 	].join('\n\n');
 	return `${body}${footer('explore')}\n\n${EXPLORATION_MARKER}`;
 }

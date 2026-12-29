@@ -84,9 +84,9 @@ If that run is no longer going, remove `~/.nightjar/run.lock` and start again. [
 
 ## When Nightjar needs you
 
-If Nightjar can't finish a Ticket, it hands it back with a Signal and a comment that ends with a Next step: see [Signals and the Go](learn/signals-and-the-go.md#needs-info-and-needs-a-person-nightjar-hands-it-back).
+If Nightjar can't finish a Ticket, it hands it back with a Signal. One comment on the Feature names the Ticket, says why it stopped and lists what to do. A question about a Ticket is asked on that Ticket instead. See [Signals and the Go](learn/signals-and-the-go.md#needs-info-and-needs-a-person-nightjar-hands-it-back).
 
-To hand it back: answer in a comment on the Ticket, swap its [`needs-info`](reference/signals.md#needs-info) (or [`ready-for-human`](reference/signals.md#ready-for-human)) for [`ready-for-agent`](reference/signals.md#ready-for-agent), then take [`needs-info`](reference/signals.md#needs-info) off the Feature and give it the Go. The next run picks up on the same branch and pull request.
+To hand it back: do what the comment says, or answer the question on the Ticket. Then, on the Ticket, swap its [`needs-info`](reference/signals.md#needs-info) (or [`ready-for-human`](reference/signals.md#ready-for-human)) for [`ready-for-agent`](reference/signals.md#ready-for-agent), then take [`needs-info`](reference/signals.md#needs-info) off the Feature and give it the Go. The next run picks up on the same branch and pull request.
 
 In [`nightjar ui`](reference/cli.md#nightjar-ui), a Feature handed back with its draft open shows under **Pull request**, since that is where you act. **Your move** on Today still lists it, unless it was handed back for [a merge conflict that is gone](ui.md#when-a-merge-conflict-is-gone).
 

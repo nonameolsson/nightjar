@@ -225,7 +225,7 @@ describe('nightjar FEATURE', () => {
 		expect(calls()).not.toMatch(/labels\[\]=needs-info/);
 		// the Status note says it, and nothing else is posted (docs/adr/0073)
 		expect(calls()).toMatch(
-			/\*\*Paused\*\* until \w+ \d{1,2} \w+ \d\d:\d\d: Nightjar stopped on a passing fault while setting up the Feature \(try 1 of 3\): gh could not list the sub-issues/
+			/\*\*Paused until \w+ \d{1,2} \w+ \d\d:\d\d:\*\* Nightjar stopped on a passing fault while setting up the Feature \(try 1 of 3\): gh could not list the sub-issues/
 		);
 		expect(calls()).not.toMatch(/comments -f body=\*\*Paused\*\*/);
 		const status = z

@@ -89,8 +89,10 @@ A Ticket blocked by another Feature's Ticket waits until that Ticket closes, whi
 
 ## A Ticket came back with `needs-info`
 
-1. Read Nightjar's comment on the Ticket. It ends with a **Next step**.
-2. If the agent asked a question, answer it in a comment. If [the check stayed red](#the-check-stayed-red-after-a-ticket), fix it on the branch.
+Nightjar's one comment on the Feature names the Ticket and says why it stopped. A question is asked on the Ticket itself.
+
+1. Open the comment from the Feature's Status note, which links it.
+2. Do what it says: answer the question, or change the Ticket as it asks.
 3. Take [`needs-info`](reference/signals.md#needs-info) off the Ticket and put [`ready-for-agent`](reference/signals.md#ready-for-agent) back.
 4. Give the Feature the Go again.
 

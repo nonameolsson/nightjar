@@ -442,6 +442,32 @@ function leftLines(
 	};
 }
 
+// What a run that ends on something else, such as a fault or a refused push, still asks of the person: the Tickets handed back that wait on them, each with why and where its attempt is, and a Feedback round thrown away (`thrownAway`, its comment's words). None of these has a comment of its own (docs/adr/0073).
+export function alsoAsked(left: TicketsFacts, thrownAway?: HandBackWords): string[] {
+	const waiting = left.waiting.filter((w) => left.handed.some((h) => h.id === w.id));
+	const { asks, swaps } = leftLines({ ...left, waiting, waits: [] }, left.signals, left.lone);
+	const reply =
+		thrownAway === undefined
+			? []
+			: [`${thrownAway.move}, as Nightjar's change for it was thrown away.`];
+	return [...asks, ...swaps, ...reply];
+}
+
+// A comment's words with what else the run asks, before the step that restarts the Feature.
+export function withAlso(words: HandBackWords, also: readonly string[]): HandBackWords {
+	if (also.length === 0) return words;
+	// one option hands the Feature back, so what comes before that swap stands after them all
+	if (words.kind === 'options') {
+		const after = `First: ${also.join(' ')}`;
+		return { ...words, after: words.after === undefined ? after : `${words.after} ${after}` };
+	}
+	return {
+		...words,
+		kind: 'steps',
+		lines: [...words.lines.slice(0, -1), ...also, ...words.lines.slice(-1)]
+	};
+}
+
 // The step of a stop: what the check or the Tickets left waiting ask, its first sentence in bold.
 function stopLine(_step: HandBackStep, { stop, pull, signals, lone }: StepsFacts): string {
 	const read = `**Read why Nightjar stopped** in ${pullLink(pull)}.`;
@@ -661,15 +687,19 @@ export function setupWords(facts: SetupFacts): HandBackWords {
 	};
 }
 
-// A passing fault that the run no longer tries again by itself. `tries`: how many in a row stopped on one, when they ran out.
+// A passing fault that the run no longer tries again by itself. `tries`: how many in a row stopped on one, when they ran out. `also`: the run asks something of the Feature too, so nothing says it is not at fault.
 export function passingWords(
-	facts: Pick<BuiltFacts, 'signals'> & { readonly tries?: number; readonly revisit?: boolean }
+	facts: Pick<BuiltFacts, 'signals'> & {
+		readonly tries?: number;
+		readonly revisit?: boolean;
+		readonly also?: boolean;
+	}
 ): HandBackWords {
-	const { tries, revisit = false } = facts;
+	const { tries, revisit = false, also = false } = facts;
 	const failed = tries === undefined ? '' : `, and ${String(tries)} tries in a row failed`;
 	return {
 		move: 'Restart this when the network is back',
-		why: `The network or a service Nightjar needs was down${failed}. Nothing is wrong with the Feature, and the work so far is saved.`,
+		why: `The network or a service Nightjar needs was down${failed}. ${also ? 'The' : 'Nothing is wrong with the Feature, and the'} work so far is saved.`,
 		kind: 'plain',
 		lines: [restartStep(facts, 'continues where it stopped', revisit)]
 	};

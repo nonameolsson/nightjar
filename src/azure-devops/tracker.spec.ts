@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { ticketGosOf } from '../go-move.js';
+import { EXPLORATION_MARKER, explorationText } from '../explore.js';
 import { handBackCommentText, setupWords } from '../hand-back.js';
 import { notBuildingOf } from '../not-building.js';
 import { DEFAULT_SIGNAL_NAMES } from '../signals.js';
@@ -88,6 +89,30 @@ describe('AzureBoardsTracker', () => {
 		expect(posted).not.toContain('<details>');
 		expect(posted).toContain('**Details**\n\n```\nnpm ERR! network\n```');
 		expect(posted.indexOf('**Details**')).toBeGreaterThan(posted.indexOf('Why Nightjar stops'));
+	});
+
+	it("posts an Exploration's write-up with no fold tags, all of it under its headings", async () => {
+		const { ado, tracker } = setUp();
+		const id = ado.workItem({ type: 'Product Backlog Item', title: 'A bug' });
+		const text = explorationText(
+			{
+				cause: 'The cache is keyed by title.',
+				ruledOut: [],
+				reproduction: { steps: ['Save it twice'], failingTest: null },
+				fix: 'Key it by id.',
+				sideEffects: [],
+				confidence: 'high',
+				reversible: true,
+				blastRadius: []
+			},
+			DEFAULT_SIGNAL_NAMES
+		);
+		await tracker.comment(String(id), text);
+		const [posted = ''] = (await tracker.comments(String(id))).map((c) => c.body);
+		expect(posted).not.toMatch(/<\/?(?:details|summary)>/);
+		expect(posted).toContain('### Reproduction\n\n1. Save it twice');
+		expect(posted).toContain('### Probable fix\n\nKey it by id.');
+		expect(posted).toContain(EXPLORATION_MARKER);
 	});
 
 	it('counts a Feature in two calls however many Tickets it has, and looks up no blockers', async () => {

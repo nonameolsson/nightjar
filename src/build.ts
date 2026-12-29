@@ -192,7 +192,9 @@ import {
 import type { Failure } from './session.js';
 import {
 	blockedWords,
+	alsoAsked,
 	branchMovedWords,
+	withAlso,
 	conflictWords,
 	contractWords,
 	goRefusedWords,
@@ -2268,8 +2270,20 @@ class FeatureRun {
 			place: this.place,
 			tickets: this.listed(),
 			session: this.session,
-			pull: this.pullUrl
+			pull: this.pullUrl,
+			also: this.alsoAsked()
 		};
+	}
+
+	// What the run asks of the person besides what ends it, for an end that is no outcome of the build: a fault, or a push the Code host refused.
+	private alsoAsked(): readonly string[] {
+		try {
+			const left = this.ticketsFacts(this.leftFacts(waiting(this.tickets, this.built)));
+			return alsoAsked(left, this.feedbackHand?.ask.words);
+		} catch {
+			// the Logbook itself may be the fault
+			return [];
+		}
 	}
 
 	// The Tickets built so far in Build order, which a Review round and a Step are given as written. None for a Lone issue, which is its own Ticket and whose body the Feature holds.
@@ -4390,15 +4404,20 @@ class FeatureRun {
 		if (pushed.kind === 'diverged') {
 			const { side, secret } = pushed;
 			const branch = this.tree.at.branch;
-			branchMovedHappened(this.deps, id, branch, side, this.setup.signals, secret);
+			const also = this.alsoAsked();
+			branchMovedHappened(this.deps, id, branch, side, this.setup.signals, secret, also);
 			// the Feature is now with a person, with no Go even when the run paused
 			const url = this.pullUrl ?? undefined;
 			await this.letGo(
 				secret === undefined
-					? this.askEnd('human', branchMovedAsk(this.setup.signals, branch, side, url), 'conflict')
+					? this.askEnd(
+							'human',
+							branchMovedAsk(this.setup.signals, branch, side, url, also),
+							'conflict'
+						)
 					: this.askEnd(
 							'human',
-							secretFoundAsk(this.setup.signals, branch, secret, url),
+							secretFoundAsk(this.setup.signals, branch, secret, url, also),
 							'secretFound'
 						)
 			);
@@ -7380,12 +7399,13 @@ function branchMovedHappened(
 	branch: string,
 	side: string,
 	signals: SignalNames,
-	secret?: FoundSecret
+	secret?: FoundSecret,
+	also: readonly string[] = []
 ): void {
-	const words =
+	const { words } =
 		secret === undefined
-			? branchMovedWords({ side, signals })
-			: secretFoundWords({ ...secret, branch, signals });
+			? branchMovedAsk(signals, branch, side, undefined, also)
+			: secretFoundAsk(signals, branch, secret, undefined, also);
 	deps.status.happened({
 		kind: 'needs-info',
 		feature,
@@ -7409,12 +7429,13 @@ function secretFoundAsk(
 	signals: SignalNames,
 	branch: string,
 	secret: FoundSecret,
-	pull?: string
+	pull?: string,
+	also: readonly string[] = []
 ): Ask {
 	return {
 		sentence: `Nightjar could not push \`${branch}\`: the Code host's push protection found a secret${secretIn(secret.spots)}.`,
 		...(pull === undefined ? {} : { pull: { url: pull } }),
-		words: secretFoundWords({ ...secret, branch, signals })
+		words: withAlso(secretFoundWords({ ...secret, branch, signals }), also)
 	};
 }
 
@@ -7423,11 +7444,12 @@ const branchMovedAsk = (
 	signals: SignalNames,
 	branch: string,
 	side: string,
-	pull?: string
+	pull?: string,
+	also: readonly string[] = []
 ): Ask => ({
 	sentence: `Nightjar did not push \`${branch}\`: someone else pushed to it first.`,
 	...(pull === undefined ? {} : { pull: { url: pull } }),
-	words: branchMovedWords({ side, signals })
+	words: withAlso(branchMovedWords({ side, signals }), also)
 });
 
 // The build's last Review on its pull request: a code review with a Review thread for each issue on a line of the diff, or the plain comment of a Code host without postReview. Answers the posted review, and null for the plain comment, which has no link.

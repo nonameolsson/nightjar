@@ -1,6 +1,13 @@
 // A fault that stops a build (docs/adr/0012): where in the build it happened, whether giving the Go again is likely to help, and what the Status note and the comment that asks a person say of it. Its stack trace goes only to the Logbook, never to the Tracker.
 import type { Cause } from './cause.js';
-import { faultWords, passingWords, setupWords, type Ask, type HandBackWords } from './hand-back.js';
+import {
+	faultWords,
+	passingWords,
+	setupWords,
+	withAlso,
+	type Ask,
+	type HandBackWords
+} from './hand-back.js';
 import { PassingFault } from './passing-fault.js';
 import { why } from './say.js';
 import { PASSING_LINE } from './session.js';
@@ -76,6 +83,8 @@ export interface FaultRun {
 	readonly pull: string | null;
 	// the head of the Feature's branch, left out where it holds no commit of its own
 	readonly commit?: string;
+	// what the run asked of the person before the fault, such as a Ticket it handed back, a line each (`alsoAsked`); the fault's comment is the only one to say it
+	readonly also?: readonly string[];
 }
 
 // A fault that escaped a build, with where it happened. Its message is the fault's own, so whatever says the fault says the same as before.
@@ -85,6 +94,7 @@ export class BuildFault extends Error {
 	readonly session: string | null;
 	readonly pull: string | null;
 	readonly commit: string | undefined;
+	readonly also: readonly string[];
 
 	constructor(
 		readonly fault: unknown,
@@ -97,6 +107,7 @@ export class BuildFault extends Error {
 		this.session = run.session;
 		this.pull = run.pull;
 		this.commit = run.commit;
+		this.also = run.also ?? [];
 	}
 }
 
@@ -181,6 +192,8 @@ function plainPlace(place: FaultPlace): string {
 	}
 }
 
+const alsoOf = (fault: unknown) => (fault instanceof BuildFault ? fault.also : []);
+
 // The words of the Hand-back comment a fault's Feature gets: a failed setup rerun names the worktree and the command that repair it, a passing fault says a restart is enough, and any other names the fault. The rest of what the fault said is given only when no pull request is there, but a setup rerun's output, which is the machine's and no pull request holds.
 function faultHandBack(
 	o: Parameters<typeof faultAsk>[0],
@@ -207,6 +220,7 @@ function faultHandBack(
 		return passingWords({
 			signals,
 			revisit,
+			also: alsoOf(o.fault).length > 0,
 			...(o.ranOut === undefined ? {} : { tries: o.ranOut })
 		});
 	}
@@ -234,6 +248,6 @@ export function faultAsk(o: {
 	return {
 		sentence: `Nightjar stopped on a fault${where}${reason === '' ? '' : `: ${reason}`}.`,
 		...(o.pull === null ? {} : { pull: { url: o.pull } }),
-		words: faultHandBack(o, reason, o.signals)
+		words: withAlso(faultHandBack(o, reason, o.signals), alsoOf(o.fault))
 	};
 }

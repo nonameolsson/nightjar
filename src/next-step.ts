@@ -5,9 +5,6 @@ const tag = (name: string) => `\`${name}\``;
 // A Next step as its numbered lines, which a Tracker comment and a view each lay out their own way.
 export type NextStep = readonly string[];
 
-export const nextStepText = (lines: NextStep) =>
-	`**Next step**\n\n${lines.map((l, i) => `${String(i + 1)}. ${l}`).join('\n')}`;
-
 const KEEP = '(keep it assigned to you)';
 
 // A Next step that hands a Feature or Ticket back to Nightjar puts the person's task first and ends with this step: the Signal changes come last.

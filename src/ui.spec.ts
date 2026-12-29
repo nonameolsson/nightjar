@@ -1912,7 +1912,7 @@ describe('nightjar ui board', () => {
 			'<p class="first"><span>Next step</span> Reply on the Tracker to the questions in Nightjar&#39;s comment.</p><details class="next" data-key="next-3-8"><summary>1 more step</summary><ol start="2"><li>Then swap the label <code>needs-info</code> for <code>ready-for-agent</code> on this Ticket,'
 		);
 		// the Feature's own Next step comes after the Tickets it speaks of
-		const deal = card.indexOf('<span>Next step</span> Deal with #8 above');
+		const deal = card.indexOf('<span>Next step</span> Answer the questions on Ticket #8.');
 		expect(deal).toBeGreaterThan(card.indexOf('Facets'));
 		const row = rest.split('<tr ').find((r) => r.includes('Webhooks')) ?? '';
 		expect(row).toContain('needs info: 1 Ticket waits');
