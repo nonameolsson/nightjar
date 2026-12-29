@@ -288,4 +288,20 @@ describe('staysDenied', () => {
 		expect(staysDenied('Bash: cd web && curl https://x')).toBe('network');
 		expect(staysDenied('Bash: npm test | tee out; git push')).toBe('git');
 	});
+
+	it('holds a command that writes its output to a file, whatever the list says of the command', () => {
+		expect(staysDenied('Bash: npm test -- a.spec.ts > .factory/notes/a.log 2>&1')).toBe('redirect');
+		expect(staysDenied('Bash: npm run quick > $TMPDIR/quick.txt 2>&1')).toBe('redirect');
+		expect(staysDenied('Bash: npm test >>"$TMPDIR/a b.log"')).toBe('redirect');
+		expect(staysDenied('Bash: npm test &> out.log')).toBe('redirect');
+		expect(staysDenied('Bash: git push > out.log')).toBe('git');
+	});
+
+	it('takes no stream joined to another, /dev/null, /tmp or quoted `>` for a file written', () => {
+		expect(staysDenied('Bash: npm test 2>&1')).toBeNull();
+		expect(staysDenied('Bash: npm test > /dev/null 2>&1')).toBeNull();
+		expect(staysDenied('Bash: npm test &>/dev/null')).toBeNull();
+		expect(staysDenied('Bash: npm test > /tmp/a.log')).toBeNull();
+		expect(staysDenied(`Bash: npm test -- -t "a > b" -t 'c => d'`)).toBeNull();
+	});
 });

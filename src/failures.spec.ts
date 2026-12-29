@@ -36,7 +36,7 @@ const FIXTURES = {
 	connectionRefused: 'Exit code 1\nError: connect ECONNREFUSED 127.0.0.1:5432',
 	// a write outside the worktree
 	outsideWorktree: 'Exit code 1\ntouch: /home/someone/.npmrc: Operation not permitted',
-	// a command Claude Code's permissions do not allow: not in `allowedCommands`, or with a pipe, `;` or `&&`
+	// a command Claude Code's permissions do not allow: not in `allowedCommands`, with a pipe, `;` or `&&`, or writing to a file
 	notGranted: "Claude requested permissions to use Bash, but you haven't granted it yet.",
 	denied: 'Permission to use Bash with command npx vitest run src/x.spec.ts has been denied.',
 	dontAsk:

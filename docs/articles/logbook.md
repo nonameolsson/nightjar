@@ -220,7 +220,7 @@ A failed tool call names its **Failure class**, so you can see what to fix:
 | Class | What happened | What to change |
 | --- | --- | --- |
 | refused by the sandbox | it reached for a port, the network or a path outside the worktree | your guidance: Sessions have no network or port ([Serve the app](running-app.md#serve-the-app-and-reach-localhost)) |
-| not allowed | the command is not in [`allowedCommands`](reference/factory-json.md#allowedcommands), or uses a pipe, `;` or `&&` | [`allowedCommands`](reference/factory-json.md#allowedcommands) |
+| not allowed | the command is not in [`allowedCommands`](reference/factory-json.md#allowedcommands), uses a pipe, `;` or `&&`, or writes to a file with `>` | [`allowedCommands`](reference/factory-json.md#allowedcommands). For `>`, nothing: see [Refused tool calls](#refused-tool-calls) |
 | edit missed | an Edit's old text was not in the file, or matched twice | usually nothing: the agent retries |
 | not found | a path that does not exist | your guidance, if it names a stale path |
 | check red | the check or the quick command failed | the code, or [When the check is red](red-check.md) |
@@ -236,6 +236,8 @@ A failure is **Recovered** when a later tool call of the same kind on the same t
 ## Refused tool calls
 
 A Session runs with nobody to ask, so a tool call its settings do not allow is refused. The Session's page lists each one under **Refused**, and [`nightjar logbook 42`](reference/cli.md#nightjar-logbook) prints a `refused:` line for it. To allow a command, add it to [`allowedCommands`](reference/factory-json.md#allowedcommands).
+
+A command that writes its output to a file, such as `npm test > out.log`, is refused even when the list has `npm test *`. You cannot allow it, and need not: Nightjar tells each Session to run the command without the `>`.
 
 ## When a build hands a Feature back, and when it merges
 

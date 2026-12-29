@@ -5851,6 +5851,20 @@ describe('nightjar ui Session page', () => {
 		expect(rendered('sess-2')).not.toContain('<dt>Refused</dt>');
 	});
 
+	it('says a refused call that writes to a file cannot be allowed, and names the list only for the others', () => {
+		transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
+		const toFile = 'Bash: npm test -- src/a.spec.ts > a.log 2>&1';
+		logged({ refused: [toFile] });
+		const alone = rendered('sess-1');
+		expect(alone).toContain("may not write a command's output to a file with <code>&gt;</code>");
+		expect(alone).not.toContain('in <code>factory.json</code>');
+		transcript('sess-2', [assistant({ type: 'text', text: 'hello' })]);
+		logged({ session: 'sess-2', refused: [toFile, 'Bash: make x'] });
+		const both = rendered('sess-2');
+		expect(both).toContain("may not write a command's output to a file");
+		expect(both).toContain('. The rest: not allowed by this Session');
+	});
+
 	it('hides a secret in a refused tool call with the environment its Passages are read with', () => {
 		const token = `ghp_${'a1B2'.repeat(9)}`;
 		transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
