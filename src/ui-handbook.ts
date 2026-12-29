@@ -73,7 +73,7 @@ export const HOW_AT: Readonly<Record<HowPlace, HowAt>> = {
 	survey: { slug: 'survey', anchor: 'the-survey-tab', said: 'the Survey tab' },
 	workflows: { slug: 'workflows', anchor: '', said: 'the Workflows page' },
 	changelog: { slug: 'ui', anchor: 'changelog', said: 'the Changelog' },
-	settings: { slug: 'ui', anchor: 'settings', said: 'Settings' },
+	settings: { slug: 'settings-page', anchor: '', said: 'Settings' },
 	logbook: { slug: 'logbook', anchor: '', said: 'the Logbook' },
 	session: { slug: 'logbook', anchor: 'a-sessions-page', said: "a Session's page" },
 	compare: { slug: 'logbook', anchor: 'compare-two-tries', said: 'comparing two tries' }

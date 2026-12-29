@@ -197,7 +197,7 @@ export function buildSite(
 		path: `${CHANGELOG_DIR}/index.html`,
 		// an entry file's links are written as from CHANGELOG.md, where a release moves them; a fault names its own file
 		html: changelogPage(releases, layout, logUpdated, (file) =>
-			siteRender(resolver(root, CHANGELOG, CHANGELOG_DIR, targets, null, file))
+			siteRender(resolver(root, CHANGELOG, CHANGELOG_DIR, targets, null, file, moves.aliases))
 		)
 	};
 	const moved = moves.gone;
@@ -332,7 +332,9 @@ function resolver(
 	targets: ReadonlyMap<string, Target>,
 	dictionary: Dictionary | null,
 	// the file a fault names, where it is not the one the links are written from
-	written: string = file
+	written: string = file,
+	// each page's moved anchors (`readMoves`), for the Changelog alone: a shipped entry is never edited, so its link to a heading that moved leads to where it went. An Article's own link must name the heading that is there.
+	moved: Moves['aliases'] = new Map()
 ): Resolve {
 	const home = folder === '' ? '' : '../';
 	return (href, line) => {
@@ -354,7 +356,10 @@ function resolver(
 			throw fail(`a link to ${href}, outside the repo`);
 		const known = targets.get(path);
 		if (known !== undefined) {
-			if (anchor !== '' && !known.anchors.has(anchor))
+			// where the heading went, as an address relative to its old page: the Changelog's page is as deep
+			const went = known.anchors.has(anchor) ? undefined : moved.get(known.folder)?.[anchor];
+			if (went !== undefined && !went.startsWith('#')) return went;
+			if (anchor !== '' && went === undefined && !known.anchors.has(anchor))
 				throw fail(`a link to ${href}, a heading ${path} does not have`);
 			const page =
 				known.folder === folder
@@ -362,7 +367,7 @@ function resolver(
 					: known.folder === ''
 						? home || './'
 						: `${home}${known.folder}/`;
-			return `${page}${anchor === '' ? '' : `#${anchor}`}`;
+			return `${page}${went ?? (anchor === '' ? '' : `#${anchor}`)}`;
 		}
 		const found = join(root, path);
 		if (!existsSync(found)) throw fail(`a link to ${href}, which does not exist`);

@@ -91,7 +91,7 @@ A build can end with more than one thing for you to do, such as a Review questio
 2. Holds for safety: a Tripwire, or a secret found.
 3. Everything else to read or fix.
 
-You find the steps on the Feature's page in [`nightjar ui`](reference/cli.md#nightjar-ui) ([A Feature with more than one step](ui.md#a-feature-with-more-than-one-step)) and in the Status note, which ticks each one as you do it ([example](learn/one-build.md#when-it-asks-you-more-than-one-thing)). Give the Go when they are done.
+You find the steps on the Feature's page in [`nightjar ui`](reference/cli.md#nightjar-ui) ([A Feature with more than one step](feature-page.md#a-feature-with-more-than-one-step)) and in the Status note, which ticks each one as you do it ([example](learn/one-build.md#when-it-asks-you-more-than-one-thing)). Give the Go when they are done.
 
 The box on top of the Feature's page names the first step still open, then what comes after it. The steps are in its **To settle** tab.
 

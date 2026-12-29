@@ -97,7 +97,7 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 	['run.md', 'UI_PORT', `<http://127.0.0.1:${String(UI_PORT)}>`],
 	['measures.md', 'CHANGES_LISTED', `The list shows up to ${String(CHANGES_LISTED)} changes`],
 	['measures.md', 'ITEMS_SHOWN', `Each list shows up to ${String(ITEMS_SHOWN)}.`],
-	['ui.md', 'WINDOWS_SHOWN', `Each shows at most ${String(WINDOWS_SHOWN)} windows`],
+	['try-the-factory.md', 'WINDOWS_SHOWN', `Each shows at most ${String(WINDOWS_SHOWN)} windows`],
 	['learn/one-build.md', 'UI_PORT', `The page links use port ${String(UI_PORT)}.`],
 	[
 		'nightjar-app.md',

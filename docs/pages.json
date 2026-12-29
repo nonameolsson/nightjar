@@ -333,6 +333,17 @@
 		"workflowsnamestepsuntil",
 		"workflowsnametakes"
 	],
+	"feature-page": [
+		"a-feature-with-more-than-one-step",
+		"a-features-drawer-and-page",
+		"conflict-work",
+		"copy-the-case-file",
+		"failed-pull-checks",
+		"settle-its-steps",
+		"the-drawer",
+		"the-page",
+		"what-nightjar-does-without-you"
+	],
 	"features-and-tickets": [
 		"a-feature-at-work",
 		"a-feature-split-into-tickets",
@@ -869,6 +880,16 @@
 		"your-claude-login",
 		"your-own-settings"
 	],
+	"settings-page": [
+		"after-the-merge",
+		"change-repo-settings",
+		"change-your-settings",
+		"if-you-cannot-save-repo-settings",
+		"if-you-cannot-save-your-settings",
+		"the-settings-page",
+		"what-has-a-field",
+		"while-the-pull-request-is-open"
+	],
 	"shape-the-build": [
 		"a-workflow-at-work",
 		"a-workflow-your-own-work-picked-per-feature",
@@ -1077,6 +1098,15 @@
 		"proof-and-the-reviews-spec-verdict",
 		"the-report-feature-a-red-base-told-once",
 		"what-it-unlocks"
+	],
+	"try-the-factory": [
+		"leave-it-open",
+		"the-list",
+		"the-open-feature",
+		"the-wall",
+		"try-the-factory",
+		"work-through-what-needs-you",
+		"your-answers"
 	],
 	"ui": [
 		"a-card-with-an-open-pull-request-outside-pull-request",

@@ -39,7 +39,7 @@ export const FACTORY_PATH = '/factory';
 export const FACTORY_EVENTS = '/factory/events';
 
 // the Handbook's words on this page, its way back leading here
-const HOW_HREF = withFrom(handbookHref('ui', 'try-the-factory'), FACTORY_PATH);
+const HOW_HREF = withFrom(handbookHref('try-the-factory'), FACTORY_PATH);
 
 // What the open Feature shows, drawn from the drawer's own parts (`openedFeature` in src/ui.ts)
 export interface OpenFeature {
