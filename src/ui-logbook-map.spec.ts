@@ -1832,7 +1832,7 @@ describe('the run card', () => {
 		it('lists each Open issue by who clears it, in the Review’s order, with its axis, text, file and line', () => {
 			// a person's issues lead, as a numbered checklist under their heading, the first one open, each with its file and where to reply
 			expect(banner).toContain(
-				'<section class="lb-issues" aria-labelledby="lb-yours"><h3 class="lb-label" id="lb-yours">For you to settle</h3><ol class="lb-list" aria-label="Open issues for you to settle"><li data-state="words"><details name="lb-yours" data-key="lb-yours-1" open><summary><span class="lb-ix" aria-hidden="true"><span>1</span>'
+				'<section class="lb-issues" aria-labelledby="lb-yours"><h3 class="lb-label" id="lb-yours">Question for you</h3><ol class="lb-list" aria-label="Question for you"><li data-state="words"><details name="lb-yours" data-key="lb-yours-1" open><summary><span class="lb-ix" aria-hidden="true"><span>1</span>'
 			);
 			expect(banner).toContain(
 				'<span class="lb-q"><b>Standards</b> Pick a cache size.</span><span class="lb-st" data-st>Reply in its thread</span></summary><div class="lb-row"><code>src/cache.ts</code><p class="lb-reply">'
@@ -1945,7 +1945,7 @@ describe('the run card', () => {
 				expect(line).toContain('<span class="lb-st" data-st>To pick</span>');
 				// one Send under the list posts every pick; the page arms it once a pick is made
 				expect(line).toContain(
-					'<div class="lb-sendall"><button type="button" class="fact go" data-send-all disabled>Send replies</button> <span class="lb-said" role="status" data-said></span></div>'
+					'<div class="lb-sendall"><button type="button" class="fact go" data-send-all disabled>Send reply</button> <span class="lb-hint" data-pick-first>Pick a Choice first.</span> <span class="lb-said" role="status" data-said></span></div>'
 				);
 				expect(line).not.toContain('type="submit"');
 				// the account it posts as is said once, under Send, not under each issue

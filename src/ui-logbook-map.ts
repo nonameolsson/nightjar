@@ -1435,15 +1435,18 @@ export function reviewFoldsHtml(
 	return html`<div class="lb-folds">${issues}${ways}</div>`;
 }
 
+// What the list of the person's Open issues is called, here and in the factory: the status box calls each a question too
+export const questionsFor = (n: number) => (n === 1 ? 'Question for you' : 'Questions for you');
+
 // The Open issues by who clears them, each group in the Review's order: a person's first, under their heading, each with its Choices and where to reply, the first two open and the rest folded; a Session's folded, as Give the Go hands them to one.
 function issuesHtml(open: readonly OpenIssue[], pullUrl: string | null, go: GoAction = {}): Html {
 	const person = open.filter((i) => i.fix === 'person');
 	const agent = open.filter((i) => i.fix === 'agent');
-	const label = 'Open issues for you to settle';
+	const label = questionsFor(person.length);
 	const yours =
 		person.length === 0
 			? ''
-			: html`<section class="lb-issues" aria-labelledby="lb-yours"><h3 class="lb-label" id="lb-yours">For you to settle</h3>${yoursHtml(person, label, pullUrl, go)}</section>`;
+			: html`<section class="lb-issues" aria-labelledby="lb-yours"><h3 class="lb-label" id="lb-yours">${escape(label)}</h3>${yoursHtml(person, label, pullUrl, go)}</section>`;
 	const count = `${String(agent.length)} ${agent.length === 1 ? 'Open issue' : 'Open issues'}`;
 	const sessions =
 		agent.length === 0
@@ -1535,7 +1538,7 @@ export function yoursHtml(
 	const sendAll =
 		forms.length === 0
 			? ''
-			: html`<div class="lb-sendall"><button type="button" class="fact go" data-send-all disabled>Send replies</button> <span class="lb-said" role="status" data-said></span></div>`;
+			: html`<div class="lb-sendall"><button type="button" class="fact go" data-send-all disabled>${forms.length === 1 ? 'Send reply' : 'Send replies'}</button> <span class="lb-hint" data-pick-first${forms.some((i) => stateOf(i) === 'todo') ? html`` : html` hidden`}>Pick a Choice first.</span> <span class="lb-said" role="status" data-said></span></div>`;
 	return html`<ol class="lb-list" aria-label="${escape(label)}">${joinHtml(person.map((i, at) => row(i, at + 1)))}</ol>${sendAll}`;
 }
 

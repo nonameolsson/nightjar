@@ -713,13 +713,35 @@ describe('the Feature page’s Give the Go', () => {
 		expect(res.headers.get('content-security-policy')).toContain("connect-src 'self'");
 	});
 
-	it('says the Go is on in the box, with no button and no To settle tab, and keeps the place a press’s result shows', async () => {
+	it('says in words that a second press is still to come, where only the Go is left', async () => {
+		world();
+		started('8', 0);
+		session('s-8', '8', 4);
+		log('8', 5, {
+			kind: 'handed',
+			to: 'human',
+			why: 'its Review still asks for changes',
+			open: [{ axis: 'standards', text: 'Name the constant.', fix: 'agent' }],
+			rounds: { used: 2, limit: 2 },
+			head: 'abc1234',
+			reviewUsd: 3.25
+		});
+		const mine = tracker();
+		mine.add({ id: '8', title: 'Feature 8', assignees: ['ann'], signals: ['human'] });
+		await open(mine);
+		const box = boxOf(await get('/features/8'));
+		expect(box).toContain('Ready for the Go</h2>');
+		expect(box).toContain('data-sask="Press again to give the Go"');
+	});
+
+	it('says the Go is on in the box, with no button and no To settle tab, and says it once', async () => {
 		await open(withReview(['go']));
 		const page = await get('/features/8');
 		const box = boxOf(page);
 		expect(box).toContain('The Go is on</h2>');
 		expect(box).not.toContain('<button');
-		expect(box).toContain('data-sresult');
+		// what a press said would say it again under the headline
+		expect(box).not.toContain('data-sresult');
 		expect(settleOf(page)).toBe('');
 	});
 

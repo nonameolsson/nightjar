@@ -8,7 +8,7 @@ const waiting: FeatureStatus = {
 	mark: 'handed',
 	headline: 'Waiting on you',
 	why: 'The branch changes `package.json`, <which> no Ticket named.',
-	move: { kind: 'settle', words: 'Keep or undo `package.json`' },
+	move: { kind: 'settle', words: 'Keep or undo `package.json`', below: 'Settle it below.' },
 	after: 'Then give the Go.',
 	toSettle: 1,
 	answers: 1,

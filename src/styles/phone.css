@@ -156,9 +156,9 @@
 }
 /* on a phone the mark keeps its bird and gives its word's room to the bar's links */
 @media (max-width: 480px) {
-	/* all five tabs of a Logbook with something to settle stand on one row at 390px, and wrap where a longer count would push one off */
+	/* all five tabs of a Logbook with something to settle stand on one row at 390px in every look, Dusk 2 with its larger type included, and wrap where a longer count would push one off */
 	.lb-body .lb-tabs { flex-wrap: wrap; gap: 0; }
-	.lb-body .lb-tabs [role="tab"] { padding-inline: var(--space-1_5); }
+	.lb-body .lb-tabs [role="tab"] { padding-inline: var(--space-1); }
 	.hb-side .mark { font-size: 0; gap: 0; }
 	/* the Contents keep their drawn lines and name themselves to a screen reader alone, so the way back and the Handbook keep their words */
 	.hb-side .hb-toc > summary { justify-content: center; min-width: 44px; padding: 0; }

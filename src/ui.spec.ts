@@ -8037,7 +8037,7 @@ describe('nightjar ui Logbook page', () => {
 			expect(label).toBe('To settle 1 answer needed');
 			expect(shown).toContain('<span class="lb-q"><b>Standards</b> Pick a cache size.</span>');
 			expect(shown).toContain('<div class="lb-row"><code>src/cache.ts</code>');
-			expect(shown).toContain('>For you to settle</h3>');
+			expect(shown).toContain('>Question for you</h3>');
 			// a Session's waits in a fold of the box
 			expect(shown).not.toContain('It escapes twice.');
 			expect(box).toContain('<summary>Read the Open issue</summary>');

@@ -327,6 +327,15 @@ describe('a Feature handed back for its Review', () => {
 		);
 	});
 
+	it('says where the move is while To settle is open, in the word of what is asked', () => {
+		const below = (...open: readonly OpenIssue[]) => {
+			const move = statusOf(forReview(...open), { go: 'offered' })?.move;
+			return move?.kind === 'settle' ? move.below : null;
+		};
+		expect(below(question())).toBe('Answer it below.');
+		expect(below(question(1), question(2))).toBe('Answer them below.');
+	});
+
 	it('asks the person to resolve any other conflict before the Go, on the Code host', () => {
 		const pull = { conflict: true };
 		const clash = statusOf(forReview(agents), { go: 'offered', pull });
@@ -334,7 +343,7 @@ describe('a Feature handed back for its Review', () => {
 			headline: 'Waiting on you',
 			fact: 'conflict',
 			move: { kind: 'conflict', url: PULL },
-			after: 'Then give the Go. Its button shows here once the conflict is gone.',
+			after: 'Then give the Go.',
 			toSettle: 0
 		});
 		// a question comes first, and says that the conflict follows

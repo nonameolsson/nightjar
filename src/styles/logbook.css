@@ -114,7 +114,7 @@ body:has(#lb-settle-tab[aria-selected="true"]) .lb-below { display: inline; }
 /* off while no pick waits or while they go out: the one the person is on says so and stays reachable, so it keeps their focus */
 .lb-sendall button.fact:is(:disabled, [aria-disabled="true"]) { cursor: default; opacity: 0.55; }
 .lb-calls button.fact[aria-disabled="true"] { cursor: progress; opacity: 0.55; }
-.lb-said { color: var(--muted); font-size: var(--text-xs); }
+.lb-hint, .lb-said { color: var(--muted); font-size: var(--text-xs); }
 .lb-said:empty { display: none; }
 .lb-said[data-ok="true"] { color: var(--ink); font-weight: 600; }
 .lb-said[data-ok="false"] { color: var(--fault); }

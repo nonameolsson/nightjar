@@ -17,9 +17,9 @@ import {
 import { personsOf, stepFiles, stepName, stepWhy } from './step-words.js';
 import { idText, ordinal } from './view-text.js';
 
-// The person's next move, as the box's one button: open the To settle tab, give the Go (`alone` where giving it is all that is left to do, not a fix first), open the pull request, settle its merge conflict on the Code host, or go to the Tracker, to answer there or to change what it holds
+// The person's next move, as the box's one button: open the To settle tab (`below` in its place while that tab is open), give the Go (`alone` where giving it is all that is left to do, not a fix first), open the pull request, settle its merge conflict on the Code host, or go to the Tracker, to answer there or to change what it holds
 export type Move =
-	| { readonly kind: 'settle'; readonly words: string }
+	| { readonly kind: 'settle'; readonly words: string; readonly below: string }
 	| { readonly kind: 'giveGo'; readonly alone: boolean }
 	| { readonly kind: 'pull'; readonly words: string; readonly url: string }
 	| { readonly kind: 'conflict'; readonly url: string }
@@ -394,9 +394,7 @@ function reviewed(
 			why: 'The draft conflicts with its base branch, and Nightjar leaves that to you.',
 			fact: 'conflict',
 			move: { kind: 'conflict', url: last.pullUrl },
-			after: enough
-				? afterSteps([], true, false)
-				: `Then give the Go.${page.go === 'offered' ? ' Its button shows here once the conflict is gone.' : ''}`
+			after: enough ? afterSteps([], true, false) : 'Then give the Go.'
 		};
 	if (enough)
 		return {
@@ -533,7 +531,15 @@ function handedBack(last: FoldedBuild, page: PageKnows): Omit<FeatureStatus, 'se
 			mark: 'handed',
 			headline: 'Waiting on you',
 			why: first.why,
-			move: { kind: 'settle', words: first.name },
+			move: {
+				kind: 'settle',
+				words: first.name,
+				below: !forReview
+					? 'Settle it below.'
+					: first.answers === 1
+						? 'Answer it below.'
+						: 'Answer them below.'
+			},
 			after: `${afterSteps(
 				[
 					...rest.map((s) => s.name),

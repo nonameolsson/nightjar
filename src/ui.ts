@@ -367,6 +367,7 @@ import {
 	settledOf,
 	settleHtml,
 	withMerge,
+	questionsFor,
 	yoursHtml,
 	standingOf as partStandingOf,
 	type DraftRead,
@@ -412,6 +413,7 @@ import {
 } from './session-where.js';
 import { linksHtml, sessionLogbookLink, whereFields, whereHtml } from './ui-session-head.js';
 import {
+	GO_AGAIN,
 	GO_BEFORE_REPLY,
 	SESSION_ACTION_RESULT,
 	SESSION_ACTIONS_SCRIPT,
@@ -3069,8 +3071,7 @@ function askedMove(
 			? {}
 			: {
 					inPlace: {
-						answers: (issues) =>
-							yoursHtml(issues, 'Open issues for you to settle', pull ?? null, acts),
+						answers: (issues) => yoursHtml(issues, questionsFor(issues.length), pull ?? null, acts),
 						change: (tripwire) => {
 							const change = home ? here.change(tripwire) : null;
 							const whole = pull !== undefined && fileDiffHref(pull, tripwire.file) !== null;
@@ -6210,7 +6211,7 @@ function goButton(
 		feature,
 		['giveGo'],
 		handedForReview(last?.reason ?? null, last?.handed ?? null),
-		unanswered === true ? GO_BEFORE_REPLY : held
+		unanswered === true ? GO_BEFORE_REPLY : (held ?? GO_AGAIN)
 	);
 }
 
@@ -6364,7 +6365,8 @@ export function logbookMain(
 					...(canReply
 						? { post: `/features/${encodeURIComponent(book.feature)}/reply`, sent }
 						: {}),
-					result: SESSION_ACTION_RESULT
+					// with the Go on, the box itself says so
+					...(goOn ? {} : { result: SESSION_ACTION_RESULT })
 				};
 	const asks = card === undefined ? undefined : asksAt(card, links);
 	const about = aboutCard(
