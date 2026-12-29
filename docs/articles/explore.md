@@ -35,8 +35,10 @@ One comment on the issue. It opens with the likely cause in a sentence or two, o
 
 Then comes what you can do:
 
-- **Have the fix built.** Make the issue a Feature with Tickets, assign it to yourself and give it the [Go](learn/signals-and-the-go.md). Nightjar builds it into a draft pull request. The comment offers this only when it proposes a fix.
+- **Have the fix built.** Make the issue a Feature with Tickets, assign it to yourself and give it the [Go](learn/signals-and-the-go.md), and Nightjar builds it into a draft pull request.
 - **Explore again.** Reply on the issue with where to look, then add the explore Signal again. The next Exploration reads your reply.
+
+The comment offers to have the fix built only when it proposes one.
 
 The rest is folded under one line that you open:
 
