@@ -232,18 +232,56 @@ describe('the Shortlist tab', () => {
 		expect(doc.querySelector('img')).toBeNull();
 		const strangers = [...doc.querySelectorAll('.slstranger')].map((p) => p.textContent);
 		expect(strangers).toEqual([
-			'Not trusted: This title is the text of eve, who is not trusted.',
-			'Not trusted: This title is the text of a deleted account, who is not trusted.'
+			'Not trusted: The title is eve’s own text.',
+			'Not trusted: The title is a deleted account’s own text.'
 		]);
 		expect(rows(doc, 'next')[1]?.querySelector('.slstranger')).toBeNull();
+	});
+
+	it('opens a ranked issue and one to close from its title, as a link', () => {
+		const doc = draw(
+			shortlist({
+				next: [{ ...row('30'), reason: 'Why.' }],
+				close: [{ ...row('40'), as: 'done', why: 'Built.' }]
+			})
+		);
+		const links = [...doc.querySelectorAll('.slrow h4 a')];
+		expect(links.map((a) => [a.getAttribute('href'), a.textContent])).toEqual([
+			['https://tracker.example/30', '#30 Issue 30'],
+			['https://tracker.example/40', '#40 Issue 40']
+		]);
+		// only a finished row's link covers its row, as the others hold buttons
+		expect(doc.querySelector('.slopen')).toBeNull();
+		const bare = draw(shortlist({ next: [{ ...row('30'), reason: 'Why.' }] }), { links: NO_LINKS });
+		expect(bare.querySelector('h4')?.textContent).toBe('#30 Issue 30');
+		expect(bare.querySelector('h4 a')).toBeNull();
 	});
 
 	it('says when it was made, how long ago, what it cost and its file', () => {
 		const doc = draw(shortlist());
 		expect(doc.querySelector('.slmade time')?.getAttribute('datetime')).toBe(MADE.toISOString());
-		expect(text(doc, '.slmade')).toMatch(
-			/2026.*, 3h ago.*\$1\.50.*\.factory\/plans\/shortlist-2026-11-26\.json/
+		expect(text(doc, '.slmade')).toMatch(/2026.*, 3h ago.*\$1\.50/);
+		// the file and whose the counts are stand under the last list, so the work comes first
+		expect(doc.querySelector('.shortlist')?.lastElementChild.className).toContain('slfoot');
+		expect(text(doc, '.slfoot')).toBe(
+			"What stands under Recorded is Nightjar's own count; the reasons are the Session's. It is advice: you give the Go, and you close an issue. From .factory/plans/shortlist-2026-11-26.json."
 		);
+	});
+
+	it('suggests a new Shortlist only once half its rows no longer stand', () => {
+		const head = (merged: number) => {
+			const pulls = [pull(1, null), pull(2, null), pull(3, null)];
+			const settled = Object.fromEntries(
+				pulls
+					.slice(0, merged)
+					.map((p) => [p.url, { state: 'merged' as const, at: NOW.toISOString(), feature: '1' }])
+			);
+			const cache = { readAt: '', open: [], unsettled: [], settled };
+			return text(draw(shortlist({ pulls }), { pulls: cache }), '.slhead');
+		};
+		expect(head(1)).toContain('1 of 3 rows closed, merged or changed since.');
+		expect(head(1)).not.toContain('nightjar shortlist');
+		expect(head(2)).toContain('Run nightjar shortlist for a new one.');
 	});
 });
 
@@ -288,10 +326,25 @@ describe('Give the Go on a ranked issue', () => {
 		await tracker.addSignal('1', 'go');
 		await tracker.addSignal('2', 'working');
 		tracker.close('3');
-		expect(moves(draw(s, { tracker: await readNow(tracker, s) }))).toEqual([
-			{ go: null, said: 'It has the Go.' },
-			{ go: null, said: 'A run builds it now.' },
+		// what changed since says it, so the row does not say it twice
+		const changed = draw(s, { tracker: await readNow(tracker, s) });
+		expect(moves(changed)).toEqual([
+			{ go: null, said: null },
+			{ go: null, said: null },
 			{ go: null, said: null }
+		]);
+		expect(rows(changed, 'next')[0]?.textContent).toContain('It was given the Go.');
+		// one that had the Go when the Shortlist was made has nothing above to say it
+		const had = shortlist({
+			next: ['1', '2'].map((id) => ({
+				...rowOf(id),
+				state: { ...rowOf(id).state, signals: [id === '1' ? 'go' : 'working'] },
+				reason: 'Why.'
+			}))
+		});
+		expect(moves(draw(had, { tracker: await readNow(tracker, had) }))).toEqual([
+			{ go: null, said: 'It has the Go.' },
+			{ go: null, said: 'A run builds it now.' }
 		]);
 	});
 
@@ -562,6 +615,19 @@ describe('what changed since', () => {
 		// a list read before the Shortlist says nothing of what changed since
 		const early = draw(s, { pulls: cache(new Date(MADE.getTime() - 1)) });
 		expect(since(early, 'finished').filter((w) => w !== null)).toEqual(['Merged since']);
+		// how it stood is left out of a row that is over, and put in the past on one that changed
+		const stood = rows(doc, 'finished').map((r) => r.querySelector('.slwhy')?.textContent ?? null);
+		expect(stood.slice(0, 5)).toEqual([
+			null,
+			null,
+			'Ready to merge.',
+			'When the Shortlist was made: ready to merge.',
+			'When the Shortlist was made: waiting on you: Merge conflict.'
+		]);
+		// what changed stands straight under the title
+		expect(rows(doc, 'finished')[3]?.querySelector('h4')?.nextElementSibling.className).toBe(
+			'slsince'
+		);
 	});
 
 	it('says what the page could not tell, rather than show an issue as unchanged', async () => {

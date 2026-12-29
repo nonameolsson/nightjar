@@ -27,7 +27,9 @@ export const CLOSE_WORDS = {
 	closing: 'Closing it',
 	closed: 'Closed, and the comment is posted.',
 	failed: 'Not closed',
-	empty: 'write why it is closed first, as the comment is empty.'
+	empty: 'write why it is closed first, as the comment is empty.',
+	// a press with no answer may have written both, one or neither
+	lost: 'No answer, so it may be closed or not. Check that nightjar ui still runs, then reload the page and look at the issue before you press again.'
 } as const;
 
 // How a row closes its issue: work that is there is done, and what something else took over is not planned
@@ -288,27 +290,40 @@ const rowHtml = (since: Since | null, kind: 'pull' | 'next' | 'close', body: Htm
 function pullHtml(pull: Pull, since: Since | null, links: Links): Html {
 	const name = pull.title ?? `Pull request #${String(pull.number)}`;
 	const title = safeUrl(pull.url)
-		? html`<a class="slopen" href="${escape(pull.url)}" ${EXTERNAL}>${escape(name)}</a>`
+		? html`<a class="slopen" href="${escape(pull.url)}" ${EXTERNAL}>${escape(name)}<span class="slaway" aria-hidden="true"></span></a>`
 		: escape(name);
 	const of = pull.feature === null ? html`` : html`, of Feature ${idHtml(pull.feature, links)}`;
-	const standing =
-		pull.standing.kind === 'waiting'
-			? html`<p class="slwhy"><b>Waits on you.</b> ${escape(sentence(pull.standing.for.join('; ')))}</p>`
-			: html`<p class="slwhy"><b>Ready to merge.</b></p>`;
 	return rowHtml(
 		since,
 		'pull',
-		html`<div class="slbody"><h4>${title}</h4><p class="meta">Pull request #${pull.number} in ${escape(pull.repo)}${of}</p>${standing}${sinceHtml(since)}</div>`
+		html`<div class="slbody"><h4>${title}</h4>${sinceHtml(since)}<p class="meta">Pull request #${pull.number} in ${escape(pull.repo)}${of}</p>${standingHtml(pull, since)}</div>`
 	);
 }
 
-// The issue's id and title, and whose words the title is where its author is not trusted.
+// How it stood when the Shortlist was made: nothing for one that is over, and in the past for one that changed.
+function standingHtml(pull: Pull, since: Since | null): Html {
+	if (isOver(since)) return html``;
+	const waits = pull.standing.kind === 'waiting' ? sentence(pull.standing.for.join('; ')) : null;
+	if (since?.kind === 'changed') {
+		const stood = waits === null ? 'ready to merge.' : `waiting on you: ${waits}`;
+		return html`<p class="slwhy"><b>When the Shortlist was made:</b> ${escape(stood)}</p>`;
+	}
+	return waits === null
+		? html`<p class="slwhy"><b>Ready to merge.</b></p>`
+		: html`<p class="slwhy"><b>Waits on you.</b> ${escape(waits)}</p>`;
+}
+
+// The issue's id and title, which open it on the Tracker, and whose words the title is where its author is not trusted.
 function titleHtml(row: Row, links: Links): Html {
 	const by = row.author === '' ? 'a deleted account' : row.author;
 	const stranger = row.trusted
 		? html``
-		: html`<p class="slstranger"><b>Not trusted</b>${COLON} This title is the text of ${escape(by)}, who is not trusted.</p>`;
-	return html`<h4><span class="slid">${idHtml(row.issue, links)}</span> ${escape(row.title)}</h4>${stranger}`;
+		: html`<p class="slstranger"><b>Not trusted</b>${COLON} The title is ${escape(by)}’s own text.</p>`;
+	const words = html`<span class="slid">${escape(namedId(row.issue, links))}</span> ${escape(row.title)}`;
+	const href = links.issue(row.issue);
+	const title =
+		href === null ? words : html`<a class="ext" href="${escape(href)}" ${EXTERNAL}>${words}</a>`;
+	return html`<h4>${title}</h4>${stranger}`;
 }
 
 // What the ranking stands on: this machine's own count of what went wrong and what it cost, then the milestone.
@@ -322,23 +337,26 @@ function evidenceHtml(row: Row): Html {
 	return html`<dl class="slfacts"><div><dt>Recorded</dt><dd>${recorded}</dd></div><div><dt>Milestone</dt><dd>${escape(milestone ?? 'none')}</dd></div></dl>`;
 }
 
-// Whether a ranked issue can be built now: Give the Go, what it lacks, or that it has the Go already. Nothing for one that is over.
+// Whether a ranked issue can be built now: Give the Go, what it lacks, or that it has the Go already. Nothing for one that is over, or that what changed since already says.
 function moveHtml(row: Ranked, since: Since | null, s: ShortlistFile, now: ShortlistNow): Html {
 	if (isOver(since)) return html``;
 	const said = (words: Html) => html`<p class="sllacks">${words}</p>`;
+	const saidAbove = (signal: Signal) =>
+		since?.kind === 'changed' && since.how.includes(SIGNAL_GIVEN[signal]);
 	const item = readSince(s, now)?.get(row.issue);
 	const standing = now.standingOf(row.issue);
 	if (standing === 'building' || item?.signals.includes('working') === true)
-		return said(html`A run builds it now.`);
+		return saidAbove('working') ? html`` : said(html`A run builds it now.`);
 	if (standing === 'queue' || item?.signals.includes('go') === true)
-		return said(html`It has the Go.`);
+		return saidAbove('go') ? html`` : said(html`It has the Go.`);
 	const lacks = item?.lacks;
 	if (lacks !== undefined && lacks.length > 0) {
 		const why = lacks.map((l) => sentence(`It ${l}`)).join(' ');
 		return said(html`<b>Can't be built yet.</b> ${escape(why)}`);
 	}
 	const go = html`<div class="act-row">${now.giveGo({ id: row.issue, title: row.title })}</div>`;
-	return lacks === undefined
+	// a row marked Not read already says the page could not tell
+	return lacks === undefined && since?.kind !== 'unread'
 		? html`${said(html`The page has not checked whether a run would build it.`)}${go}`
 		: go;
 }
@@ -348,7 +366,7 @@ function nextHtml(row: Ranked, rank: number, s: ShortlistFile, now: ShortlistNow
 	return rowHtml(
 		since,
 		'next',
-		html`<span class="slrank"><span class="sr">Rank </span>${rank}</span><div class="slbody">${titleHtml(row, now.links)}<p class="slwhy">${escape(row.reason)}</p>${evidenceHtml(row)}${sinceHtml(since)}${moveHtml(row, since, s, now)}</div>`
+		html`<span class="slrank"><span class="sr">Rank </span>${rank}</span><div class="slbody">${titleHtml(row, now.links)}${sinceHtml(since)}<p class="slwhy">${escape(row.reason)}</p>${evidenceHtml(row)}${moveHtml(row, since, s, now)}</div>`
 	);
 }
 
@@ -389,10 +407,11 @@ function closingHtml(
 	now: ShortlistNow
 ): Html {
 	const named = escape(namedId(row.issue, now.links));
+	const id = escape(`close-${encodeURIComponent(key)}`);
 	const result = (said: string | undefined) =>
 		said === undefined
-			? html`<p class="fresult" data-slresult="${escape(key)}" hidden></p>`
-			: html`<p class="fresult" data-slresult="${escape(key)}" data-ok="false">${escape(CLOSE_WORDS.failed)}: ${escape(said)}</p>`;
+			? html`<p class="fresult" id="${id}-said" data-slresult="${escape(key)}" hidden></p>`
+			: html`<p class="fresult" id="${id}-said" data-slresult="${escape(key)}" data-ok="false">${escape(CLOSE_WORDS.failed)}: ${escape(said)}</p>`;
 	if (isOver(since)) return result(undefined);
 	const href = now.links.issue(row.issue);
 	const elsewhere =
@@ -405,13 +424,12 @@ function closingHtml(
 	if (lacks !== null)
 		return html`${result(undefined)}<p class="sllacks">${escape(lacks)} ${elsewhere}</p>`;
 	const as = CLOSES_AS[row.as];
-	const id = escape(`close-${encodeURIComponent(key)}`);
 	const tickets = row.state.tickets.length;
 	const stay =
 		tickets === 0
 			? ''
 			: ` Its ${count(tickets, 'open Ticket')} ${tickets === 1 ? 'stays' : 'stay'} open.`;
-	return html`<div class="slclose"><div class="act-row"><button type="button" class="fact" data-slask="${escape(key)}" aria-expanded="false" aria-controls="${id}" aria-label="Close ${named}: ${escape(row.title)}">Close</button></div><form class="slform" id="${id}" data-slform="${escape(key)}" data-shortlist-name="${escape(name)}" data-issue="${escape(row.issue)}" hidden><label for="${id}-comment">Comment to post on ${named}</label><textarea id="${id}-comment" name="comment" rows="4" maxlength="${CLOSE_COMMENT_MOST}" aria-describedby="${id}-does">${escape(closeComment(row))}</textarea><p class="meta" id="${id}-does">Posts this comment, then closes ${named} as ${escape(as)}.${escape(stay)} Escape leaves it open.</p><div class="act-row"><button type="submit" class="fact" data-armed="true" data-slsend="Comment and close as ${escape(as)}">Comment and close as ${escape(as)}</button><button type="button" class="fact" data-slleave="${escape(key)}">Leave it open</button></div></form></div>${result(undefined)}`;
+	return html`<div class="slclose"><div class="act-row"><button type="button" class="fact" data-slask="${escape(key)}" aria-expanded="false" aria-controls="${id}" aria-label="Close ${named}: ${escape(row.title)}">Close</button></div><form class="slform" id="${id}" data-slform="${escape(key)}" data-shortlist-name="${escape(name)}" data-issue="${escape(row.issue)}" hidden><label for="${id}-comment">Comment to post on ${named}</label><textarea id="${id}-comment" name="comment" rows="4" aria-describedby="${id}-does ${id}-said">${escape(closeComment(row))}</textarea><p class="meta" id="${id}-does">Posts this comment, then closes ${named} as ${escape(as)}.${escape(stay)} Escape leaves it open.</p><div class="act-row"><button type="submit" class="fact" data-armed="true" data-slsend="Comment and close as ${escape(as)}">Comment and close as ${escape(as)}</button><button type="button" class="fact" data-slleave="${escape(key)}">Leave it open</button></div></form></div>${result(undefined)}`;
 }
 
 function closeHtml(row: Closing, name: string, s: ShortlistFile, now: ShortlistNow): Html {
@@ -420,7 +438,7 @@ function closeHtml(row: Closing, name: string, s: ShortlistFile, now: ShortlistN
 	return rowHtml(
 		since,
 		'close',
-		html`<div class="slbody" data-slrow="${escape(key)}" tabindex="-1">${titleHtml(row, now.links)}<p class="slwhy"><b>${escape(LOOKS[row.as])}.</b> ${escape(row.why)}</p>${sinceHtml(since)}${closingHtml(row, key, name, since, s, now)}</div>`
+		html`<div class="slbody" data-slrow="${escape(key)}" tabindex="-1">${titleHtml(row, now.links)}${sinceHtml(since)}<p class="slwhy"><b>${escape(LOOKS[row.as])}.</b> ${escape(row.why)}</p>${closingHtml(row, key, name, since, s, now)}</div>`
 	);
 }
 
@@ -442,7 +460,7 @@ function blindTo(s: ShortlistFile, now: ShortlistNow): string | null {
 		: 'This Tracker does not say when an issue last changed, so only a closed issue and a new Signal are marked.';
 }
 
-function headHtml(name: string, s: ShortlistFile, now: ShortlistNow): Html {
+function headHtml(s: ShortlistFile, now: ShortlistNow): Html {
 	const age = Date.parse(s.at);
 	const old = Number.isNaN(age) ? html`` : html`, ${escape(ago(now.now.getTime() - age))}`;
 	const rows = [
@@ -450,13 +468,19 @@ function headHtml(name: string, s: ShortlistFile, now: ShortlistNow): Html {
 		...[...s.next, ...s.close].map((r) => issueSince(r, s, now))
 	];
 	const changed = rows.filter((r) => r !== null && r.kind !== 'unread').length;
+	// a new one costs money, so it is suggested once half the rows no longer stand
+	const again = changed * 2 >= rows.length ? html` Run ${RUN} for a new one.` : html``;
 	const stale =
 		changed === 0
 			? html``
-			: html`<p class="slede"><b>${changed} of ${escape(count(rows.length, 'row'))}</b> closed, merged or changed since. Run ${RUN} for a new one.</p>`;
+			: html`<p class="slede"><b>${changed} of ${escape(count(rows.length, 'row'))}</b> closed, merged or changed since.${again}</p>`;
 	const blind = blindTo(s, now);
-	return html`<div class="slhead"><h2 class="sr">Shortlist</h2><ul class="slmade" aria-label="How the Shortlist was made"><li>made <b>${timeHtml(s.at, MINUTE)}</b>${old}</li><li>cost <b>${escape(dollars(s.costUsd))}</b></li><li>from <code>${escape(shortlistFile(name))}</code></li></ul>${s.summary === '' ? html`` : html`<p class="slsummary">${escape(s.summary)}</p>`}${stale}${blind === null ? html`` : html`<p class="slede">${escape(blind)}</p>`}<p class="meta slede">Every count here is Nightjar's, from this machine's own records; every reason is the Session's. It is advice: you give the Go, and you close an issue.</p></div>`;
+	return html`<div class="slhead"><h2 class="sr">Shortlist</h2><ul class="slmade" aria-label="How the Shortlist was made"><li>made <b>${timeHtml(s.at, MINUTE)}</b>${old}</li><li>cost <b>${escape(dollars(s.costUsd))}</b></li></ul>${s.summary === '' ? html`` : html`<p class="slsummary">${escape(s.summary)}</p>`}${stale}${blind === null ? html`` : html`<p class="slede">${escape(blind)}</p>`}</div>`;
 }
+
+// Under the last list: whose words and counts these are, and the file they come from.
+const footHtml = (name: string): Html =>
+	html`<p class="meta slede slfoot">What stands under Recorded is Nightjar's own count; the reasons are the Session's. It is advice: you give the Go, and you close an issue. From <code>${escape(shortlistFile(name))}</code>.</p>`;
 
 const section = (key: string, title: string, note: string, body: Html): Html =>
 	html`<section data-shortlist="${escape(key)}" aria-labelledby="shortlist-${escape(key)}"><h3 id="shortlist-${escape(key)}">${escape(title)} <small>${escape(note)}</small></h3>${body}</section>`;
@@ -518,7 +542,7 @@ export function shortlistTab(read: ShortlistRead, now: ShortlistNow = NOTHING_KN
 		s.close.length === 0
 			? none('No issue looked done, replaced or doubled.')
 			: html`<ul class="slrows">${joinHtml(s.close.map((r) => closeHtml(r, read.name, s, now)))}</ul>`;
-	return html`<div class="shortlist">${headHtml(read.name, s, now)}${finishedHtml(s, now)}${section('next', 'Build next', 'the first one first', next)}${section('close', 'Look done, replaced or doubled', 'close each if you agree', close)}${droppedHtml(read.name, s, now.links)}</div>`;
+	return html`<div class="shortlist">${headHtml(s, now)}${finishedHtml(s, now)}${section('next', 'Build next', 'the first one first', next)}${section('close', 'Look done, replaced or doubled', 'close each if you agree', close)}${droppedHtml(read.name, s, now.links)}${footHtml(read.name)}</div>`;
 }
 
 // The page script's half of Close, src/browser/shortlist.ts, with where a press posts and its words written ahead of it.

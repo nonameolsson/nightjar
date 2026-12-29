@@ -18,11 +18,12 @@
 .shortlist .slbody > p { margin: 0; max-width: 75ch; text-wrap: pretty; }
 .shortlist .slrow h4 { color: var(--ink); font-size: var(--text-lg); font-weight: 600; margin: 0; text-wrap: pretty; }
 .shortlist .slid { color: var(--muted); font-weight: 400; margin-right: var(--space-1); }
-.shortlist .slid a { color: inherit; text-decoration: underline 1px color-mix(in oklab, currentColor 40%, transparent); text-underline-offset: 3px; }
-.shortlist .slid a:hover { text-decoration-color: currentColor; }
+/* every link on the tab is underlined at rest, as the page's plain `a.ext` shows only on hover */
+.shortlist :is(h4, .sllacks, .meta) a { color: inherit; text-decoration: underline 1px color-mix(in oklab, currentColor 40%, transparent); text-underline-offset: 3px; }
+.shortlist :is(h4, .sllacks, .meta) a:hover { text-decoration-color: currentColor; }
 .shortlist .slrank { align-items: center; background: var(--ink); border-radius: 50%; color: var(--bg); display: inline-flex; flex: none; font-size: var(--text-xs); font-weight: 600; height: 20px; justify-content: center; width: 20px; }
-/* a finished pull request's title opens it from anywhere on its row, which its hover fill shows; the Feature's own link sits over it */
-.shortlist .slopen { color: inherit; text-decoration: underline 1px color-mix(in oklab, currentColor 40%, transparent); text-underline-offset: 3px; }
+/* a finished pull request's title opens it from anywhere on its row, which its hover fill shows; the Feature's own link sits over it. The arrow after the title (drawn in drawer.css with the page's other outward arrows) says it leaves the page */
+.shortlist .slaway::after { display: inline-block; margin-left: var(--space-1_5); vertical-align: -1px; }
 .shortlist .slopen::after { content: ""; inset: 0; position: absolute; }
 .shortlist .slrow:has(.slopen):hover { background: var(--surface-2); }
 .shortlist .slrow:has(.slopen) .meta a { position: relative; z-index: 1; }
@@ -51,6 +52,8 @@
 .shortlist .slform button[aria-disabled="true"] { cursor: progress; opacity: 0.55; }
 .shortlist .slbody > .fresult { font-size: var(--text-base); max-width: 75ch; }
 .shortlist .slrow[data-over] :is(h4, .slwhy, .slfacts dd) { color: var(--muted); }
+.shortlist .slrow[data-over] .slrank { background: var(--muted); }
+.shortlist .slfoot { color: var(--muted); margin-top: var(--space-6); }
 .shortlist .sldropped { margin-top: var(--space-6); }
 .shortlist .sldropped > summary { align-items: center; color: var(--muted); cursor: pointer; display: inline-flex; font-size: var(--text-base); gap: var(--space-2); list-style: none; min-height: 28px; }
 .shortlist .sldropped > summary::-webkit-details-marker { display: none; }

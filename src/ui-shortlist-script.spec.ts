@@ -7,6 +7,7 @@ import type { ShortlistFile } from './shortlist-file.js';
 import { unansweredWhy } from './ui-fleet-actions.js';
 import { NO_LINKS } from './ui-links.js';
 import {
+	CLOSE_WORDS,
 	closeKey,
 	noClosePresses,
 	NOTHING_KNOWN,
@@ -42,13 +43,15 @@ const PLAN: ShortlistFile = {
 	dropped: []
 };
 
-// The tab as the server draws it, with the issues of `closed` closed from the page
-const tab = (closed: readonly string[] = []): string => {
+// The tab as the server draws it, with the issues of `closed` closed from the page and those of `gone` on the Tracker
+const tab = (closed: readonly string[] = [], gone: readonly string[] = []): string => {
 	const presses = noClosePresses();
 	for (const id of closed) presses.closed.set(closeKey(NAME, id), new Date(NOW.getTime() + 1));
 	const state = { updatedAt: MADE, labels: [], milestone: null, tickets: [] };
 	const shortlisted = new Map(
-		PLAN.close.map((r) => [r.issue, { closed: false, signals: [], state }] as const)
+		PLAN.close.map(
+			(r) => [r.issue, { closed: gone.includes(r.issue), signals: [], state }] as const
+		)
 	);
 	return String(
 		shortlistTab(
@@ -110,7 +113,7 @@ function page(answer: () => Promise<Answer>) {
 	// what the page's other scripts give this one, and the panels' click as src/browser/page.ts hands it on
 	window.eval(`
 const fleetSay = (text) => { document.getElementById('live').textContent = text; };
-const fleetWhy = async (res) => (await res.json()).why;
+const fleetWhy = async (res) => (await res.json()).why ?? '';
 ${script}
 document.getElementById('panels').onclick = (e) => { closeClick(e.target); };
 window.drawn = (html) => { swapIn(document.getElementById('panels'), html); applyClose(); };`);
@@ -218,19 +221,40 @@ describe('Close on the Shortlist tab', () => {
 		expect(p.rowAt('2').said()).toBe('Closed, and the comment is posted.');
 	});
 
-	it('posts no empty comment, and says why', () => {
+	it('posts no empty comment, and says why to a screen reader too until it is typed in', () => {
 		const p = page(done);
 		p.open('1');
 		p.field('1').value = '  ';
 		p.send('1');
 		expect(p.posted).toEqual([]);
-		expect(p.rowAt('1').said()).toBe(
-			'Not closed: write why it is closed first, as the comment is empty.'
-		);
+		const why = 'Not closed: write why it is closed first, as the comment is empty.';
+		expect(p.rowAt('1').said()).toBe(why);
+		expect(p.document.getElementById('live')?.textContent).toBe(why);
 		expect(hidden(p.rowAt('1').form())).toBe(false);
+		const field = p.field('1');
+		expect(field.getAttribute('aria-invalid')).toBe('true');
+		const described = (field.getAttribute('aria-describedby') ?? '')
+			.split(' ')
+			.map((id) => p.document.getElementById(id)?.textContent);
+		expect(described).toContain(why);
+		field.value = 'B';
+		field.dispatchEvent(new (defined(p.document.defaultView).Event)('input', { bubbles: true }));
+		expect(field.getAttribute('aria-invalid')).toBeNull();
+		expect(p.rowAt('1').said()).toBe('');
 	});
 
-	it('says why a press was refused, keeps the comment for the next, and says so where the page did not answer', async () => {
+	it('drops what a failed press said once the row is closed on the Tracker', async () => {
+		const why = 'the comment is posted on #1, but the issue could not be closed.';
+		const p = page(answers(502, { ok: false, why }));
+		p.open('1');
+		p.send('1');
+		await vi.waitFor(() => expect(p.rowAt('1').said()).toBe(`Not closed: ${why}`));
+		p.live(tab([], ['1']));
+		expect(p.rowAt('1').said()).toBe('');
+		expect(hidden(p.document.querySelector('[data-slresult]') ?? undefined)).toBe(true);
+	});
+
+	it('says why a press was refused, keeps the comment for the next, and claims nothing where the page did not answer', async () => {
 		const why = 'the comment could not be posted: gh: HTTP 502. The issue is still open.';
 		const p = page(answers(502, { ok: false, why }));
 		p.open('1');
@@ -244,7 +268,12 @@ describe('Close on the Shortlist tab', () => {
 		const lost = page(() => Promise.reject(new Error('gone')));
 		lost.open('1');
 		lost.send('1');
-		await vi.waitFor(() => expect(lost.rowAt('1').said()).toBe(`Not closed: ${unansweredWhy(0)}`));
+		await vi.waitFor(() => expect(lost.rowAt('1').said()).toBe(CLOSE_WORDS.lost));
+		// nor where it hit a fault and gave no reason
+		const broke = page(answers(500, {}));
+		broke.open('1');
+		broke.send('1');
+		await vi.waitFor(() => expect(broke.rowAt('1').said()).toBe(CLOSE_WORDS.lost));
 	});
 
 	it('keeps the open form, its words and focus across a live swap, and moves focus to the row once it is closed', () => {

@@ -38,6 +38,7 @@ declare const CLOSE_WORDS: {
 	readonly closed: string;
 	readonly failed: string;
 	readonly empty: string;
+	readonly lost: string;
 };
 // the drawer's (src/ui-feature.ts)
 declare const FEATURE_PATH: string;

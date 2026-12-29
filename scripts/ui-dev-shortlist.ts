@@ -35,7 +35,7 @@ export async function mockShortlist(
 		session: 's-shortlist',
 		costUsd: 1.86,
 		summary:
-			'Two drafts are finished, so merge them before you start more. Of the issues, webhook retries cost the most Builds and come first among those with evidence; the typo leads as it is small and ready.',
+			'Merge the finished drafts before you start more. Of the issues, webhook retries cost the most Builds and come first among those with evidence; the typo leads as it is small and ready.',
 		pulls: [
 			{
 				repo: 'o/app',
@@ -81,7 +81,7 @@ export async function mockShortlist(
 					since: ago(60 * 24 * 20),
 					until: ago(60 * 24 * 2)
 				}),
-				reason: 'It was handed back three times, and two other issues wait on it.'
+				reason: 'Its Builds keep coming back to you, and other issues wait on it.'
 			},
 			{
 				...given,

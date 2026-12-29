@@ -46,9 +46,15 @@ function applyClose(): void {
 		}
 	}
 	for (const out of document.querySelectorAll<HTMLElement>('[data-slresult]')) {
-		const said = closeResults[out.dataset.slresult ?? ''];
+		const key = out.dataset.slresult ?? '';
+		const said = closeResults[key];
 		// none said here: the server's own words, if it drew any, stay
 		if (said === undefined) continue;
+		// a row that merged or closed since keeps no word of a press that failed
+		if (!said.ok && out.closest('[data-over]')) {
+			closeResults[key] = undefined;
+			continue;
+		}
 		out.hidden = false;
 		out.textContent = said.text;
 		out.dataset.ok = String(said.ok);
@@ -61,11 +67,20 @@ function applyClose(): void {
 		closeFocusRow(key);
 	}
 }
+// takes back what the row's last press said, and the field's mark with it
+function closeUnsay(key: string): void {
+	closeResults[key] = undefined;
+	closeForm(key)?.querySelector('textarea')?.removeAttribute('aria-invalid');
+	for (const out of document.querySelectorAll<HTMLElement>('[data-slresult]'))
+		if (out.dataset.slresult === key) {
+			out.hidden = true;
+			// the field is described by it, hidden or not
+			out.textContent = '';
+		}
+}
 function closeStart(key: string): void {
 	closeOpen = key;
-	closeResults[key] = undefined;
-	for (const out of document.querySelectorAll<HTMLElement>('[data-slresult]'))
-		if (out.dataset.slresult === key) out.hidden = true;
+	closeUnsay(key);
 	applyClose();
 	closeForm(key)?.querySelector('textarea')?.focus();
 }
@@ -84,7 +99,10 @@ async function closeSend(form: HTMLFormElement): Promise<void> {
 	if (closeOpen !== key || closeBusy.has(key)) return;
 	const comment = field.value;
 	if (comment.trim() === '') {
-		closeResults[key] = { ok: false, text: CLOSE_WORDS.failed + ': ' + CLOSE_WORDS.empty };
+		const text = CLOSE_WORDS.failed + ': ' + CLOSE_WORDS.empty;
+		closeResults[key] = { ok: false, text };
+		field.setAttribute('aria-invalid', 'true');
+		fleetSay(text);
 		applyClose();
 		field.focus();
 		return;
@@ -92,7 +110,9 @@ async function closeSend(form: HTMLFormElement): Promise<void> {
 	closeBusy.add(key);
 	closeResults[key] = undefined;
 	applyClose();
-	let failed: string | null;
+	let failed: string | null = null;
+	// no answer, or a fault with no reason given, may have come after a write
+	let lost = false;
 	try {
 		const res = await fetch(
 			SHORTLIST_CLOSE_PATH +
@@ -106,20 +126,24 @@ async function closeSend(form: HTMLFormElement): Promise<void> {
 				body: JSON.stringify({ comment })
 			}
 		);
-		failed = res.ok ? null : (await fleetWhy(res)) || unansweredWhy(res.status);
+		if (!res.ok) {
+			const why = await fleetWhy(res);
+			lost = why === '' && res.status >= 500;
+			failed = why || unansweredWhy(res.status);
+		}
 	} catch {
-		failed = unansweredWhy(0);
+		lost = true;
 	}
 	closeBusy.delete(key);
-	if (failed === null) closeDone.add(key);
-	const said =
-		failed === null
-			? { ok: true, text: CLOSE_WORDS.closed }
-			: { ok: false, text: CLOSE_WORDS.failed + ': ' + failed };
+	const closed = !lost && failed === null;
+	if (closed) closeDone.add(key);
+	const said = closed
+		? { ok: true, text: CLOSE_WORDS.closed }
+		: { ok: false, text: lost ? CLOSE_WORDS.lost : CLOSE_WORDS.failed + ': ' + String(failed) };
 	closeResults[key] = said;
 	fleetSay(said.text);
 	applyClose();
-	if (failed === null) {
+	if (closed) {
 		if (closeOpen === key) closeOpen = null;
 		closeFocusRow(key);
 	}
@@ -142,6 +166,13 @@ if (typeof document.addEventListener === 'function') {
 	document.addEventListener('keydown', (e) => {
 		// an Escape that ends an input method's composition is not one that calls off the ask
 		if (e.key === 'Escape' && !e.isComposing) closeLeave();
+	});
+	// a comment refused as empty is no longer marked once it is typed in
+	document.addEventListener('input', (e) => {
+		const field = e.target;
+		if (!(field instanceof HTMLTextAreaElement) || !field.hasAttribute('aria-invalid')) return;
+		const key = field.closest('form')?.dataset.slform;
+		if (key !== undefined) closeUnsay(key);
 	});
 	document.addEventListener('submit', (e) => {
 		const form = e.target;

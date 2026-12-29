@@ -69,6 +69,7 @@ An issue that looks done is closed as done. One that looks replaced or doubled i
 - **The issue changed or closed since the Shortlist was made.** Nothing is posted. Read what changed, then close it on the Tracker if you still agree.
 - **The comment could not be posted.** The issue is still open. Press again.
 - **The comment is posted, but the issue is still open.** Close it on the Tracker. The page has no second try, so the comment is not posted twice.
+- **No answer came.** The issue may be closed or not. Reload the page and look at the issue before you press again.
 
 **No Close button?** The row says why and links to the issue. For example, your Tracker can't close an issue from the page: only GitHub Issues can today. A [Tracker module](../custom-adapters.md#serve-a-shortlist) of your own can add it.
 
@@ -80,7 +81,7 @@ The page reads the Tracker again every minute, and marks each row that no longer
 - **Changed since**: what changed follows, such as a new milestone or a new comment.
 - **Not read**: the Tracker could not say how the issue stands now.
 
-When many rows are marked, run [`nightjar shortlist`](reference/cli.md#nightjar-shortlist) again.
+Once half the rows are marked, the top says to run [`nightjar shortlist`](reference/cli.md#nightjar-shortlist) again.
 
 ## How it ranks
 
