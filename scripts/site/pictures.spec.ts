@@ -3,6 +3,7 @@ import { closeSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync } f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { withStyles } from '../../src/fakes/page-style.js';
 import { BUILD_STATE_WORDS } from '../../src/ui-fleet.js';
 import { UI_NOW_ENV } from '../ui-dev-clock.js';
 import { type Rgba, ratio } from './contrast.js';
@@ -112,7 +113,7 @@ describe('the pictures list', () => {
 
 	// what the fleet shots are taken of: the page `ui:dev fleet` serves, which draws each Build's line glyph with its word beside it and inlines the glyphs for both schemes
 	it('shoots a Fleet that draws each Build state it holds as its line glyph with its word', () => {
-		const page = pageOf('fleet', '/');
+		const page = withStyles(pageOf('fleet', '/'));
 		expect(page).toContain('<tr class="fline" ');
 		const drawn = [
 			...page.matchAll(
@@ -150,7 +151,7 @@ describe('the pictures list', () => {
 
 	// what the summary shots are taken of: a Feature built over four Builds, with smooth and troubled Tickets
 	it('shoots a Summary that tells four Builds in six rows, and fits a desktop and a phone in light and dark', () => {
-		const page = pageOf('many-builds', '/features/294');
+		const page = withStyles(pageOf('many-builds', '/features/294'));
 		// as a person sees it: the marks and the words for a screen reader only left out
 		const seen = (html: string) =>
 			html
