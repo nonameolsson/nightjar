@@ -916,7 +916,6 @@ export function gitDate(root: string): (file: string) => string | null {
 const KINDS: ReadonlyMap<string, Html> = new Map([
 	['bash', html`Shell`],
 	['sh', html`Shell`],
-	['json', html`JSON`],
 	['js', html`JavaScript`],
 	['ts', html`TypeScript`],
 	['markdown', html`Markdown`],
@@ -929,13 +928,20 @@ const dotted = (text: string): Html =>
 		? joinHtml(text.split('.').map(escape), html`.<wbr>`)
 		: escape(text);
 
-// A block of code in its box: a command or a file has a Copy button, which page.js shows, and a file its kind above it. `text` is what a command prints, which nobody copies.
+// Which file a `json` block is: factory.json, unless its fence says `not factory.json: <which>` (scripts/docs-examples.ts). One with no outer braces is a part to add to the file.
+function jsonFile(b: CodeBlock): Html {
+	const other = /^not factory\.json:\s*(\S.*)$/.exec(b.info ?? '')?.[1];
+	if (other !== undefined) return escape(other.charAt(0).toUpperCase() + other.slice(1));
+	return b.code.trimStart().startsWith('{') ? html`factory.json` : html`Part of factory.json`;
+}
+
+// A block of code in its box: a command or a file has a Copy button, which page.js shows, and a file its kind above it, or its name where the block says which file it is. `text` is what a command prints, which nobody copies.
 function codeBox(b: CodeBlock): Html {
 	const one = b.code.trim().includes('\n') ? '' : ' one';
 	const pre = html`<pre tabindex="0">${codeHtml(b)}</pre>`;
 	return b.lang === 'text'
 		? html`<div class="code${one}">${pre}</div>`
-		: html`<div class="code file${one}" data-kind="${KINDS.get(b.lang) ?? html`Text`}">${pre}<button type="button" class="copy" hidden>Copy</button></div>`;
+		: html`<div class="code file${one}" data-kind="${b.lang === 'json' ? jsonFile(b) : (KINDS.get(b.lang) ?? html`Text`)}">${pre}<button type="button" class="copy" hidden>Copy</button></div>`;
 }
 
 // The site's way to show an Article: its links resolved for this page, a term's link marked with its definition, a term's definition given its anchor on the dictionary's own page, and a `nightjar ui` picture as this deploy's copy, its dark twin for a dark scheme, sized as shot so the page does not move as it loads.

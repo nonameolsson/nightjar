@@ -1,4 +1,5 @@
 // An Article's blocks as HTML, for the docs site (scripts/site/build.ts) and the Handbook in `nightjar ui` (src/ui-handbook.ts) alike. Where each link goes and how a `nightjar ui` picture shows are the page's to say: the site serves its own copy of a picture, the Handbook links to the site's.
+import { highlight } from '../highlight.js';
 import { escape, html, joinHtml, type Html } from '../html.js';
 import { plain, type Block, type Inline, type ListItem } from './reader.js';
 import type { Term } from './terms.js';
@@ -51,9 +52,15 @@ const ALIGN = { left: 'left', center: 'center', right: 'right' } as const;
 const cellStyle = (align: 'left' | 'center' | 'right' | null) =>
 	align === null ? '' : html` style="text-align: ${ALIGN[align]}"`;
 
+// The languages whose code is highlighted: not `text`, which is what a command prints, nor `markdown`, whose `#` heading is no comment.
+const HIGHLIGHTED: ReadonlySet<string> = new Set(['json', 'js', 'ts', 'bash', 'sh', 'yaml']);
+
 /** What a block of code's `<pre>` holds. */
 export const codeHtml = (b: CodeBlock): Html =>
-	html`<code${b.lang === '' ? '' : html` class="language-${escape(b.lang)}"`}>${escape(b.code)}</code>`;
+	html`<code${b.lang === '' ? '' : html` class="language-${escape(b.lang)}"`}>${HIGHLIGHTED.has(b.lang) ? highlight(b.code, { keys: b.lang === 'json', flags: b.lang === 'bash' || b.lang === 'sh' }) : escape(b.code)}</code>`;
+
+// A box's name, which its icon stands beside: the stylesheet draws the icon by the box's class.
+const CALLOUT_NAMES = { note: 'Note', tip: 'Tip', warning: 'Warning' } as const;
 
 function blockHtml(b: Block, r: Render): Html {
 	switch (b.kind) {
@@ -65,6 +72,8 @@ function blockHtml(b: Block, r: Render): Html {
 		case 'code':
 			return r.code?.(b) ?? html`<pre>${codeHtml(b)}</pre>`;
 		case 'quote':
+			if (b.callout !== undefined)
+				return html`<div class="callout callout-${b.callout}" role="note"><p class="callout-name">${CALLOUT_NAMES[b.callout]}</p>${blocksHtml(b.blocks, r)}</div>`;
 			return html`<blockquote>${blocksHtml(b.blocks, r)}</blockquote>`;
 		case 'details':
 			return html`<details><summary>${escape(b.summary)}</summary>${blocksHtml(b.blocks, r)}</details>`;
