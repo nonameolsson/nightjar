@@ -9,7 +9,19 @@ const Issue = z.object({
 	line: z.number().optional(),
 	problem: z.string(),
 	fix: z.enum(ISSUE_FIXERS).default('agent'),
-	axis: z.enum(REVIEW_AXES).optional()
+	axis: z.enum(REVIEW_AXES).optional(),
+	// kept, as the Review after a resumed round carries a person's issue that is still there as it was
+	choices: z
+		.array(
+			z.object({
+				letter: z.string(),
+				label: z.string(),
+				consequence: z.string(),
+				recommended: z.boolean()
+			})
+		)
+		.readonly()
+		.optional()
 });
 
 const CutSchema = z.object({

@@ -502,6 +502,16 @@ describe('a Review scoped to a Review round', () => {
 		expect(review).not.toHaveProperty('advisory');
 	});
 
+	it('holds a new issue listed twice, once as the round’s, and does not note it too', () => {
+		const twice = { file: 'b.ts', problem: 'Twice.' };
+		const review = readReview(
+			{ summary: 'Read.', issues: [twice, { ...twice, inRound: false }] },
+			[]
+		);
+		expect(review?.issues).toMatchObject([twice]);
+		expect(review).not.toHaveProperty('advisory');
+	});
+
 	it('prompts either axis with the issues and the round’s diff, and without them as before', () => {
 		const feature = { id: '1', title: 'F', body: 'B' };
 		const axes = [

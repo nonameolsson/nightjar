@@ -483,7 +483,7 @@ export interface RoundScope {
 	readonly diff: { readonly text: string; readonly truncated: boolean };
 }
 
-// The issue Nightjar makes of a criterion (`unverifiedIssue`, `notMetIssue`, `unmetIssue`): each Review judges the criteria again, so it is no prior issue.
+// The issue Nightjar makes of a criterion (`unverifiedIssue`, `notMetIssue`, `unmetIssues`): each Review judges the criteria again, so it is no prior issue.
 const CRITERION_ISSUE =
 	/^Acceptance criterion of #\S+ (?:is unverified,|counts as unverified:|is not met:)/;
 
@@ -744,7 +744,10 @@ export function readReview(output: unknown, priors?: readonly PriorIssue[]): Rev
 	);
 	const unlisted = fresh.filter((f) => !still.some((s) => sameIssue(s, f.issue)));
 	const issues = [...still, ...unlisted.filter((f) => f.inRound).map((f) => f.issue)];
-	const advisory = unlisted.filter((f) => !f.inRound).map((f) => f.issue);
+	// one the answer lists twice, once as the round's, is held and nothing else
+	const advisory = unlisted
+		.filter((f) => !f.inRound && !issues.some((i) => sameIssue(i, f.issue)))
+		.map((f) => f.issue);
 	return {
 		verdict: verdictOf(issues),
 		summary,

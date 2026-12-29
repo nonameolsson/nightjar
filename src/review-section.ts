@@ -31,6 +31,8 @@ export type ReviewSession =
 			readonly text: string;
 			// what the round and its fix rounds cost
 			readonly usd: number;
+			// the Advisory issues noticed before it, which no Review of this run may hold: a resumed round has none before it
+			readonly advisory?: Review['advisory'];
 	  };
 
 // What the build's last word on the Feature leaves open: the issues of its last Review, unless a round fixed them since and no Review has read the result.
@@ -51,13 +53,15 @@ export function stillOpen(
 	return open(sessions).filter((i) => !decided.has(i.problem));
 }
 
-// The Advisory issues the build noticed, which the last Review that finished carries all of, but for any a person settled.
+// The Advisory issues the build noticed, which the last Review that finished, or a round after it, carries all of, but for any a person settled.
 export function alsoNoticed(
 	sessions: readonly ReviewSession[],
 	settled: readonly Settled[] = []
 ): Review['issues'] {
-	const last = sessions.findLast((s) => s.kind === 'review' && s.review !== null);
-	const noticed = last?.kind === 'review' ? (last.review?.advisory ?? []) : [];
+	const last = sessions.findLast((s) =>
+		s.kind === 'review' ? s.review !== null : s.advisory !== undefined
+	);
+	const noticed = (last?.kind === 'review' ? last.review?.advisory : last?.advisory) ?? [];
 	const decided = new Set(settled.map((s) => s.problem));
 	return noticed.filter((i) => !decided.has(i.problem));
 }

@@ -5287,11 +5287,15 @@ class FeatureRun {
 			}
 			// what the round and its fix rounds cost
 			const usd = this.spentSince(before, 'reviewRound');
-			sessions.push(
-				end.kind === 'fixed'
-					? { kind: 'round', round, outcome: 'fixed', text: end.summary, usd }
-					: { kind: 'round', round, outcome: 'thrown away', text: end.why, usd }
-			);
+			sessions.push({
+				kind: 'round',
+				round,
+				...(end.kind === 'fixed'
+					? { outcome: 'fixed', text: end.summary }
+					: { outcome: 'thrown away', text: end.why }),
+				usd,
+				...(noticed.length === 0 ? {} : { advisory: noticed })
+			});
 			if (end.kind === 'failed') {
 				return {
 					review,

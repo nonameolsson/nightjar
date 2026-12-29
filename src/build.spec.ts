@@ -17427,6 +17427,34 @@ describe('a Session the usage limit cut off is resumed after the reset', () => {
 		expect(world.trees.messages(tree())[0]).toContain('Factory-Review');
 	});
 
+	it('keeps an Advisory issue on the draft when the resumed Review round fails, with no Review after it', async () => {
+		const world = makeWorld();
+		const noticed = { file: 'b.ts', problem: 'A typo.', fix: 'agent' as const };
+		let reviews = 0;
+		world.reviewAgent = (req) => {
+			const got = reviewed(req, 'changes');
+			if (got.kind !== 'reviewed' || (reviews += 1) === 1) return got;
+			return { ...got, review: { ...got.review, advisory: [noticed] } };
+		};
+		let rounds = 0;
+		world.settle = (req) =>
+			req.kind === 'reviewRound' && (rounds += 1) === 2 ? usageCut(req.sessionId) : undefined;
+		await buildFeature(runOf(world, 'a'), setup(world), '1');
+		expect(world.host.pulls[0]?.body).toContain(noticed.problem);
+		world.settle = () => undefined;
+		world.reviewRoundAgent = (req) => ({
+			kind: 'blocked',
+			summary: '',
+			blocker: 'It cannot be done.',
+			sessionId: req.sessionId,
+			costUsd: 0.1
+		});
+
+		await buildFeature(runOf(world, 'b'), setup(world), '1');
+
+		expect(world.host.pulls[0]?.body).toMatch(/### Also noticed\n\n.*\n\n- .*A typo\./);
+	});
+
 	it('resumes a Feedback round the limit cut off, answering the same feedback', async () => {
 		const world = makeWorld();
 		const d = runOf(world, 'a');
