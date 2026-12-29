@@ -1059,7 +1059,7 @@ describe("a hand-back's steps", () => {
 		it('looks as it did before with one step', () => {
 			expect(settle([{ cause: 'review', issues: [0] }])).toBe(settle());
 			expect(settle()).not.toContain('lb-hsteps');
-			expect(settle()).toContain('<strong>Pick a Choice above and send it</strong>');
+			expect(settle()).toContain('Send posts it as your reply');
 		});
 	});
 });

@@ -37,6 +37,8 @@ export interface ReviewRoundContext {
 	readonly issues: Review['issues'];
 	// the issues earlier rounds of the build declined, each with its reason
 	readonly declined: readonly Declined[];
+	// the issues are an earlier build's, handed over by its hand-back, so the branch may have changed since
+	readonly carried?: true;
 	// "note": the Feature's Workflow writes a note, so the round may revise only the note
 	readonly output?: 'note';
 	// why the day is over, once it is
@@ -101,6 +103,7 @@ export async function reviewRound(ctx: ReviewRoundContext): Promise<ReviewRoundE
 				issues: ctx.issues,
 				declined: ctx.declined,
 				diff,
+				...(ctx.carried === undefined ? {} : { carried: ctx.carried }),
 				...(ctx.output === undefined ? {} : { output: ctx.output }),
 				...(ctx.shown === undefined ? {} : { tests: true as const }),
 				...(resumed === null ? {} : { cut: resumed.session }),

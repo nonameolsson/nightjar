@@ -1,43 +1,25 @@
 # Verifier: each acceptance criterion tested by a spec
 
-Have a Session that never saw the build write a spec for each acceptance criterion, and Nightjar run it. It is off until `factory.json` has `verifier` with `enabled: true`, and `tests`.
+See in the draft whether each acceptance criterion passed a real test.
 
-The Review's Spec axis reads the diff and says whether each criterion is met, but it runs nothing. With the **Verifier**, each criterion also gets a check Nightjar runs itself, so the draft shows whether it held when run, not only whether a reader thought so.
+The [Review](learn/the-review.md) reads the code and says whether it meets each criterion, but it runs nothing. The **Verifier** adds a test. An agent that never saw the build writes a spec (a test file) for each criterion, and Nightjar runs it.
+
+## Turn it on
+
+The Verifier is off by default. Add both of these to `factory.json`:
 
 ```json
 "tests": [{ "files": ["src/**/*.spec.ts"], "run": "npx vitest run {files}" }],
 "verifier": { "enabled": true }
 ```
 
-## What it does
+`tests` tells Nightjar how to run a spec. Without it, every criterion stays not verified. If your test runner's output is not one Nightjar knows, set `gate` too, as [Proof](proof.md) says.
 
-Before the Review, after the last Ticket and its Steps, one new Session reads the Tickets' acceptance criteria and the repo, and answers a spec for each criterion a test can show. It has Read, Glob and Grep only, in the sandbox, and writes no file: it answers each spec's path and text. It is given the Tickets and your `tests` entries, and none of the diff, the Review or the Sessions that built the code. Its caps, model and effort are in [Configure](configure.md#verifier-test-each-acceptance-criterion). A Workflow cannot change any of this.
-
-Nightjar then runs each spec itself, outside the sandbox, as it runs your check, in the base worktree the [Proof run](proof.md) uses:
-
-- on the base commit the branch holds, and
-- on the branch as it stands.
-
-Each spec's path must match one of your `tests` entries' `files`, and that entry's `run` runs it, with `{files}` replaced by the spec's path. Its output is read with your `gate`, as a red check's is. A runner whose output the default pattern does not read needs a `gate`, as [Proof](proof.md) says.
-
-| On the base | On the branch                | The criterion is |
-| ----------- | ---------------------------- | ---------------- |
-| red         | green                        | **met**          |
-| green       | green                        | **not verified** |
-| any         | red: a test failed           | **not met**      |
-| any         | red: the spec did not load   | **not verified** |
-
-- A spec green on both sides shows nothing of the Feature's change, so it proves nothing: not verified.
-- A spec that fails to load on the branch, such as one with a bad import, ran no test, so it shows nothing either: not verified. [`gate.loadFailure`](reference/factory-json.md#gateloadfailure) tells a file that did not load from a failed test, as for [Proof](proof.md).
-- A criterion that can't be a spec is **not verified**, and that is no failure. That is prose about wording or design, a judgement, a check that needs a running app, or a criterion the Session wrote no usable spec for (its path matched no `tests` entry, another spec took it, or the repo already holds a test at that path, which the spec would replace). The Session says why, and the draft shows the reason.
-- A criterion that names a test file in backticks, such as `` `src/escape.spec.ts` passes ``, uses that file as the Ticket has it, in place of a spec.
-- Without `tests`, nothing can run a spec: every criterion is not verified, and no Session starts.
-
-The specs are thrown away after the run. They are never committed and never pushed, and the base worktree is put back as its commit has it.
+[Configure](configure.md#verifier-test-each-acceptance-criterion) says how to limit what the Verifier costs.
 
 ## What the draft shows
 
-The Review section lists each criterion with its spec and its result beside it:
+The Review section lists each criterion with its spec and its result:
 
 ```markdown
 - [x] #2 it escapes (src/escape.ts:3) [Verifier, spec `verify/escape.spec.ts`: met]
@@ -45,10 +27,44 @@ The Review section lists each criterion with its spec and its result beside it:
 - [ ] #3 unverified: its wording is plain [Verifier, no spec: not verified, prose about wording]
 ```
 
-A **not met** result turns the criterion not met, so the Review's verdict stays at changes, and it becomes an issue a Review round is given, with what the spec reported, since the spec is gone. The draft opens as it does for any Review that asks for changes. After a round changed the code, the same specs run again before the next Review, without another Session.
+- **met**: the spec failed on the old code and passes on the new code. The Feature made the difference.
+- **not met**: the spec fails on the new code. The Review then asks for changes. Nightjar gives the spec's output to a [Review round](learn/the-review.md), a Session that fixes what the Review found. The draft still opens.
+- **not verified**: no spec could tell. Check this criterion yourself. It is not a failure, and it asks for nothing.
 
-A not verified result asks for nothing. The Verifier never stops a build: a Session that fails, a worktree that does not open or a command that cannot run leaves the criteria not verified, with the reason on the draft.
+## What it does
 
-It costs a Session, once per build, shown as `Verifier` in the draft's cost lines and counted with the Review's cost by stage. The ledger records it as step `verify`. It runs only where the Review does: with [`review.enabled`](reference/factory-json.md#reviewenabled) false there is none, and a Feature whose Workflow has `output: "note"` has no code to verify.
+The Verifier runs once in a build, after the last Ticket and its Steps and before the Review.
 
-Out of scope: a check that needs a running app.
+1. A new Session, a single run of the agent, reads the Tickets' acceptance criteria and your repo. It can read and search files, but not change them or run commands. It does not get the diff, the Review or anything from the Sessions that built the code.
+2. It writes a spec for each criterion that a test can show.
+3. Nightjar runs each spec twice, outside the sandbox: on the code before the Feature, then on the Feature's branch.
+4. Nightjar throws the specs away. It never commits or pushes them.
+
+The two runs give the result:
+
+| Before the Feature | On the branch | The criterion is |
+| --- | --- | --- |
+| red | green | **met** |
+| green | green | **not verified** |
+| any | red: a test failed | **not met** |
+| any | red: the spec did not load | **not verified** |
+
+A spec that is green both times says nothing about the Feature's change. A spec that did not load, such as one with a bad import, ran no test. [`gate.loadFailure`](reference/factory-json.md#gateloadfailure) says how Nightjar tells a spec that did not load from a failed test.
+
+After a Review round changes the code, Nightjar runs the same specs again before the next Review. It starts no new Session for that.
+
+## When a criterion has no spec
+
+The draft gives the reason beside each criterion that is not verified. These are the usual ones:
+
+- **A test can't show it.** The criterion is about wording or design, needs a person's judgement, or needs a running app.
+- **The spec has a path Nightjar can't use.** The path must match `files` in one of your `tests` entries. It must be free, too: not used by another spec, or by a test the repo already has.
+- **The Verifier itself failed.** Its Session failed, Nightjar could not open a copy of the repo to test in, or the test command could not run. The build goes on.
+
+**To choose the test yourself**, name a test file in backticks in the criterion, such as `` `src/escape.spec.ts` passes ``. Nightjar runs that file as the Ticket has it, in place of a new spec.
+
+## What it costs
+
+The Verifier costs one Session in each build. The draft's cost lines show it as `Verifier`, and it counts as part of the Review's cost.
+
+It runs only when the Review does. It does not run when [`review.enabled`](reference/factory-json.md#reviewenabled) is false, or when the Feature's Workflow has `output: "note"`, which makes no code. A Workflow can't change the Verifier's settings.

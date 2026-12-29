@@ -21,7 +21,7 @@ When the Pull checks on the open draft are red, [the failed ones](ui.md#failed-p
 Then come the tabs:
 
 - **Summary** opens first. It tells [the whole story of the Feature](#what-the-summary-says), across every Build.
-- **To settle** is there only while something waits for your answer. It holds [your Choices, your calls on a Tripwire, and the Go](#when-a-build-hands-a-feature-back-and-when-it-merges). Its label says how many answers are still needed: one for each question and each guarded file. With none, as when only a note is left to read, the label has no number.
+- **To settle** is there only while something waits for your answer. It holds [your Choices and your calls on a Tripwire](#when-a-build-hands-a-feature-back-and-when-it-merges). Its label says how many answers are still needed: one for each question and each guarded file. With none, as when only a note is left to read, the label has no number.
 - **Map** draws the build's parts, such as each Ticket and the Review. Click a part to read its entries: none is open until you pick one. Click it again, or press Escape, to close it. A loop over a part means it went round again inside one Session, as a Ticket does on a red check.
 - **Entries** holds every entry of the Logbook, in order. Its label says how many there are.
 - **Details** lists each Build of the Feature: what started it, when it ran, how it ended and what it cost. Click a Build to go to its first entry. Below the list are the branch, the [Workflow](workflows.md) and its Steps, the pull request, and the cost by kind of Session.
@@ -220,7 +220,7 @@ A failed tool call names its **Failure class**, so you can see what to fix:
 | Class | What happened | What to change |
 | --- | --- | --- |
 | refused by the sandbox | it reached for a port, the network or a path outside the worktree | your guidance: Sessions have no network or port ([Serve the app](running-app.md#serve-the-app-and-reach-localhost)) |
-| not allowed | the command is not in [`allowedCommands`](reference/factory-json.md#allowedcommands), or uses a pipe, `;` or `&&` | [`allowedCommands`](reference/factory-json.md#allowedcommands) |
+| not allowed | the command is not in [`allowedCommands`](reference/factory-json.md#allowedcommands), uses a pipe, `;` or `&&`, or writes to a file with `>` | [`allowedCommands`](reference/factory-json.md#allowedcommands). For `>`, nothing: see [Refused tool calls](#refused-tool-calls) |
 | edit missed | an Edit's old text was not in the file, or matched twice | usually nothing: the agent retries |
 | not found | a path that does not exist | your guidance, if it names a stale path |
 | check red | the check or the quick command failed | the code, or [When the check is red](red-check.md) |
@@ -237,15 +237,19 @@ A failure is **Recovered** when a later tool call of the same kind on the same t
 
 A Session runs with nobody to ask, so a tool call its settings do not allow is refused. The Session's page lists each one under **Refused**, and [`nightjar logbook 42`](reference/cli.md#nightjar-logbook) prints a `refused:` line for it. To allow a command, add it to [`allowedCommands`](reference/factory-json.md#allowedcommands).
 
+A command that writes its output to a file, such as `npm test > out.log`, is refused even when the list has `npm test *`. You cannot allow it, and need not: Nightjar tells each Session to run the command without the `>`.
+
 ## When a build hands a Feature back, and when it merges
 
-When a build hands the Feature back, the box on top of the Logbook says **Waiting on you**, and its button is your first move. When the Review still asks for changes after its Review rounds:
+When a build hands the Feature back, the box on top of the Logbook says what to do, and its button is your first move. When the Review still asks for changes after its Review rounds, the box says one of these:
 
-1. **Answer each Open issue that is yours.** Press **Pick a Choice**, which opens the **To settle** tab. Pick a Choice there and press **Send**. Nightjar posts it as your reply on the pull request ([Pick a Choice](pull-request.md#pick-a-choice)).
-2. **Merge the base branch in**, if the page shows a conflict. Nightjar does not fix a conflict while the Feature waits on you. With [`conflicts.enabled`](reference/factory-json.md#conflictsenabled) you can leave it: give the Go, and if the build leaves nothing for you, a [Conflict fix](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in) resolves it next.
-3. **Give the Go.** Once nothing is left to settle, the box's button gives it. A Session fixes what it can, then the Review runs again. With a [`--watch`](reference/cli.md#nightjar-build) run on, a round starts by itself once every issue of yours has a pick.
+- **Ready for the Go**: nothing needs an answer from you. Press **Give the Go**. The new build [starts with the issues the Review left](learn/the-review.md#when-rounds-run-out), then the Review runs again.
+- **Waiting on you**, with a question: press **Answer the question**, which opens the **To settle** tab. Pick a Choice there and press **Send**. Nightjar posts it as your reply on the pull request ([Pick a Choice](pull-request.md#pick-a-choice)). The box then moves on to the Go. With a [`--watch`](reference/cli.md#nightjar-build) run on, a round starts by itself once every issue of yours has a pick.
+- **Waiting on you**, with a conflict: Nightjar leaves this merge conflict to you. Press **Resolve on GitHub**, then give the Go.
 
-The issues a Session can fix are folded under yours. **Fix it by hand** and **Accept** are under "Other ways to finish it".
+With [`conflicts.enabled`](reference/factory-json.md#conflictsenabled), a conflict can wait. If the next build leaves nothing for you, a [Conflict fix](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in) resolves it. Nightjar still leaves it to you [once a person has engaged with the pull request](learn/talk-back.md#until-you-step-in).
+
+Two folds at the end of the box hold the rest. One lists the issues a Session can fix. **Other ways to finish it** has **Fix it by hand** and **Accept**.
 
 When the build left you more than one move, such as a Review question and a Tripwire, **To settle** lists them as numbered steps, with the Go last ([A Feature's page: its steps](ui.md#a-features-page-its-steps)).
 

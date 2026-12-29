@@ -166,6 +166,7 @@ import {
 	type PreflightAnswer,
 	type Question,
 	type Review,
+	type ReviewIssue,
 	type ReviewAxis,
 	type TestNamed,
 	type RoundTestNamed,
@@ -184,7 +185,7 @@ import {
 	type Captured
 } from './evidence.js';
 import type { Failure } from './session.js';
-import { openIssueOf, replyPlaces, type ReplyPlace } from './handed-review.js';
+import { issuesHandedOver, openIssueOf, replyPlaces, type ReplyPlace } from './handed-review.js';
 import type { HandBackStep, HandedReview, SteppedTripwire } from './status-shape.js';
 import { lastVerdicts } from './step-standing.js';
 import { NOTES_FOLDER } from './settings.js';
@@ -4384,8 +4385,18 @@ class FeatureRun {
 		if (cutRound !== null || this.setup.review?.enabled !== false) {
 			this.settled = await this.readSettled();
 		}
-		if (cutRound !== null) {
-			const rounds = await this.reviewRounds({ review: null, usd: 0 }, done, cutRound);
+		// the issues the last hand-back left a Session, which a Review of the whole branch might not find again: this build's first round is given them, and the first Review reads what it left
+		const carried =
+			cutRound === null && left.length === 0 && red === null && paused === null
+				? await this.issuesCarried()
+				: [];
+		if (cutRound !== null || carried.length > 0) {
+			const rounds = await this.reviewRounds(
+				{ review: null, usd: 0 },
+				done,
+				cutRound ?? undefined,
+				carried
+			);
 			review = rounds.review;
 			open = rounds.open;
 			declined = rounds.declined;
@@ -5047,6 +5058,19 @@ class FeatureRun {
 		}
 	}
 
+	// The Open issues a Session can fix that the last build handed over on this branch, while its pull request is open; none where this build runs no Review round (docs/adr/0077).
+	private async issuesCarried(): Promise<readonly ReviewIssue[]> {
+		const { review } = this.setup;
+		if (review?.enabled === false || review?.fixRounds === 0) return [];
+		const { branch } = this.tree.at;
+		const issues = issuesHandedOver(this.deps.logbook.read(this.feature.id) ?? [], branch);
+		if (issues.length === 0 || (await this.deps.codeHost.openPull(branch)) === null) return [];
+		this.deps.say(
+			`${hash(this.feature.id)}: the last build left ${plural(issues.length, 'issue')} a Session can fix, given to the first Review round`
+		);
+		return issues;
+	}
+
 	private async review(
 		done: readonly Ticket[],
 		declined: readonly Declined[] = [],
@@ -5190,7 +5214,9 @@ class FeatureRun {
 		// the Review before the rounds, and what it cost
 		first: { readonly review: Review | null; readonly usd: number },
 		done: readonly Ticket[],
-		cut?: Cut
+		cut?: Cut,
+		// the issues the last build handed over (`issuesCarried`): the first round is given them, before any Review of this build
+		carried: readonly ReviewIssue[] = []
 	): Promise<{
 		readonly review: Review | null;
 		readonly sessions: readonly ReviewSession[];
@@ -5205,12 +5231,13 @@ class FeatureRun {
 		const rounds = this.setup.review?.fixRounds ?? DEFAULT_REVIEW_FIX_ROUNDS;
 		const from = cut?.review;
 		let declined: readonly Declined[] = from?.declined ?? [];
-		// a cut round's Review ran in the run before, so this run's list starts with the round
+		// the Review that asked for a cut or a carried round ran in a build before, so this run's list starts with the round
+		const asked = from?.issues ?? (carried.length > 0 ? [...carried] : undefined);
 		let review: Review | null =
-			from === undefined ? first.review : { verdict: 'changes', summary: '', issues: from.issues };
+			asked === undefined ? first.review : { verdict: 'changes', summary: '', issues: asked };
 		let ran = 0;
 		const sessions: ReviewSession[] =
-			from === undefined ? [{ kind: 'review', review, usd: first.usd }] : [];
+			asked === undefined ? [{ kind: 'review', review, usd: first.usd }] : [];
 		let resumed: CutState | undefined = cut === undefined ? undefined : cutState(cut);
 		// a round is given only the issues a Session should fix; a person's go to the pull request
 		for (
@@ -5236,6 +5263,7 @@ class FeatureRun {
 				round,
 				issues: agentIssues(review.issues),
 				declined,
+				...(carried.length > 0 && round === 1 ? { carried: true as const } : {}),
 				...this.output,
 				dailyPause: () => this.dailyPause(),
 				allowance: allowanceOf(deps),

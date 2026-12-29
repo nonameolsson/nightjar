@@ -373,7 +373,7 @@ One of the 2 to 4 ways a **Review** offers to settle a person's issue, lettered,
 _Avoid_: option, answer, vote, pick (as a noun)
 
 **Review round**:
-A **Session** that answers the issues of a **Review** that a Session should fix, before the draft pull request opens, after which the Review runs again. It is never given a person's issues, and may decline one with a reason.
+A **Session** that answers the issues of a **Review** that a Session should fix, before the draft pull request opens, after which the Review runs again. It is never given a person's issues, and may decline one with a reason. The first one of a build from the **Go** is given the **Open issues** the last build left a Session (ADR 0077).
 _Avoid_: review fix, self-fix, second pass
 
 **Open issue**:

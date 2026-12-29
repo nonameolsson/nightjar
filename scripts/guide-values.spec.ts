@@ -99,11 +99,15 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 	['measures.md', 'ITEMS_SHOWN', `Each list shows up to ${String(ITEMS_SHOWN)}.`],
 	['ui.md', 'WINDOWS_SHOWN', `Each shows at most ${String(WINDOWS_SHOWN)} windows`],
 	['learn/one-build.md', 'UI_PORT', `The page links use port ${String(UI_PORT)}.`],
-	['nightjar-app.md', 'APP_PORT', `serves a page on \`http://127.0.0.1:${String(APP_PORT)}\``],
 	[
 		'nightjar-app.md',
 		'APP_PORT',
-		`\`ssh -L ${String(APP_PORT)}:127.0.0.1:${String(APP_PORT)} server\`), then open \`http://127.0.0.1:${String(APP_PORT)}\``
+		`a page on your own machine, \`http://127.0.0.1:${String(APP_PORT)}\``
+	],
+	[
+		'nightjar-app.md',
+		'APP_PORT',
+		`\`ssh -L ${String(APP_PORT)}:127.0.0.1:${String(APP_PORT)} server\`. Then open \`http://127.0.0.1:${String(APP_PORT)}\``
 	],
 	[
 		'nightjar-app.md',
@@ -113,7 +117,7 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 	[
 		'preflight.md',
 		'DEFAULT_PREFLIGHT',
-		`($${String(DEFAULT_PREFLIGHT.usd)} and ${String(DEFAULT_PREFLIGHT.minutes)} by default)`
+		`By default it may spend $${String(DEFAULT_PREFLIGHT.usd)} and ${String(DEFAULT_PREFLIGHT.minutes)} minutes.`
 	],
 	['retro.md', 'RETRO_DAYS', `the last ${String(RETRO_DAYS)} days`],
 	['the-go.md', 'MERGED_DAYS', `with nothing kept it looks ${String(MERGED_DAYS)} days back`],

@@ -177,7 +177,8 @@
 		"measures-retros-and-surveys",
 		"runsjsonl-the-ledger",
 		"the-factory-folder",
-		"the-run"
+		"the-run",
+		"where-nightjar-builds"
 	],
 	"factory-json": [
 		"allowedcommands",
@@ -365,7 +366,12 @@
 		"when-a-feature-leaves-the-fleet",
 		"why-a-build-ended-and-what-to-do"
 	],
-	"github-project": ["see-your-features-in-a-github-project"],
+	"github-project": [
+		"save-a-filter-for-your-team",
+		"see-your-features-in-a-github-project",
+		"set-it-up",
+		"use-a-board-with-columns"
+	],
 	"going-further": [
 		"another-tracker-or-code-host",
 		"build-several-features-at-once",
@@ -490,6 +496,7 @@
 	"nightjar-app": [
 		"add-a-permission-the-app-lacks",
 		"how-the-push-signs-in",
+		"if-something-goes-wrong",
 		"one-owner-per-run",
 		"set-it-up-on-a-company-server",
 		"set-it-up-on-your-laptop",
@@ -497,10 +504,17 @@
 		"the-servers-commits",
 		"what-changes-on-github",
 		"what-doctor-checks",
+		"what-stays-the-same",
 		"when-a-token-cannot-be-had",
 		"without-nightjar-app"
 	],
-	"onboard": ["agents-that-do-not-know-nightjar", "onboard-a-repo", "steps"],
+	"onboard": [
+		"agents-that-do-not-know-nightjar",
+		"check-the-feature",
+		"onboard-a-repo",
+		"steps",
+		"turn-an-old-issue-into-a-feature"
+	],
 	"one-build": [
 		"a-build-from-the-go-to-the-draft",
 		"assumptions-where-the-agent-guessed",
@@ -771,6 +785,7 @@
 		"before-the-preflight",
 		"check-a-feature-before-the-go-nightjar-preflight",
 		"run-it-before-every-build",
+		"run-it-once",
 		"what-it-answers",
 		"what-it-does"
 	],
@@ -842,7 +857,18 @@
 		"set-it-up",
 		"when-no-feature-is-made"
 	],
-	"settings": ["change-a-setting", "every-key", "when-a-change-counts", "your-own-settings"],
+	"settings": [
+		"change-a-setting",
+		"end-a-pause-early",
+		"every-key",
+		"money",
+		"waiting-after-a-limit",
+		"warnings-in-the-fleet",
+		"what-a-run-builds-and-how-often-it-looks",
+		"when-a-change-counts",
+		"your-claude-login",
+		"your-own-settings"
+	],
 	"shape-the-build": [
 		"a-workflow-at-work",
 		"a-workflow-your-own-work-picked-per-feature",
@@ -1111,9 +1137,12 @@
 		"what-it-leaves-alone"
 	],
 	"verifier": [
+		"turn-it-on",
 		"verifier-each-acceptance-criterion-tested-by-a-spec",
+		"what-it-costs",
 		"what-it-does",
-		"what-the-draft-shows"
+		"what-the-draft-shows",
+		"when-a-criterion-has-no-spec"
 	],
 	"watching": [
 		"a-slot-one-feature-at-a-time",
@@ -1207,6 +1236,8 @@
 		"the-easy-way-one-file",
 		"the-nightjar-skills",
 		"tips",
+		"without-the-marketplace",
+		"without-the-plugin",
 		"write-a-feature"
 	]
 }

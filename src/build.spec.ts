@@ -12066,7 +12066,90 @@ describe('a Review round', () => {
 		world.asked.length = 0;
 
 		await buildFeature(d, s, '1');
-		expect(kinds(world)).toEqual(['review', 'reviewRound', 'review']);
+		// the first round is on what the last build handed over, before any Review
+		expect(kinds(world)).toEqual(['reviewRound', 'review']);
+	});
+
+	describe('the issues the last build handed over (docs/adr/0077)', () => {
+		const OTHER: ReviewIssue = { ...ISSUE, line: 9, problem: 'It drops the last mark.' };
+
+		// a build whose one round ran out on `issues`
+		const handedOver = async (issues: ReviewIssue[] = [ISSUE, OTHER]) => {
+			const world = makeWorld();
+			changesFor(world, 2, issues);
+			const d = deps(world);
+			await buildFeature(d, setup(world, roundOf({ fixRounds: 1 })), '1');
+			expect(world.tracker.signalsOf('1')).toContain('human');
+			world.asked.length = 0;
+			return { world, d };
+		};
+
+		it('are what the new build fixes first, then the Review reads the branch and can approve it', async () => {
+			const { world, d } = await handedOver();
+			await buildFeature(d, setup(world), '1');
+			expect(kinds(world)).toEqual(['reviewRound', 'review']);
+			const [round] = askedOf(world, 'reviewRound');
+			expect(round?.carried).toBe(true);
+			expect(round?.issues).toEqual([
+				{ ...ISSUE, axis: 'spec' },
+				{ ...OTHER, axis: 'spec' }
+			]);
+			expect(publishMarkOf(body(world))).toMatchObject({ approved: true });
+		});
+
+		it('go to the first round alone: a later one is given what the new Review found', async () => {
+			const { world, d } = await handedOver();
+			const NEW: ReviewIssue = { ...ISSUE, line: 40, problem: 'It lost a space.' };
+			changesFor(world, 1, [NEW]);
+			await buildFeature(d, setup(world), '1');
+			const rounds = askedOf(world, 'reviewRound');
+			expect(rounds.map((r) => r.issues.map((i) => i.problem))).toEqual([
+				[ISSUE.problem, OTHER.problem],
+				[NEW.problem]
+			]);
+			expect(rounds[1]).not.toHaveProperty('carried');
+		});
+
+		it('tell the Review after them what the round declined, and why', async () => {
+			const { world, d } = await handedOver([ISSUE]);
+			world.reviewRoundAgent = (req) => ({
+				kind: 'fixed',
+				summary: 'Nothing to change.',
+				declined: req.issues.map((i) => ({ ...i, reason: 'A person fixed it since.' })),
+				sessionId: req.sessionId,
+				costUsd: 0.1
+			});
+			await buildFeature(d, setup(world), '1');
+			expect(askedOf(world, 'review')[0]?.declined.map((i) => i.reason)).toEqual([
+				'A person fixed it since.'
+			]);
+		});
+
+		it('are left alone where no Review round runs: review.fixRounds 0', async () => {
+			const none = await handedOver();
+			await buildFeature(none.d, setup(none.world, roundOf({ fixRounds: 0 })), '1');
+			expect(kinds(none.world)).toEqual(['review']);
+		});
+
+		it('are still open after a round on them that was thrown away', async () => {
+			const { world, d } = await handedOver([ISSUE]);
+			const fixes = world.reviewRoundAgent;
+			world.reviewRoundAgent = (req) => ({
+				kind: 'blocked',
+				blocker: 'No idea.',
+				sessionId: req.sessionId,
+				costUsd: 0.1
+			});
+			await buildFeature(d, setup(world), '1');
+			expect(kinds(world)).toEqual(['reviewRound']);
+			expect(world.tracker.signalsOf('1')).toContain('human');
+			world.asked.length = 0;
+			world.reviewRoundAgent = fixes;
+			await buildFeature(d, setup(world), '1');
+			expect(askedOf(world, 'reviewRound')[0]?.issues.map((i) => i.problem)).toEqual([
+				ISSUE.problem
+			]);
+		});
 	});
 
 	it('starts no round with review.fixRounds 0, nor with the review off', async () => {

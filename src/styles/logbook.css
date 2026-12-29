@@ -1,14 +1,23 @@
-/* the status box, the same shape in every state: the headline behind its state's mark, one sentence, then the one button with what comes after it beside it, under it where the line is narrow. Its words are Ink on the wash, so the hue is never what says the state */
-.lb-standing { display: flex; flex-direction: column; font-size: var(--text-base); gap: var(--space-1_5); margin: var(--space-3) 0 0; max-width: 52rem; min-width: min(100%, 26rem); }
+/* the status box, the same shape in every state: the headline behind its state's mark, one sentence, then the one button, what comes after it under it, and last the quiet folds. Its words are Ink on the wash, so the hue is never what says the state */
+.lb-standing { display: flex; flex-direction: column; font-size: var(--text-base); gap: var(--space-1_5); margin: var(--space-3) 0 0; max-width: 46rem; min-width: min(100%, 26rem); width: 100%; }
 .lb-standing .lb-head { align-items: center; display: flex; font-size: var(--text-xl); font-weight: 600; gap: var(--space-2); line-height: 1.3; margin: 0; }
 .lb-standing .lb-head > svg { flex: none; }
 .lb-standing :is(.lb-why, .lb-then) { line-height: 1.5; margin: 0; max-width: 72ch; overflow-wrap: anywhere; }
-.lb-standing .lb-do { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-1_5) var(--space-3); }
-.lb-standing .lb-then { color: var(--muted); flex: 1 1 14rem; font-size: var(--text-sm); }
+.lb-standing .lb-do { align-items: flex-start; display: flex; flex-direction: column; gap: var(--space-1_5); }
+.lb-standing .lb-then { color: var(--muted); font-size: var(--text-sm); }
 .lb-standing .lb-do :is(a, button).act { height: auto; max-width: 100%; min-height: 32px; padding-block: var(--space-1); white-space: normal; }
 /* on a filled button the place's mark takes the button's own ink */
 .lb-standing a.act.go[data-alone]::before { background: currentColor; }
 .lb-standing .sactions, .lb-standing .fresult { margin: 0; }
+/* while To settle is open, the button that opens it gives way to words that point below */
+.lb-below { display: none; }
+body:has(#lb-settle-tab[aria-selected="true"]) .lb-standing [data-opens-tab="settle"] { display: none; }
+body:has(#lb-settle-tab[aria-selected="true"]) .lb-below { display: inline; }
+/* side by side while closed; an open one takes the line */
+.lb-folds { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-6); }
+.lb-folds:empty { display: none; }
+.lb-folds > details[open] { flex-basis: 100%; }
+.lb-folds .lb-note { margin-top: var(--space-2_5); }
 /* what the person settles, in its tab, read top to bottom: the Open issues by who clears them (a person's with their Choices) or the numbered steps, what blocks the draft, then the person's move under a Hairline; a person's issue is told by its group's words, not its colour */
 .lb-settle { display: flex; flex-direction: column; gap: var(--space-3); max-width: 52rem; }
 .lb-settle > .lb-hsteps { margin-top: 0; }
@@ -17,7 +26,7 @@
 .lb-open li { line-height: 1.5; max-width: 72ch; overflow-wrap: anywhere; }
 .lb-open b { font-weight: 600; margin-right: var(--space-1); }
 .lb-open small { color: var(--muted); font-size: var(--text-xs); }
-.lb-settle .lb-open li > code { color: var(--muted); display: block; font-size: var(--text-xs); margin-top: var(--space-0_5); width: fit-content; }
+:is(.lb-settle, .lb-folds) .lb-open li > code { color: var(--muted); display: block; font-size: var(--text-xs); margin-top: var(--space-0_5); width: fit-content; }
 /* a person's issue's Choices: its letter in semibold, its label, "recommended" on the Review's, and what follows in Muted ink */
 .lb-picks { display: flex; flex-direction: column; gap: var(--space-1); list-style: none; margin: var(--space-1_5) 0 0; padding: 0; }
 .lb-picks li { font-size: var(--text-sm); line-height: 1.45; }
@@ -105,7 +114,7 @@
 /* off while no pick waits or while they go out: the one the person is on says so and stays reachable, so it keeps their focus */
 .lb-sendall button.fact:is(:disabled, [aria-disabled="true"]) { cursor: default; opacity: 0.55; }
 .lb-calls button.fact[aria-disabled="true"] { cursor: progress; opacity: 0.55; }
-.lb-said { color: var(--muted); font-size: var(--text-xs); }
+.lb-hint, .lb-said { color: var(--muted); font-size: var(--text-xs); }
 .lb-said:empty { display: none; }
 .lb-said[data-ok="true"] { color: var(--ink); font-weight: 600; }
 .lb-said[data-ok="false"] { color: var(--fault); }
@@ -125,17 +134,11 @@
 .lb-more > summary:focus-visible { border-radius: 4px; outline: 2px solid var(--accent); outline-offset: 2px; }
 .lb-more[open] > summary { margin-bottom: var(--space-1_5); }
 .lb-issues .lb-more { margin-top: var(--space-2); }
-/* the person's move, under a Hairline and its heading: numbered steps in the order they are done, each its name over the line that says what it starts, and the other ways folded; Give the Go is the one button, whose own row (.sactions) sits in its step, drawn outlined while a person's issue waits for its reply (.lb-after) */
+/* the Go after the steps or the questions, under a Hairline and its heading: its button over the line that says what it starts, drawn outlined while only the person knows their reply is there (.lb-after) */
 .lb-move { border-top: 1px solid color-mix(in oklab, var(--h, var(--muted)) var(--edge), var(--line)); display: flex; flex-direction: column; gap: var(--space-2); padding-top: var(--space-3); }
 .lb-move .lb-label { margin: 0; }
-.lb-steps { counter-reset: lb-step; display: flex; flex-direction: column; gap: var(--space-3); list-style: none; margin: 0; padding: 0; }
-.lb-steps > li { counter-increment: lb-step; display: flex; flex-direction: column; gap: var(--space-1); padding-left: calc(1.25rem + var(--space-2_5)); position: relative; }
-.lb-steps:not(.lb-one) > li::before { align-items: center; border: 1px solid var(--line-strong); border-radius: 9999px; color: var(--muted); content: counter(lb-step); display: inline-flex; font-size: var(--text-2xs); font-variant-numeric: tabular-nums; font-weight: 600; height: 1.25rem; justify-content: center; left: 0; position: absolute; top: 0.1rem; width: 1.25rem; }
-.lb-steps.lb-one > li { padding-left: 0; }
-/* a step done from the page (every reply sent): its number turns to a check in the Built hue */
-.lb-steps:not(.lb-one) > li.lb-sent::before { background: var(--built); border-color: var(--built); color: transparent; content: ""; mask: none; }
-.lb-steps:not(.lb-one) > li.lb-sent::after { background: var(--on-fill); content: ""; height: 0.75rem; left: 0.25rem; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2 5 8.6l4.5-5' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; position: absolute; top: 0.35rem; width: 0.75rem; }
-.lb-steps > li.lb-sent .lb-step { color: var(--muted); }
+.lb-steps { display: flex; flex-direction: column; gap: var(--space-3); list-style: none; margin: 0; padding: 0; }
+.lb-steps > li { display: flex; flex-direction: column; gap: var(--space-1); }
 .lb-step { align-items: center; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-2); }
 .lb-step .pf { vertical-align: 1px; }
 .lb-line { color: var(--muted); font-size: var(--text-xs); line-height: 1.6; max-width: 72ch; }
@@ -151,7 +154,6 @@
 .lb-after .sactions button.fact.go:not([data-armed="true"]):hover { background: color-mix(in oklab, var(--accent) 8%, var(--bg)); }
 /* on a phone, a Choice's consequence keeps to three lines until its issue is the one being read */
 @media (max-width: 600px) {
-	.lb-standing { width: 100%; }
 	.lb-standing .lb-head { font-size: var(--text-lg); }
 	.lb-picks li > span:not(.sr) { -webkit-box-orient: vertical; -webkit-line-clamp: 3; display: -webkit-box; overflow: hidden; }
 	/* the checklist's open row is the one being read: its Choices show whole, and a closed row keeps two lines of its issue */

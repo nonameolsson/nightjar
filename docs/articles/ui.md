@@ -40,7 +40,7 @@ The arrows at its top go to the previous and the next Feature of the list. Escap
 
 **Give the Go** starts a build. Today, the Board, the Table, the drawer, [the Fleet](fleet.md#stop-give-the-go-take-over) and [the factory](#try-the-factory) all have it.
 
-1. Press **Give the Go**. The button asks **Give the Go?** For a Tripwire or a found secret it asks about that first, as in **Secret removed? Give the Go**.
+1. Press **Give the Go**. The button asks **Give the Go?**, or on a Feature's page **Press again to give the Go**. For a Tripwire or a found secret it asks about that first, as in **Secret removed? Give the Go**.
 2. Press it again. Nightjar puts [`factory-go`](reference/signals.md#factory-go) on the Feature, in your name.
 
 Press Escape or click elsewhere to call it off. If your Tracker refuses, its reason shows by the button. When the page cannot write to your Tracker, the button is a link there instead.
@@ -85,6 +85,7 @@ Each row says what to do and why the build stopped. Click it to open the drawer,
 | Out of reach | Open on the Tracker (as Open on GitHub), then Give the Go |
 | Ticket to fix | Open on the Tracker, then Give the Go |
 | Review not satisfied | Open pull request, or See the Review, then Give the Go when there is none |
+| Review not satisfied, and a Session can fix all it left | Give the Go, after the merge conflict if that is yours |
 | Pull checks red | Open pull request |
 | Note to read | Open pull request, or Read the note when there is none |
 | Changes requested | Open pull request, Give the Go |

@@ -43,7 +43,12 @@ import {
 	reviewOutcome
 } from './logbook-text.js';
 import { AXIS_NAMES } from './prompt.js';
-import { firstOpenIssueLine, handedForReview } from './review-choices.js';
+import {
+	firstOpenIssueLine,
+	handedForReview,
+	REVIEW_AFTER_CONFLICT,
+	REVIEW_READY
+} from './review-choices.js';
 import { NEEDS_A_PERSON, NEEDS_INFO, needsAPerson } from './plan.js';
 import {
 	escape,
@@ -352,7 +357,7 @@ import {
 	type StandingAnswer,
 	type StandingInput
 } from './standing.js';
-import { personsOf, stepIssues } from './step-words.js';
+import { isSessions, personsOf, stepIssues } from './step-words.js';
 import { changeReader, type ChangeReader, type GuardedChange } from './guarded-change.js';
 import { PULL_NOT_READ, type Asks, type Placed } from './ui-reasons.js';
 import { STATE_WORDS, untilText } from './status-note.js';
@@ -367,9 +372,12 @@ import {
 	settledOf,
 	settleHtml,
 	withMerge,
+	questionsFor,
 	yoursHtml,
 	standingOf as partStandingOf,
 	type DraftRead,
+	reviewFoldsHtml,
+	staleLine,
 	type GoAction,
 	type EntriesHtml
 } from './ui-logbook-map.js';
@@ -410,6 +418,7 @@ import {
 } from './session-where.js';
 import { linksHtml, sessionLogbookLink, whereFields, whereHtml } from './ui-session-head.js';
 import {
+	GO_AGAIN,
 	GO_BEFORE_REPLY,
 	SESSION_ACTION_RESULT,
 	SESSION_ACTIONS_SCRIPT,
@@ -444,6 +453,7 @@ import {
 	type RepoState
 } from './ui-repo-settings.js';
 import { SettingsPulls, type SettingsHost, type SettingsStand } from './repo-settings.js';
+import { staysDenied } from './settings.js';
 import { lookAnswer } from './ui-look.js';
 import { packageVersion, VERSION_FUNCTIONS } from './version.js';
 import * as docsSearch from './handbook/search.js';
@@ -2473,6 +2483,30 @@ function cardSteps(card: WaitingCard): readonly HandBackStep[] {
 const cardStepsHtml = (card: WaitingCard, tag: 'p' | 'span' = 'p'): Html =>
 	stepsLineHtml(cardSteps(card), card.handBack?.open ?? [], tag);
 
+// What is left to the person of a hand-back whose Review left only what a Session can fix: the Go alone, or the merge conflict no Conflict fix takes, then the Go
+type ReviewLeaves = 'go' | 'conflict';
+
+// Which of the two a card's hand-back is, as its Feature page says it (`reviewed`, src/feature-status.ts); none where the Review asks the person something, another step or a Blocking Feature comes first, or nothing recorded what it left
+function reviewLeaves(card: WaitingCard | PullCard, links: Links): ReviewLeaves | undefined {
+	const back = card.state === 'pull' ? card.back : card;
+	if (back === undefined || blockedSentence(back) !== null) return undefined;
+	const [step, ...more] = cardSteps(back);
+	if (step === undefined || more.length > 0 || !isSessions(step, back.handBack?.open ?? []))
+		return undefined;
+	const { url, read } =
+		card.state === 'pull'
+			? { url: card.url, read: card.open }
+			: { url: card.pull?.url, read: card.pullState?.open };
+	return read?.conflict === true && url !== undefined && links.fixesConflict?.(url) !== true
+		? 'conflict'
+		: 'go';
+}
+
+const LEAVES_WORDS: Readonly<Record<ReviewLeaves, string>> = {
+	go: REVIEW_READY,
+	conflict: REVIEW_AFTER_CONFLICT
+};
+
 // The headline of a waiting Feature's card: its Cause's label, above what it stopped on, then its Hand-back steps where it has more than one
 const causeLabelHtml = (card: WaitingCard): Html =>
 	html`<p class="causelabel">${escape(causeWords(cardCause(card)).label)}</p>${cardStepsHtml(card)}`;
@@ -2525,6 +2559,8 @@ interface ActsAt {
 	readonly leads?: true;
 	// Give the Go added where the Cause's move ends with it and its acts leave it out (`endsWithGo`): on Today, whose rows say that move whole, as the drawer's last step does. The Board and the Table keep the one act.
 	readonly goToo?: true;
+	// a Review hand-back that leaves the person only the Go, or the merge conflict before it (`reviewLeaves`)
+	readonly leaves?: ReviewLeaves;
 }
 
 // Whether a Cause's move ends with "then give the Go again" though its acts name no Go: a question, a Feature Out of reach or a Ticket to fix, settled on the Tracker, and a Review with no pull request to settle it on. The page can't see a question answered, so it holds no Go for one (docs/adr/0066).
@@ -2573,15 +2609,20 @@ function causeActions(
 	// every move its hand-back asks, the first of Cause `cause`: with more than one, the card gives each step's acts in their order and Give the Go last, held while a step before it is open
 	steps: readonly HandBackStep[] = [{ cause }]
 ): Html {
+	const lone = goAlone(cause) || at.leaves === 'go';
 	const acts: readonly CauseAct[] = blocked
 		? ['go']
-		: steps.length > 1
-			? stepActs(steps)
-			: cause === 'unknown' && u !== null
-				? ['feature', 'answer']
-				: at.goToo === true && endsWithGo(cause, at.pull !== undefined)
-					? [...causeWords(cause).acts, 'go']
-					: causeWords(cause).acts;
+		: at.leaves !== undefined
+			? at.leaves === 'go'
+				? ['go']
+				: ['pull', 'go']
+			: steps.length > 1
+				? stepActs(steps)
+				: cause === 'unknown' && u !== null
+					? ['feature', 'answer']
+					: at.goToo === true && endsWithGo(cause, at.pull !== undefined)
+						? [...causeWords(cause).acts, 'go']
+						: causeWords(cause).acts;
 	const ordered: readonly CauseAct[] = [
 		...acts.filter((act) => act !== 'go'),
 		...(at.alwaysPull === true && !acts.includes('pull') ? (['pull'] as const) : []),
@@ -2606,7 +2647,7 @@ function causeActions(
 			case 'go':
 				// filled only where the Go is the one move left, so never beside other steps
 				return waits === null
-					? giveTheGo(card, links, blocked || steps.length > 1 ? null : cause)
+					? giveTheGo(card, links, blocked || steps.length > 1 ? null : cause, lone)
 					: heldGoHtml(waits);
 			case 'feature':
 				return at.opens ? openFeature(html`Open the Feature`) : html``;
@@ -2622,7 +2663,7 @@ function causeActions(
 			: html``;
 	const first = joinHtml([picks, ...ordered.filter((act) => act !== 'go').map(one)]);
 	const lead =
-		at.leads === true && !blocked && !goAlone(cause) && first === ''
+		at.leads === true && !blocked && !lone && first === ''
 			? openFeature(
 					html`${escape(LEAD_WORDS[cause] ?? 'See why')}`,
 					html` aria-label="${escape(LEAD_WORDS[cause] === undefined ? `See why ${idText(card.id)} waits on you` : `${LEAD_WORDS[cause]} of ${idText(card.id)}`)}"`
@@ -2640,8 +2681,10 @@ function waitingAction(
 	links: Links,
 	at: ActsAt = { opens: true, ...(card.pull === undefined ? {} : { pull: card.pull.url }) }
 ): Html {
+	const leaves = at.leaves ?? reviewLeaves(card, links);
 	at = {
 		...at,
+		...(leaves === undefined ? {} : { leaves }),
 		...(card.handBack?.open === undefined ? {} : { open: card.handBack.open }),
 		...(card.settled === undefined ? {} : { settled: card.settled })
 	};
@@ -2690,7 +2733,12 @@ function handBackHtml(card: WaitingCard, links: Links): Html {
 		cause !== '' || known
 			? cause
 			: html`<p class="meta">no reason recorded; see its comments on the Tracker</p>`;
-	const step = nextStepHtml(back, card.id, cause !== '', 'none');
+	// the recorded lines are for a Review the person settles
+	const leaves = reviewLeaves(card, links);
+	const step =
+		leaves === undefined
+			? nextStepHtml(back, card.id, cause !== '', 'none')
+			: html`<p class="plain">${escape(LEAVES_WORDS[leaves])}</p>`;
 	const move =
 		step !== '' || card.answer?.stranded !== undefined
 			? step
@@ -3015,12 +3063,6 @@ interface SettlesHere {
 	readonly change: (tripwire: SteppedTripwire) => GuardedChange | null;
 }
 
-// A Review step whose every Open issue a Session can fix: it asks the person nothing
-const isSessions = (step: HandBackStep, open: readonly OpenIssue[]): boolean =>
-	step.cause === 'review' &&
-	stepIssues(step, open).length > 0 &&
-	personsOf(step, open).length === 0;
-
 // What a step of a Feature with nothing recorded is called: what its Signal asks, as there is no reason to read
 const unrecordedName = (u: Unblock | null): string =>
 	u === null
@@ -3067,8 +3109,7 @@ function askedMove(
 			? {}
 			: {
 					inPlace: {
-						answers: (issues) =>
-							yoursHtml(issues, 'Open issues for you to settle', pull ?? null, acts),
+						answers: (issues) => yoursHtml(issues, questionsFor(issues.length), pull ?? null, acts),
 						change: (tripwire) => {
 							const change = home ? here.change(tripwire) : null;
 							const whole = pull !== undefined && fileDiffHref(pull, tripwire.file) !== null;
@@ -3545,7 +3586,7 @@ function openIssuesSummary(open: readonly OpenIssue[]): string {
 }
 
 // A hand-back on a Pull request row (docs/adr/0042): its Cause's label beside Waiting on you's diamond, then one short line of why (its Open issues counted, else its reason's first line, cut); the whole reason, the Open issues and the Next step are in the drawer
-function pullBackHtml(back: WaitingCard): Html {
+function pullBackHtml(back: WaitingCard, leaves?: ReviewLeaves): Html {
 	const label = html`<p class="causelabel"><i class="ask-mark" aria-hidden="true"></i>${escape(causeWords(cardCause(back)).label)}</p>`;
 	const open = back.handBack?.open ?? [];
 	const raw = (back.handBack?.why ?? '').trim().split('\n')[0]?.trim() ?? '';
@@ -3558,7 +3599,8 @@ function pullBackHtml(back: WaitingCard): Html {
 	return joinHtml([
 		label,
 		cardStepsHtml(back),
-		line === '' ? html`` : html`<p class="cause">${escape(line)}</p>`
+		line === '' ? html`` : html`<p class="cause">${escape(line)}</p>`,
+		leaves === undefined ? html`` : html`<p class="cause">${escape(LEAVES_WORDS[leaves])}</p>`
 	]);
 }
 
@@ -3577,9 +3619,13 @@ function pullRequestCard(card: PullCard, links: Links, lead: Html | '' = '', don
 		: html``;
 	const now = html`<p class="label">${escape(STANDING_WORDS.pull)}</p>${inline}${pullStatusHtml(card)}`;
 	// its link stands before the Go, which is last on every row
-	const at: ActsAt = done
-		? { opens: false }
-		: { opens: false, pull: card.url, alwaysPull: true, quietPull: true };
+	const leaves = reviewLeaves(card, links);
+	const at: ActsAt = {
+		...(done
+			? { opens: false }
+			: { opens: false, pull: card.url, alwaysPull: true, quietPull: true }),
+		...(leaves === undefined ? {} : { leaves })
+	};
 	// a pull request Today counts in Your move with no hand-back (a conflict, red Pull checks, a request for changes) says so on the Board too, with its Cause and the move, so the Board's moves add up to the header's (Laws of UX: Mental Model)
 	const asks = !done && back === undefined && asksOfYou(card);
 	// no Open the Feature: the row's title opens the drawer (Laws of UX: Occam's Razor)
@@ -3591,7 +3637,8 @@ function pullRequestCard(card: PullCard, links: Links, lead: Html | '' = '', don
 				: done
 					? html``
 					: pullLinkHtml(card.url, html`Open pull request`, true);
-	const said = back !== undefined ? pullBackHtml(back) : asks ? pullAskHtml(pullCause(card)) : '';
+	const said =
+		back !== undefined ? pullBackHtml(back, leaves) : asks ? pullAskHtml(pullCause(card)) : '';
 	return nest(
 		back === undefined && !asks ? html`pull` : html`pull handed`,
 		card,
@@ -3829,7 +3876,9 @@ function helpHtml(card: WaitingCard, u: Unblock | null, links: Links): Html {
 	const steps = [
 		html`Open ${where} and read Nightjar's last comment.`,
 		cause !== 'unknown' && cause !== 'question'
-			? escape(causeWords(cause).move.replace(/,? then give the Go again\.$/, '.'))
+			? reviewLeaves(card, links) === 'go'
+				? html`There is nothing to answer: a Session can fix what the Review left open.`
+				: escape(causeWords(cause).move.replace(/,? then give the Go again\.$/, '.'))
 			: u.kind === 'info'
 				? html`Answer in a comment. Only Trusted comments reach the agent.`
 				: html`Do what the comment asks, then say so in a comment.`,
@@ -4067,7 +4116,9 @@ function todayYours(all: Features, lists: Lists, links: Links): Html {
 			...(c.pull === undefined ? {} : { pull: c.pull.url })
 		});
 		const move = moveOf(cause, c);
-		const said = causeMove(cause, c.pull !== undefined);
+		const leaves = reviewLeaves(c, links);
+		const said =
+			leaves === undefined ? causeMove(cause, c.pull !== undefined) : LEAVES_WORDS[leaves];
 		// the row stays in its first step's family, one row however many steps it has
 		add(
 			cause,
@@ -4089,6 +4140,7 @@ function todayYours(all: Features, lists: Lists, links: Links): Html {
 		const blocked = back !== undefined && blockedSentence(back) !== null;
 		// a hand-back's steps, where they lead with the row's Cause
 		const steps = back === undefined || cardCause(back) !== cause ? [{ cause }] : cardSteps(back);
+		const leaves = cause === 'review' ? reviewLeaves(c, links) : undefined;
 		// its pull request is linked on every row, before the Go where the Cause gives it
 		const action = causeActions(
 			c,
@@ -4101,13 +4153,14 @@ function todayYours(all: Features, lists: Lists, links: Links): Html {
 				pull: c.url,
 				alwaysPull: true,
 				...(back?.handBack?.open === undefined ? {} : { open: back.handBack.open }),
-				...(back?.settled === undefined ? {} : { settled: back.settled })
+				...(back?.settled === undefined ? {} : { settled: back.settled }),
+				...(leaves === undefined ? {} : { leaves })
 			},
 			steps
 		);
 		const move = moveOf(cause, back);
 		const line = stepsLineHtml(steps, back?.handBack?.open ?? [], 'span');
-		const said = causeMove(cause, true);
+		const said = leaves === undefined ? causeMove(cause, true) : LEAVES_WORDS[leaves];
 		add(
 			cause,
 			c,
@@ -4581,6 +4634,7 @@ function table(all: Features, lists: Lists, links: Links): Html {
 		const cause = back === undefined ? pullCause(card) : cardCause(back);
 		const words = causeWords(cause);
 		const open = back?.handBack?.open ?? [];
+		const leaves = reviewLeaves(card, at);
 		const why =
 			back === undefined
 				? words.move
@@ -4594,7 +4648,10 @@ function table(all: Features, lists: Lists, links: Links): Html {
 			action:
 				back === undefined
 					? causeActions(card, cause, null, false, at, { opens: false })
-					: waitingAction(back, unblock(back, at), at, { opens: false })
+					: waitingAction(back, unblock(back, at), at, {
+							opens: false,
+							...(leaves === undefined ? {} : { leaves })
+						})
 		};
 	}
 	// what a row's Progress says in its narrow cell (Laws of UX: Cognitive Load): the stage in flight beside the Steps bar, as the Board's row names it, since the eggs count the Tickets; else the count alone, its full words in the tooltip
@@ -4956,6 +5013,10 @@ function fleetNow(
 	};
 }
 
+// Which pull requests' conflicts a Conflict fix takes, by the Code host's last read
+const conflictsTaken = (root: string, code: PullsView | undefined) =>
+	conflictFixes(root, code?.cache?.open.flatMap((p) => (p.fixable === true ? [p.url] : [])) ?? []);
+
 // What every drawing of the page starts from: the Features, each marked with its latest Build, the Fleet's repos, the Features that carry the Go, and the links with what the page may press on each
 function drawnFrom(
 	root: string,
@@ -4975,10 +5036,7 @@ function drawnFrom(
 	const goes = new Set((all.queue ?? []).map((c) => c.id));
 	const known: Links = {
 		...given,
-		fixesConflict: conflictFixes(
-			root,
-			code?.cache?.open.flatMap((p) => (p.fixable === true ? [p.url] : [])) ?? []
-		)
+		fixesConflict: conflictsTaken(root, code)
 	};
 	const links: Links =
 		fleet.actions === true
@@ -5561,7 +5619,7 @@ function runningRun(running: RunningSession, links: Links): Html {
 	return html`<section class="run"><dl>${headField(html`Feature`, idHtml(running.feature, links))}${headField(html`Ticket`, ticket)}${running.kind === null ? '' : headField(html`Kind`, escape(KIND_TEXT[running.kind]))}</dl></section>`;
 }
 
-// The tool calls a Session's settings refused, each in <code>, with where to allow one; nothing when none was. `hide` hides a secret a refused call holds, as the Session page's timeline hides it.
+// The tool calls a Session's settings refused, each in <code>, with where to allow one, or that one writing to a file cannot be; nothing when none was. `hide` hides a secret a refused call holds, as the Session page's timeline hides it.
 function refusedField(
 	refused: readonly string[] | undefined,
 	hide: (text: string) => string = (text) => text
@@ -5571,7 +5629,20 @@ function refusedField(
 		refused.map((c) => html`<code>${escape(hide(c))}</code>`),
 		html` `
 	);
-	return html`<div class="refused"><dt>Refused</dt><dd>${calls}${hint(html`Not allowed by this Session's settings: see <code>allowedCommands</code> in <code>factory.json</code>`)}</dd></div>`;
+	const toFile = refused.filter((c) => staysDenied(c) === 'redirect').length;
+	const why = [
+		...(toFile > 0
+			? [
+					html`A Session may not write a command's output to a file with <code>&gt;</code>, even for a command in <code>allowedCommands</code>`
+				]
+			: []),
+		...(toFile < refused.length
+			? [
+					html`${toFile > 0 ? html`The rest: not` : html`Not`} allowed by this Session's settings: see <code>allowedCommands</code> in <code>factory.json</code>`
+				]
+			: [])
+	];
+	return html`<div class="refused"><dt>Refused</dt><dd>${calls}${hint(joinHtml(why, html`. `))}</dd></div>`;
 }
 
 // One ledger line of a Session: its Feature and Ticket, the kind of work, how it ended, the tool calls it had refused (their secrets hidden by `hide`), what it cost and how long it ran. `where` says which Build it belongs to, so its Logbook link opens there; `book` false leaves that link out, on a page whose trail already holds it.
@@ -6207,7 +6278,7 @@ function goButton(
 		feature,
 		['giveGo'],
 		handedForReview(last?.reason ?? null, last?.handed ?? null),
-		unanswered === true ? GO_BEFORE_REPLY : held
+		unanswered === true ? GO_BEFORE_REPLY : (held ?? GO_AGAIN)
 	);
 }
 
@@ -6318,7 +6389,6 @@ export function logbookMain(
 		read === undefined
 			? null
 			: {
-					...(read.conflict === true ? { conflict: true as const } : {}),
 					...(read.head === undefined ? {} : { head: read.head })
 				};
 	// the Code host says the pull request merged: the Board stands the Feature in Merged, and the page leads with it, whatever the last build left
@@ -6362,7 +6432,8 @@ export function logbookMain(
 					...(canReply
 						? { post: `/features/${encodeURIComponent(book.feature)}/reply`, sent }
 						: {}),
-					result: SESSION_ACTION_RESULT
+					// with the Go on, the box itself says so
+					...(goOn ? {} : { result: SESSION_ACTION_RESULT })
 				};
 	const asks = card === undefined ? undefined : asksAt(card, links);
 	const about = aboutCard(
@@ -6418,9 +6489,9 @@ export function logbookMain(
 					: {
 							published: read.draft === false,
 							conflict: read.conflict,
+							fixesConflict: links.fixesConflict?.(read.url) === true,
 							red: read.checks === 'red',
-							changes: read.changes,
-							head: read.head
+							changes: read.changes
 						}
 		}
 	});
@@ -6438,6 +6509,17 @@ export function logbookMain(
 					go: go.button ?? '',
 					tracker: onIt,
 					asks,
+					...(status.folds === undefined
+						? {}
+						: {
+								folds: reviewFoldsHtml(
+									last?.handed?.open ?? [],
+									status.folds,
+									status.move?.kind === 'conflict',
+									go,
+									staleLine(last?.handed?.head, draftRead)
+								)
+							}),
 					result: go.result ?? ''
 				});
 	const settle: LogbookTab[] =
@@ -7030,11 +7112,18 @@ export function startUi(o: UiOptions): Promise<Ui> {
 	// links that name the view a page was opened from, for the Session links of its content; none when the address named none
 	const fromView = (links: Links, from: View | null): Links =>
 		from === null ? links : inView(links, from);
+	// a Feature page's links, which also know whether a Conflict fix takes its pull request's conflict
+	const featureLinks = (
+		links: Links,
+		from: View | null,
+		root: string,
+		code: PullsView | undefined
+	): Links => ({ ...fromView(links, from), fixesConflict: conflictsTaken(root, code) });
 	const logbookNow = (feature: string, from: View | null) =>
 		logbookMain(
 			readLogbook(o.root, feature),
 			factoryNow(),
-			fromView(linksFor(o.root, origin), from),
+			featureLinks(linksFor(o.root, origin), from, o.root, pullsNow()),
 			undefined,
 			tracker?.lists(),
 			featureActions(o.root, feature),
@@ -7050,7 +7139,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		logbookMain(
 			readLogbook(at, feature),
 			factoryAt(at),
-			fromView(linksOf(at), from),
+			featureLinks(linksOf(at), from, at, pullsAt(at)),
 			undefined,
 			tracker?.lists(),
 			featureActions(at, feature),
@@ -7872,7 +7961,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 					const page = logbookPage(
 						readLogbook(at, id),
 						factoryAt(at),
-						trailOf(fromView(linksOf(at), from)),
+						trailOf(featureLinks(linksOf(at), from, at, pullsAt(at))),
 						undefined,
 						tracker?.lists(),
 						repo,
@@ -7892,7 +7981,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 					logbookNow(id, from)
 				);
 			} else {
-				const links = trailOf(fromView(linksFor(o.root, origin), from));
+				const links = trailOf(featureLinks(linksFor(o.root, origin), from, o.root, pullsNow()));
 				const page = logbookPage(
 					readLogbook(o.root, id),
 					factoryNow(),

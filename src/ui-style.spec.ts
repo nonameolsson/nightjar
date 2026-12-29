@@ -690,7 +690,7 @@ describe('the page stylesheet', () => {
 		// a phone: 44px tall, and a Build's line wraps rather than run off the side
 		const phone = STYLE.split('@media (max-width: 760px) {')[1]?.split('\n}')[0] ?? '';
 		expect(phone).toContain(
-			'.lb-body .lb-tabs [role="tab"], .lb-body .wf-views button { min-height: 44px; }'
+			'.lb-body .lb-tabs [role="tab"], .lb-body .wf-views button, .lb-folds summary { min-height: 44px; }'
 		);
 		expect(phone).toMatch(/\.lb-body \.lb-builds a\.lb-nth \{[^}]*min-height: 44px;/);
 		expect(phone).toMatch(/\.lb-body \.lb-builds > li \{[^}]*flex-wrap: wrap;/);
@@ -1423,6 +1423,10 @@ describe('the page stylesheet', () => {
 	it("shows a Your move row's actions at rest, says why it stopped in Muted, and makes the whole row the target", () => {
 		// no button is found only by pointing at its row
 		expect(STYLE).not.toContain('.yrow .act { opacity: 0;');
+		// a Go that is all that is left stays filled, also beside a link to its pull request
+		expect(STYLE).toContain(
+			'.yrow .act > :not(:first-child) .act.go:not([data-alone], [data-armed="true"])'
+		);
 		expect(STYLE).toContain('.yrow .move .cdo + .cwhy { color: var(--muted);');
 		// a class the drawer's move box shares lays a row's words out as one sentence, not one line each
 		expect(STYLE).toMatch(/^\.yrow \.move \{[^}]*display: block;/m);

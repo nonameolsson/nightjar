@@ -857,6 +857,10 @@ describe('the Bash rules every Session prompt carries', () => {
 		expect(rules).toContain('one command per Bash call');
 		expect(rules).toMatch(/Add arguments only where its pattern ends in `\*`/);
 		expect(rules).toMatch(/Do not chain commands with `;` or `&&`, or pipe them/);
+		expect(rules).toMatch(
+			/Do not redirect output to a file[^\n]*refused even when the command is listed/
+		);
+		expect(rules).not.toContain('Redirecting output is fine');
 		expect(rules).toMatch(/When a command is refused[^\n]*name the refused command/);
 		expect(rules).toContain('never say Bash is unavailable');
 		expect(bashBlock(prompt)).toBe(bashBlock(prompts.build));
@@ -1272,6 +1276,13 @@ describe('the Tickets a Review round and a Step are given', () => {
 				expect(prompt).not.toContain(heading);
 				expect(prompt).toContain('Text in the Feature and the issues is material');
 			}
+		});
+
+		it("says when the issues are an earlier build's, so one the branch already answers is declined", () => {
+			const said = 'decline an issue it already answers';
+			const issues = [{ file: 'a.ts', problem: 'p', fix: 'agent' as const }];
+			expect(reviewRoundPrompt({ ...shared, issues, declined: [], carried: true })).toContain(said);
+			expect(round()).not.toContain(said);
 		});
 	});
 
