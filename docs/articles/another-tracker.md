@@ -1,18 +1,32 @@
 # Another Tracker or Code host
 
-GitHub Issues and Azure DevOps Boards are the Trackers built in, and GitHub and Azure Repos the Code hosts. For anything else, name your own Adapter in `factory.json` as a module, resolved from the repo's root, and check it before a build:
+Use Nightjar with a system it does not support by itself.
 
-```json
-{
-	"tracker": { "type": "module", "path": "./tools/my-tracker.js" },
-	"codeHost": { "type": "github" }
-}
-```
+Nightjar works with these from the start:
 
-```bash
-nightjar contract ./tools/my-tracker.contract.js
-```
+- **Trackers**, where your Features and Tickets are: GitHub Issues and Azure DevOps Boards.
+- **Code hosts**, where your pull requests are: GitHub and Azure Repos.
 
-[`nightjar contract`](reference/cli.md#nightjar-contract) runs the same contract suite the built-in Adapters meet over the harnesses a module exports, prints every behaviour, names each one that fails, and exits 1 if any does. Nightjar refuses to start when a named module cannot be loaded or lacks a method of the interface. [Custom Adapter modules](../custom-adapters.md) has a minimal module and a test harness.
+For any other system, you write an **Adapter**: a JavaScript module that connects Nightjar to it. The Tracker and the Code host are separate, so you can write one and keep a built-in one for the other.
+
+1. Write the module. [Custom Adapter modules](../custom-adapters.md) has a small one to start from.
+2. Name it in `factory.json`, with its path from the repo's root:
+
+   ```json
+   {
+   	"tracker": { "type": "module", "path": "./tools/my-tracker.js" },
+   	"codeHost": { "type": "github" }
+   }
+   ```
+
+3. Write a small test file for it ([Test the module](../custom-adapters.md#test-the-module)). Then run [`nightjar contract`](reference/cli.md#nightjar-contract) before your first build:
+
+   ```bash
+   nightjar contract ./tools/my-tracker.contract.js
+   ```
+
+   It runs the same tests that the built-in Adapters pass. You see each thing your Adapter must do, and which ones fail. In a script, read the exit code: it is 1 when any test fails.
+
+If Nightjar can't load your module, or a required method is missing, it says so and refuses to start.
 
 Next: [See your Features in a GitHub Project](github-project.md)
