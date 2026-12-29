@@ -7,6 +7,7 @@ import {
 	type Signal,
 	type SignalNames
 } from '../signals.js';
+import { unfoldedDetails } from '../hand-back.js';
 import { rankOrder } from '../ticket-making.js';
 import type {
 	Account,
@@ -657,7 +658,8 @@ export class AzureBoardsTracker implements Tracker, FeatureWriter, SweepMaker {
 			url: this.api.at(
 				`${this.project}/_apis/wit/workItems/${n}/comments?format=markdown&${COMMENTS_API}`
 			),
-			body: { text: body }
+			// a work item's comment has no documented fold, so a Hand-back comment's Details come last
+			body: { text: unfoldedDetails(body) }
 		});
 		return this.api.at(`${this.project}/_workitems/edit/${n}`);
 	}

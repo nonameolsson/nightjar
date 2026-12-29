@@ -93,7 +93,6 @@ import { ok } from './github/fake-gh.js';
 import { FakeGitHub } from './github/fake-github.js';
 import type { Tracker } from './tracker.js';
 import {
-	faultStep,
 	featureAfterRunStep,
 	nextStepText,
 	pausedStep,
@@ -460,8 +459,12 @@ describe('worktree setup', () => {
 
 		expect(world.checks).toHaveLength(checks);
 		expect(world.tracker.signalsOf('1')).toContain('needsInfo');
-		expect(world.tracker.said('1').at(-1)).toContain('could not run again');
-		expect(world.tracker.said('1').at(-1)).toContain('a lock file');
+		expect(world.tracker.said('1').at(-1)).toContain(
+			"Nightjar ran it again in the Feature's worktree, as a lock file"
+		);
+		expect(world.tracker.said('1').at(-1)).toMatch(
+			/Run `npm ci` in `\S+1-one-escape`, with the network up/
+		);
 	});
 
 	it('stops with no fix round when the rerun setup fails, saying it could not run', async () => {
@@ -479,7 +482,9 @@ describe('worktree setup', () => {
 
 		expect(world.checks).toHaveLength(checks);
 		expect(world.tracker.signalsOf('1')).toContain('needsInfo');
-		expect(world.tracker.said('1').at(-1)).toContain('could not run again');
+		expect(world.tracker.said('1').at(-1)).toMatch(
+			/Run `make deps` in `\S+1-one-escape`, with the network up/
+		);
 		expect(world.tracker.said('1').at(-1)).toContain('was gone');
 		expect(world.host.pulls).toHaveLength(pulls);
 	});
@@ -3246,8 +3251,7 @@ describe('buildFeature', () => {
 					waiting: [
 						{ id: '2', title: 'Share the function', why: 'needs info' },
 						{ id: '3', title: 'Use it in marks', why: 'blocked by', blocker: '2' }
-					],
-					red: false
+					]
 				}),
 				// the Feature waits on its Ticket's questions, so its Cause is theirs
 				cause: 'question'
@@ -3437,7 +3441,7 @@ describe('buildFeature', () => {
 		// a Ticket still waits, and the red check that stopped the build leads: it names the Ticket and the fix rounds that ran
 		const headline =
 			'**Waiting on you**: The check still fails after Ticket #2. Nightjar ran all 3 fix rounds.';
-		expect(world.tracker.said('1')[0]?.split('\n')[0]).toBe(headline);
+		expect(world.tracker.said('1')[0]).toContain('still fails after 3 tries to fix it.');
 		expect(world.tracker.note('1')?.split('\n')[1]).toBe(headline);
 		// the body says it in the past tense, at the commit the build ended on, and with no state word
 		expect(world.host.pulls[0]?.body.split('\n')[0]).toBe(
@@ -3453,11 +3457,10 @@ describe('buildFeature', () => {
 			feature: '1',
 			ticket: null,
 			why: 'the check fails after #2',
-			next: featureAfterRunStep(DEFAULT_SIGNAL_NAMES, {
-				waiting: [{ id: '3', title: 'Use it in marks', why: 'not reached' }],
-				red: true,
-				check: { command: 'make check', branch: 'factory/1-one-escape' }
-			}),
+			next: [
+				'Run `make check` on the branch `factory/1-one-escape`, fix what fails, and push.',
+				'Swap the label `needs-info` for `factory-go`. Nightjar then builds the rest on top of your fix.'
+			],
 			// the red check leads over the waiting Ticket, so it is the Cause
 			cause: 'check',
 			// its one step names the Ticket after which the check is red
@@ -3465,14 +3468,12 @@ describe('buildFeature', () => {
 		});
 		expect(handedCauses(world).at(-1)).toBe('check');
 		expect(world.tracker.note('1')).toContain('**Cause**: Check failed');
-		// the draft's Your move says what to do, so the comment is the headline and a link to it, and the Status note's Next step one line that points there
-		const url = world.host.pulls[0]?.url ?? 'no draft';
+		// the comment says the steps, the Status note lists the same ones, and the draft holds the output
 		const comment = world.tracker.said('1')[0] ?? '';
-		expect(comment).toContain(`The pull request: ${url}`);
-		expect(comment).not.toContain('**Next step**');
 		expect(comment).not.toContain('lint: 1 problem');
+		expect(comment).not.toContain('<details>');
 		expect(world.tracker.note('1')).toContain(
-			`**Next step**\n\nYour move is at the top of the pull request ${url}: do what it lists.`
+			'**Next step**\n\n1. Run `make check` on the branch `factory/1-one-escape`, fix what fails, and push.'
 		);
 		expect(world.host.pulls[0]?.body).toContain(
 			'> - The check failed after #2, at `1`; fix it on the branch ([The check fails](#the-check-fails)).'
@@ -3492,7 +3493,9 @@ describe('buildFeature', () => {
 		expect(askedOf(world, 'fix').map((f) => f.round)).toEqual([1]);
 		const sentence = 'The money cap ($4.00 of $4.50) was reached after 1 of 3 fix rounds.';
 		const headline = `**Waiting on you**: The check still fails after Ticket #2. ${sentence}`;
-		expect(world.tracker.said('1')[0]?.split('\n')[0]).toBe(headline);
+		expect(world.tracker.said('1')[0]).toContain(
+			'Nightjar stopped at its money limit, $4.00 of $4.50, after 1 of 3 tries.'
+		);
 		expect(world.tracker.note('1')?.split('\n')[1]).toBe(headline);
 		expect(world.host.pulls[0]?.body.split('\n')[0]).toBe(
 			`Nightjar's build ended at \`1\`: the check still failed after Ticket #2. ${sentence}`
@@ -3528,9 +3531,10 @@ describe('buildFeature', () => {
 
 		expect(askedOf(world, 'fix')).toEqual([]);
 		const sentence = 'The money cap ($3.00 of $3.50) was reached after 0 of 3 fix rounds.';
-		expect(world.tracker.said('1')[0]?.split('\n')[0]).toBe(
-			`**Waiting on you**: The check still fails after Ticket #2. ${sentence}`
+		expect(world.tracker.said('1')[0]).toContain(
+			'Nightjar stopped at its money limit, $3.00 of $3.50, after 0 of 3 tries.'
 		);
+		expect(world.tracker.note('1')).toContain(sentence);
 		expect(world.host.pulls[0]?.body.split('\n')[0]).toBe(
 			`Nightjar's build ended at \`1\`: the check still failed after Ticket #2. ${sentence}`
 		);
@@ -3555,7 +3559,9 @@ describe('buildFeature', () => {
 		const sentence =
 			'A fix round left the same failure as before, so Nightjar stopped after 1 of 3 fix rounds.';
 		const headline = `**Waiting on you**: The check still fails after Ticket #2. ${sentence}`;
-		expect(world.tracker.said('1')[0]?.split('\n')[0]).toBe(headline);
+		expect(world.tracker.said('1')[0]).toContain(
+			'Nightjar stopped after 1 of 3 tries, as the last one changed nothing.'
+		);
 		expect(world.tracker.note('1')?.split('\n')[1]).toBe(headline);
 		expect(world.host.pulls[0]?.body.split('\n')[0]).toBe(
 			`Nightjar's build ended at \`1\`: the check still failed after Ticket #2. ${sentence}`
@@ -3563,11 +3569,10 @@ describe('buildFeature', () => {
 		expect(world.host.pulls[0]?.body).toContain(
 			`After #2, at \`1\`, \`make check\` still fails. ${sentence}`
 		);
-		// the draft quotes the end of the output, and the comment links it
+		// the draft quotes the end of the output, and the comment counts the failing test
 		expect(world.host.pulls[0]?.body).toContain('AssertionError: no');
-		expect(world.tracker.said('1')[0]).toContain(
-			`The pull request: ${world.host.pulls[0]?.url ?? 'no draft'}`
-		);
+		expect(world.tracker.said('1')[0]).toContain('**Fix 1 failing test on the branch**');
+		expect(world.tracker.said('1')[0]).not.toContain('AssertionError');
 		expect(stops(world)).toMatchObject([
 			{ cause: 'same failure', rounds: 1, limit: 3, spent: 4, cap: 15, ticket: '2' }
 		]);
@@ -5062,11 +5067,12 @@ describe('buildFeature', () => {
 		expect(body).toContain(
 			"> - The check could not run after #2, at `1`; make it run in the Feature's worktree ([The check could not run](#the-check-could-not-run))."
 		);
-		expect(world.tracker.said('1')[0]).toContain(
-			`The pull request: ${world.host.pulls[0]?.url ?? 'no draft'}`
+		expect(world.tracker.said('1')[0]?.split('\n')[0]).toBe(
+			'**Fix what stops `make check` from running**'
 		);
+		// the draft holds the output
+		expect(world.tracker.said('1')[0]).not.toContain('command not found');
 		const headline = '**Waiting on you**: The check could not run after Ticket #2.';
-		expect(world.tracker.said('1')[0]?.split('\n')[0]).toBe(headline);
 		expect(world.tracker.note('1')?.split('\n')[1]).toBe(headline);
 		expect(world.host.pulls[0]?.body.split('\n')[0]).toBe(
 			"Nightjar's build ended at `1`: the check could not run after Ticket #2."
@@ -5076,11 +5082,10 @@ describe('buildFeature', () => {
 			feature: '1',
 			ticket: null,
 			why: 'the check could not run after #2',
-			next: featureAfterRunStep(DEFAULT_SIGNAL_NAMES, {
-				waiting: [{ id: '3', title: 'Use it in marks', why: 'not reached' }],
-				red: true,
-				broken: true
-			}),
+			next: [
+				'Run `make check` on the branch `factory/1-one-escape`, on the machine that ran Nightjar, and fix what stops it, such as a missing dependency.',
+				'Swap the label `needs-info` for `factory-go`. Nightjar then builds the rest.'
+			],
 			// a check that could not start is the machine's, not the code's
 			cause: 'machine',
 			steps: [{ cause: 'machine', ticket: '2' }]
@@ -5462,7 +5467,7 @@ describe('buildFeature', () => {
 		// the headline is one line: the comment and the Status note open with it alike, and the pull request body says it in the past tense
 		const headline =
 			'**Waiting on you**: The check still fails after Ticket AB#2. Nightjar ran all 3 fix rounds.';
-		expect(world.tracker.said('1')[0]?.split('\n')[0]).toBe(headline);
+		expect(world.tracker.said('1')[0]).toContain('Nightjar built Ticket AB#2, but');
 		expect(world.tracker.note('1')?.split('\n')[1]).toBe(headline);
 		expect(world.host.pulls[0]?.body.split('\n')[0]).toBe(
 			"Nightjar's build ended at `1`: the check still failed after Ticket AB#2. Nightjar ran all 3 fix rounds."
@@ -7118,53 +7123,56 @@ describe('a comment that stands on its own when a person is needed', () => {
 	const waitingOn = (world: World, id: string) =>
 		world.tracker.said(id).filter((c) => c.startsWith('**Waiting on you**'));
 
-	it('gives a setup failure a headline, its cause, the end of the output in a code block, the Next step and the Logbook line', async () => {
+	it('gives a setup failure a headline that is a move, why, the steps and at most 15 lines of its output under Details', async () => {
 		const world = makeWorld();
 		const lines = Array.from({ length: 40 }, (_, i) => `npm error line ${String(i + 1)}`);
 		const tail = ['\u001b[31mred\u001b[0m', ...lines].join('\n');
 		const failing = { ...deps(world), runSetup: () => Promise.resolve({ ok: false, tail }) };
 		await buildFeature(failing, setup(world, { setupCommand: 'make deps' }), '1');
 
-		const [comment = '', ...more] = waitingOn(world, '1');
+		const [comment = '', ...more] = world.tracker.said('1');
 		expect(more).toEqual([]);
-		expect(world.tracker.said('1')).toHaveLength(1);
-		expect(comment).toMatch(
-			/^\*\*Waiting on you\*\*: Nightjar built nothing: the setup command `make deps` failed\./
-		);
-		const block = /```\n([\s\S]*?)\n```/.exec(comment)?.[1] ?? '';
+		expect(comment.split('\n\n').slice(0, 3)).toEqual([
+			'**Fix `make deps` on the machine that runs Nightjar**',
+			'The command failed before any Ticket was started, so nothing is built yet.',
+			'1. Run `make deps` there and fix what it reports.\n2. Swap the label `needs-info` for `factory-go`. Nightjar then starts again.'
+		]);
+		const block =
+			/<details>\n<summary>Details<\/summary>\n\n```\n([\s\S]*?)\n```\n\n<\/details>/.exec(
+				comment
+			)?.[1] ?? '';
 		expect(block.split('\n').length).toBeLessThanOrEqual(15);
 		expect(block).toContain('npm error line 40');
 		expect(block).not.toContain('npm error line 1\n');
 		expect(comment).not.toContain('\u001b');
-		expect(comment.indexOf('```')).toBeLessThan(comment.indexOf('**Next step**'));
-		expect(comment).toContain('Logbook: nightjar ui → #1 (on the machine that ran it)');
+		expect(comment).not.toContain('Logbook:');
 		expect(comment).toMatch(/\n\n---\n_Built by \[Nightjar\]\([^)]+\)\._$/);
 		expect(world.tracker.note('1')).toContain(
 			'**Waiting on you**: Nightjar built nothing: the setup command `make deps` failed.'
 		);
 	});
 
-	it('on a red check with a draft, is the headline and one link: the draft’s Your move says what failed and what to do', async () => {
+	it('on a red check with a draft, names the command and the branch, and quotes no output the draft holds', async () => {
 		const world = makeWorld();
 		world.checkOk = false;
 		await buildFeature(deps(world), setup(world), '1');
 
-		const [comment = ''] = waitingOn(world, '1');
-		const url = world.host.pulls[0]?.url ?? 'no draft';
+		const [comment = '', ...more] = world.tracker.said('1');
+		expect(more).toEqual([]);
 		expect(comment).toBe(
 			[
-				'**Waiting on you**: The check still fails after Ticket #2. Nightjar ran all 3 fix rounds.',
-				`The pull request: ${url}`,
-				'Logbook: nightjar ui → #1 (on the machine that ran it)'
+				'**Fix the failing check on the branch**',
+				'Nightjar built Ticket #2, but `make check` still fails after 3 tries to fix it. The Ticket after it is not built.',
+				'1. Run `make check` on the branch `factory/1-one-escape`, fix what fails, and push.\n2. Swap the label `needs-info` for `factory-go`. Nightjar then builds the rest on top of your fix.',
+				'[Why Nightjar stops for this](https://nonameolsson.github.io/nightjar/docs/red-check/)'
 			].join('\n\n') + footer('red-check')
 		);
-		// the Status note keeps its Tickets, and its Next step is one line that points to the draft and says how to hand it back
+		// the Status note keeps its Tickets, and its Next step is the comment's own steps
 		const note = world.tracker.note('1') ?? '';
 		expect(note).toContain('**Waiting on you**');
 		expect(note).toContain(
-			`**Next step**\n\nYour move is at the top of the pull request ${url}: do what it lists. Then hand it back: on this Feature, remove \`needs-info\` and add \`factory-go\``
+			'**Next step**\n\n1. Run `make check` on the branch `factory/1-one-escape`, fix what fails, and push.\n2. Swap the label `needs-info` for `factory-go`. Nightjar then builds the rest on top of your fix.'
 		);
-		expect(note).not.toContain('1. Run `make check`');
 		const body = world.host.pulls[0]?.body ?? '';
 		expect(body).toContain('lint: 1 problem (run 4)');
 		expect(body.indexOf('> **Your move**')).toBeLessThan(body.indexOf('## The check fails'));
@@ -7316,7 +7324,8 @@ describe('a comment that stands on its own when a person is needed', () => {
 			setup(world, { setupCommand: 'make deps' }),
 			'1'
 		);
-		expect(waitingOn(world, '1')).toHaveLength(1);
+		expect(world.tracker.said('1')).toHaveLength(1);
+		expect(world.tracker.said('1')[0]).toContain('**Fix `make deps` on the machine');
 		expect(world.tracker.note('1')).toBeUndefined();
 	});
 });
@@ -7353,7 +7362,7 @@ describe('the next step in each comment', () => {
 		const world = makeWorld();
 		world.setupOk = false;
 		await buildFeature(deps(world), setup(world, { setupCommand: 'make deps' }), '1');
-		expect(said(world, '1')).toContain('on this Feature, remove `needs-info` and add `factory-go`');
+		expect(said(world, '1')).toContain('Swap the label `needs-info` for `factory-go`.');
 	});
 
 	it('sends a person from a Feature that built nothing to its waiting Tickets', async () => {
@@ -7370,12 +7379,9 @@ describe('the next step in each comment', () => {
 		// the draft is open, so the comment and the Status note point to its Your move; the run's status keeps the numbered step for the page
 		const handed = world.happened.at(-1);
 		expect(handed?.kind === 'needs-info' ? handed.next?.[0] : '').toBe(
-			'Run `make check` on the branch `factory/1-one-escape`, fix what fails, and push the fix to that branch.'
+			'Run `make check` on the branch `factory/1-one-escape`, fix what fails, and push.'
 		);
-		expect(world.tracker.note('1')).toContain(
-			'Nightjar takes in your push and goes on from the branch.'
-		);
-		expect(said(world, '1')).toContain('The check still fails after Ticket #2');
+		expect(said(world, '1')).toContain('**Fix the failing check on the branch**');
 	});
 
 	it('leaves a Next step off the review, which hands nothing to a person', async () => {
@@ -8286,8 +8292,8 @@ describe('the Pull-check pass in --watch', () => {
 			expect(world.tracker.signalsOf('1')).toEqual(['needsInfo']);
 			const comments = world.tracker.said('1').slice(said);
 			expect(comments).toHaveLength(1);
-			expect(comments[0]).toMatch(
-				/^\*\*Waiting on you\*\*: Nightjar stopped on a fault in Pull-check fix 1: the connection was reset/
+			expect(comments[0]).toContain(
+				'**Fix what stopped Nightjar**\n\nNightjar stopped while fixing failing CI jobs: the connection was reset'
 			);
 			// the Status note's headline is its second line
 			expect(world.tracker.note('1')?.split('\n')[1]).toBe(
@@ -8324,8 +8330,8 @@ describe('the Pull-check pass in --watch', () => {
 			expect(world.tracker.signalsOf('1')).toEqual(['needsInfo']);
 			const comments = world.tracker.said('1').slice(said);
 			expect(comments).toHaveLength(1);
-			expect(comments[0]).toMatch(
-				/^\*\*Waiting on you\*\*: Nightjar stopped on a fault in Pull-check fix 1: the connection was reset/
+			expect(comments[0]).toContain(
+				'**Fix what stopped Nightjar**\n\nNightjar stopped while fixing failing CI jobs: the connection was reset'
 			);
 			expect(world.trees.sides.has(SIDE)).toBe(false);
 		});
@@ -11866,8 +11872,8 @@ describe('a push of the build that a person beat', () => {
 			expect(world.tracker.signalsOf('1')).toEqual(['needsInfo']);
 			const comments = world.tracker.said('1').slice(said);
 			expect(comments).toHaveLength(1);
-			expect(comments[0]).toMatch(
-				/^\*\*Waiting on you\*\*: Nightjar stopped on a fault while pushing the branch and opening the draft pull request: the connection was reset/
+			expect(comments[0]).toContain(
+				'**Fix what stopped Nightjar**\n\nNightjar stopped while pushing the branch and opening the pull request: the connection was reset'
 			);
 			expect(world.host.threads).toEqual([]);
 			expect(world.trees.sides.has(SIDE)).toBe(true);
@@ -11894,8 +11900,8 @@ describe('a push of the build that a person beat', () => {
 			expect(world.tracker.signalsOf('1')).toEqual(['needsInfo']);
 			const comments = world.tracker.said('1').slice(said);
 			expect(comments).toHaveLength(1);
-			expect(comments[0]).toMatch(
-				/^\*\*Waiting on you\*\*: Nightjar stopped on a fault while pushing the branch and opening the draft pull request: the connection was reset/
+			expect(comments[0]).toContain(
+				'**Fix what stopped Nightjar**\n\nNightjar stopped while pushing the branch and opening the pull request: the connection was reset'
 			);
 			expect(world.host.pulls).toEqual([]);
 			expect(world.trees.sides.has(SIDE)).toBe(false);
@@ -15135,8 +15141,7 @@ describe('the Status note', () => {
 		expect(note).toContain('- #3 Use it in marks: waiting, needs info');
 		const url = world.host.pulls[0]?.url ?? 'no draft';
 		const next = featureAfterRunStep(DEFAULT_SIGNAL_NAMES, {
-			waiting: [{ id: '3', title: 'Use it in marks', why: 'needs info' }],
-			red: false
+			waiting: [{ id: '3', title: 'Use it in marks', why: 'needs info' }]
 		});
 		expect(note).toContain(
 			`**Next step**\n\n${withoutTermLinks(pullStepLine(url, next) ?? 'no line')}`
@@ -15802,7 +15807,7 @@ describe('a pause, a stop and a fault each leave a word on the Tracker', () => {
 		const places: {
 			readonly place: string;
 			// the same place as the Logbook's fault entry keeps it, as structure
-			readonly where: object;
+			readonly where: { readonly kind: string; readonly [field: string]: unknown };
 			readonly arrange: (world: World) => Promise<{ d?: Partial<Deps>; s?: Partial<Setup> }>;
 		}[] = [
 			{
@@ -15880,16 +15885,29 @@ describe('a pause, a stop and a fault each leave a word on the Tracker', () => {
 
 			it('names the place in the Status note and in one new comment, with what to fix first', async () => {
 				const world = await faulted();
-				const sentence = `Nightjar stopped on a fault ${place}: the disk is full.`;
-				const headline = `**Waiting on you**: ${sentence}`;
 				const note = world.tracker.note('1');
-				expect(headlineOf(note)).toBe(headline);
+				expect(headlineOf(note)).toBe(
+					`**Waiting on you**: Nightjar stopped on a fault ${place}: the disk is full.`
+				);
 				const comments = world.tracker.said('1');
 				expect(comments).toHaveLength(1);
-				expect(comments[0]?.startsWith(headline)).toBe(true);
-				expect(comments[0]).toContain('fix what it names before giving the Go again');
-				const next = faultStep(DEFAULT_SIGNAL_NAMES, { passing: false });
-				expect(comments[0]).toContain(nextStepText(next));
+				const plain: Partial<Record<string, string>> = {
+					setup: 'while setting up',
+					ticket: 'while building Ticket #2',
+					step: 'in an extra step after all Tickets',
+					review: 'in the Review',
+					reviewRound: 'while fixing what the Review found',
+					feedback: 'while acting on your comments'
+				};
+				expect(comments[0]?.split('\n\n').slice(0, 2)).toEqual([
+					'**Fix what stopped Nightjar**',
+					`Nightjar stopped ${plain[where.kind] ?? ''}: the disk is full. It will probably happen again until that is fixed.`
+				]);
+				const next = [
+					'Fix what that names, in the repo or on the machine that ran Nightjar.',
+					'Swap the label `needs-info` for `factory-go`. Nightjar then continues where it stopped.'
+				];
+				expect(comments[0]).toContain(next.map((l, i) => `${String(i + 1)}. ${l}`).join('\n'));
 				expect(note).toContain(nextStepText(next));
 				expect(world.tracker.signalsOf('1')).toEqual(['needsInfo']);
 			});
@@ -15904,7 +15922,7 @@ describe('a pause, a stop and a fault each leave a word on the Tracker', () => {
 			});
 		});
 
-		it('says giving the Go again is likely to work when the fault is a passing one', async () => {
+		it('says nothing is wrong with the Feature when the fault is a passing one', async () => {
 			const world = makeWorld();
 			world.settle = (req) => {
 				if (req.kind === 'review') throw new Error('read ECONNRESET');
@@ -15915,8 +15933,11 @@ describe('a pause, a stop and a fault each leave a word on the Tracker', () => {
 			);
 
 			const [comment = ''] = world.tracker.said('1');
-			expect(comment).toContain('giving the Go again is likely to work');
-			expect(comment).toContain(nextStepText(faultStep(DEFAULT_SIGNAL_NAMES, { passing: true })));
+			expect(comment.split('\n\n').slice(0, 3)).toEqual([
+				'**Restart this when the network is back**',
+				'The network or a service Nightjar needs was down. Nothing is wrong with the Feature, and the work so far is saved.',
+				'Swap the label `needs-info` for `factory-go`. Nightjar then continues where it stopped.'
+			]);
 		});
 
 		it('points to the pull request in place of quoting what the fault said, once the run opened one', async () => {
@@ -15931,14 +15952,14 @@ describe('a pause, a stop and a fault each leave a word on the Tracker', () => {
 			const url = world.host.pulls[0]?.url ?? 'no draft';
 			const [comment = ''] = world.tracker.said('1');
 			expect(comment).toContain(
-				'Nightjar stopped on a fault while pushing the branch and opening the draft pull request: the Code host went away.'
+				'Nightjar stopped while pushing the branch and opening the pull request: the Code host went away.'
 			);
-			expect(comment).toContain(`The pull request: ${url}`);
 			expect(comment).not.toContain('what it printed');
+			expect(comment).not.toContain('<details>');
 			expect(world.tracker.note('1')).toContain(`**Pull request**: ${url}`);
 		});
 
-		it('quotes the rest of what the fault said while no pull request holds it', async () => {
+		it('folds the rest of what the fault said under Details while no pull request holds it', async () => {
 			const world = makeWorld();
 			world.settle = (req) => {
 				if (req.kind === 'build') throw new Error('the disk is full\ndf: /work 100%');
@@ -15949,10 +15970,10 @@ describe('a pause, a stop and a fault each leave a word on the Tracker', () => {
 			);
 
 			const [comment = ''] = world.tracker.said('1');
+			expect(comment).toContain('Nightjar stopped while building Ticket #2: the disk is full.');
 			expect(comment).toContain(
-				'Nightjar stopped on a fault while building Ticket #2: the disk is full.'
+				'<details>\n<summary>Details</summary>\n\n```\ndf: /work 100%\n```\n\n</details>'
 			);
-			expect(comment).toContain('```\ndf: /work 100%\n```');
 		});
 	});
 });
@@ -18383,7 +18404,9 @@ describe('Takes', () => {
 		expect(commitOf2(world)).toContain('Factory-Take: 1/2');
 		expect(builds(world, '3')).toEqual([]);
 		expect(body(world)).toContain('## The check fails');
-		expect(world.tracker.said('1')[0]).toContain('The check still fails after Ticket #2.');
+		expect(world.tracker.said('1')[0]).toContain(
+			'Nightjar built Ticket #2, but `make check` still'
+		);
 	});
 
 	it('hands back the earliest questions when no Take built', async () => {

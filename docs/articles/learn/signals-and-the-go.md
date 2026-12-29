@@ -120,6 +120,23 @@ Why Nightjar stops for this
 
 When a build asks more than one thing of you, the comment lists each step in order, and [the Status note ticks them off](one-build.md#when-it-asks-you-more-than-one-thing).
 
+A red check, a failed setup, another fault and a Stranded Feature have the same shape. The comment says what to fix, or that a restart is enough. For a setup command that fails before the first Ticket:
+
+```text
+**Fix `npm ci` on the machine that runs Nightjar**
+
+The command failed before any Ticket was started, so nothing is built yet.
+
+1. Run `npm ci` there and fix what it reports.
+2. Swap the label `needs-info` for `factory-go`. Nightjar then starts again.
+
+Details
+
+Why Nightjar stops for this
+```
+
+**Details** holds the last lines of the output, folded. It is there only when no pull request holds that output. A failed setup that ran again is the exception, as no pull request has what it printed. Azure DevOps cannot fold text, so there **Details** comes last, under its own heading.
+
 ## Trusted comments: whose answer reaches the agent
 
 You answer in a comment on the Ticket, and Nightjar hands that comment to the agent that builds it. But then anyone who can comment on your issue could tell the agent what to write in your repo. On a public repo, that is anyone.

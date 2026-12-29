@@ -2,16 +2,19 @@
 import type { BlockedTicket } from './blocking-words.js';
 import { causeArticle, type Cause } from './cause.js';
 import type { FailedCheck, Pull } from './code-host.js';
-import { DOCS_SITE, footer } from './footer.js';
+import type { FixStop } from './fix-stop.js';
+import { DOCS_SITE, footer, footerStart } from './footer.js';
 import { SWAP_BACK, type NextStep } from './next-step.js';
 import { NEEDS_A_PERSON, NEEDS_INFO, NOT_MARKED_READY, type Waiting } from './plan.js';
 import type { Asked, ReviewIssue } from './prompt.js';
 import { spotText, type SecretSpot } from './secret-refused.js';
 import type { SignalNames } from './signals.js';
 import type { HandBackStep } from './status-shape.js';
+import { quotedOutput } from './status-note.js';
 import type { ContractGap } from './ticket-contract.js';
 import type { ItemId } from './tracker.js';
 import type { Tripwire } from './tripwires.js';
+import { dollars } from './view-text.js';
 
 // What a Hand-back comment says, in the order it says it, in Markdown.
 export interface HandBackWords {
@@ -27,6 +30,8 @@ export interface HandBackWords {
 	readonly lines: readonly string[];
 	// what else the person may do, after the list
 	readonly after?: string;
+	// what a command or a fault printed, given only when no pull request holds it: folded under Details, its end alone
+	readonly details?: string;
 }
 
 // The Next step the page, the terminal and the Status note say for the comment: its own sentences.
@@ -62,15 +67,33 @@ export function handBackCommentText(
 			: lines.map((l, i) => `${kind === 'steps' ? `${String(i + 1)}.` : '-'} ${l}`).join('\n');
 	const asked = (c.words.asked ?? []).map((q, i) => `${String(i + 1)}. ${askedLine(q)}`);
 	const article = causeArticle(cause);
+	const quoted = quotedOutput(c.words.details ?? '');
 	const parts = [
 		`${mark}${mention}**${move}**`,
 		why,
 		...(asked.length === 0 ? [] : [asked.join('\n')]),
 		list,
 		...(after === undefined ? [] : [after]),
+		...(quoted === '' ? [] : [`${DETAILS_OPEN}${quoted}${DETAILS_CLOSE}`]),
 		`${WHY_LINK}${DOCS_SITE}/${article}/)`
 	];
 	return `${parts.join('\n\n')}${footer(article)}`;
+}
+
+const DETAILS_OPEN = '<details>\n<summary>Details</summary>\n\n';
+const DETAILS_CLOSE = '\n\n</details>';
+
+// A Hand-back comment for a Tracker that can't fold text: its Details come last, over the footer, under a plain heading. Any other comment as it is.
+export function unfoldedDetails(body: string): string {
+	const start = body.indexOf(DETAILS_OPEN);
+	const end = body.lastIndexOf(DETAILS_CLOSE);
+	if (!isHandBackComment(body) || start < 0 || end < start) return body;
+	const held = body.slice(start + DETAILS_OPEN.length, end);
+	// the blank line after the fold goes with it
+	const rest = `${body.slice(0, start)}${body.slice(end + DETAILS_CLOSE.length + 2)}`;
+	const at = footerStart(rest);
+	const cut = at < 0 ? rest.length : at;
+	return `${rest.slice(0, cut)}\n\n**Details**\n\n${held}${rest.slice(cut)}`;
 }
 
 // What every stop with a draft pull request says of the build behind it.
@@ -82,7 +105,8 @@ export interface BuiltFacts {
 	readonly signals: SignalNames;
 }
 
-const code = (text: string) => `\`${text}\``;
+// inline code, whatever backticks the text holds
+const code = (text: string) => (text.includes('`') ? `\`\` ${text} \`\`` : `\`${text}\``);
 
 // a link and not a bare "#7", which a Tracker of another repo or on Azure DevOps reads as something else
 const pullLink = ({ id, url }: Pull) => `[#${String(id)}](${url})`;
@@ -97,7 +121,10 @@ const NUMBERS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'e
 const inWords = (n: number) => NUMBERS[n] ?? String(n);
 
 // "All 4 Tickets are built", with no full stop.
-function builtText({ tickets: { built, total }, lone }: BuiltFacts): string {
+function builtText({
+	tickets: { built, total },
+	lone
+}: Pick<BuiltFacts, 'tickets' | 'lone'>): string {
 	if (lone) return built === 0 ? 'The issue is not built yet' : 'The issue is built';
 	if (built < total) return `${String(built)} of ${String(total)} Tickets are built`;
 	if (total === 1) return 'The Ticket is built';
@@ -235,8 +262,8 @@ function settleWords(
 
 // What stopped a build before its end, which the step of that stop says among the others.
 export interface StopFacts {
-	// the check that stopped the build, `broken` when it could not run; null when none did
-	readonly red: { readonly broken: boolean } | null;
+	// the check that stopped the build, `broken` when it could not run, `failing` how many failing tests it named; null when none did
+	readonly red: { readonly broken: boolean; readonly failing?: number } | null;
 	// the check's command, and the branch to run it on
 	readonly check: { readonly command: string; readonly branch: string };
 	// Tickets kept failing for one reason
@@ -322,7 +349,9 @@ function stopLine(_step: HandBackStep, { stop, pull, signals }: StepsFacts): str
 						'Fix what stops it on the machine that ran Nightjar, such as a missing dependency.'
 					]
 				: [
-						'Make the check pass.',
+						(red.failing ?? 0) > 0
+							? `Fix ${plural(red.failing ?? 0, 'failing test')}.`
+							: 'Make the check pass.',
 						`Run ${code(check.command)} on ${code(check.branch)}, fix what fails, and push.`
 					]),
 		...(repeated ? ['Fix why Tickets keep failing.', `Read why in ${pullLink(pull)}.`] : []),
@@ -400,6 +429,180 @@ export function severalWords(
 		kind: 'steps',
 		lines: steps.map((step) => STEP_LINES[step.cause](step, facts)),
 		after: `${SWAP_BACK} ${code(signals[signal])} for ${code(signals.go)}. Nightjar then continues ${answers ? 'with your answers' : 'from there'}.`
+	};
+}
+
+// The swap that restarts a Feature a stop left with needs info; a Pull-check fix or a Conflict fix (`revisit`) needs no Go, so there needs info alone comes off.
+function restartStep(
+	{ signals }: Pick<BuiltFacts, 'signals'>,
+	then: string,
+	revisit = false
+): string {
+	return revisit
+		? `Remove the label ${code(signals.needsInfo)}. Nightjar then tries the fix again, the next time it runs.`
+		: `Swap the label ${code(signals.needsInfo)} for ${code(signals.go)}. Nightjar then ${then}.`;
+}
+
+// How a red check's fix rounds ended, after "still fails": a limit that ended them is named, as the person must know which one to change
+function triesText(rounds: number, stop: FixStop | undefined): string {
+	if (stop === undefined) {
+		return rounds === 0
+			? ', and Nightjar did not try to fix it.'
+			: ` after ${String(rounds)} ${rounds === 1 ? 'try' : 'tries'} to fix it.`;
+	}
+	const ran = `${String(stop.rounds)} of ${String(stop.limit)} tries`;
+	switch (stop.cause) {
+		case 'money cap':
+			return `. Nightjar stopped at its money limit, ${dollars(stop.spent)} of ${dollars(stop.cap)}, after ${ran}.`;
+		case 'round count':
+			return stop.rounds >= stop.limit
+				? ` after ${String(stop.limit)} ${stop.limit === 1 ? 'try' : 'tries'} to fix it.`
+				: `. Nightjar ran out of tries after ${ran}.`;
+		case 'same failure':
+			return `. Nightjar stopped after ${ran}, as the last one changed nothing.`;
+	}
+}
+
+export interface RedCheckFacts extends Pick<BuiltFacts, 'tickets' | 'lone' | 'signals'> {
+	// the stop, its check red
+	readonly stop: StopFacts & { readonly red: NonNullable<StopFacts['red']> };
+	// the Ticket the check stopped after, as the Tracker spells it
+	readonly ticket: string;
+	// the fix rounds that ran, and the limit that ended them when one did
+	readonly rounds: number;
+	readonly fixStop?: FixStop;
+}
+
+// A check that is still red, or could not run, after a Ticket: the command, the branch, and what the other Tickets the stop left ask. The pull request holds the output, so none is quoted.
+export function redCheckWords(facts: RedCheckFacts): HandBackWords {
+	const { tickets, lone, signals, stop, ticket, rounds, fixStop } = facts;
+	const { broken, failing = 0 } = stop.red;
+	const command = code(stop.check.command);
+	const branch = code(stop.check.branch);
+	const others = ticketSentences(stop, signals);
+	const unbuilt = tickets.total - tickets.built;
+	let left = '';
+	if (unbuilt > 0 && others.length > 0) left = ` ${builtText(facts)}.`;
+	else if (unbuilt > 0) {
+		left = ` The ${unbuilt === 1 ? 'Ticket after it is' : 'Tickets after it are'} not built.`;
+	}
+	const built = lone ? 'this issue' : `Ticket ${ticket}`;
+	const rest = unbuilt > 0 ? 'builds the rest' : null;
+	const happened = broken
+		? `could not start, so it did not try to fix anything.`
+		: `${rounds === 0 && fixStop === undefined ? 'fails' : 'still fails'}${triesText(rounds, fixStop)}`;
+	let move = 'Fix the failing check on the branch';
+	if (broken) move = `Fix what stops ${command} from running`;
+	else if (failing > 0) move = `Fix ${plural(failing, 'failing test')} on the branch`;
+	return {
+		move,
+		why: `Nightjar built ${built}, but ${command} ${happened}${left}`,
+		kind: 'steps',
+		lines: [
+			broken
+				? `Run ${command} on the branch ${branch}, on the machine that ran Nightjar, and fix what stops it, such as a missing dependency.`
+				: `Run ${command} on the branch ${branch}, fix what fails, and push.`,
+			...others,
+			restartStep(
+				facts,
+				broken
+					? (rest ?? 'continues from there')
+					: `${rest === null ? 'continues from' : `${rest} on top of`} your fix`
+			)
+		]
+	};
+}
+
+export interface SetupFacts extends Pick<BuiltFacts, 'signals'> {
+	readonly command: string;
+	// the worktree a rerun failed in; left out for the first run of setup in it
+	readonly folder?: string;
+	// why setup ran again, when the build knows it
+	readonly again?: string;
+	// how many Tickets the branch had built
+	readonly built: number;
+	// the end of what the command printed
+	readonly output: string;
+	// a Pull-check fix or a Conflict fix, which no Go starts
+	readonly revisit?: boolean;
+}
+
+// The repo's `setup` failed, on the machine: in a new worktree before anything was built, or run again in one it had set up before.
+export function setupWords(facts: SetupFacts): HandBackWords {
+	const { folder, built, output, revisit = false } = facts;
+	const command = code(facts.command);
+	let why =
+		built === 0
+			? 'The command failed before any Ticket was started, so nothing is built yet.'
+			: 'The command failed, so Nightjar built no more.';
+	if (folder !== undefined) {
+		const since = facts.again === undefined ? '' : `, as ${facts.again}`;
+		why = `Nightjar ran it again in the Feature's worktree${since}. It failed, so the build stopped.`;
+	}
+	return {
+		move: `Fix ${command} on the machine that runs Nightjar`,
+		why,
+		kind: 'steps',
+		lines: [
+			folder === undefined
+				? `Run ${command} there and fix what it reports.`
+				: `Run ${command} in ${code(folder)}, with the network up, until it ends cleanly.`,
+			restartStep(facts, 'starts again', revisit)
+		],
+		details: output
+	};
+}
+
+// A passing fault that the run no longer tries again by itself. `tries`: how many in a row stopped on one, when they ran out.
+export function passingWords(
+	facts: Pick<BuiltFacts, 'signals'> & { readonly tries?: number; readonly revisit?: boolean }
+): HandBackWords {
+	const { tries, revisit = false } = facts;
+	const failed = tries === undefined ? '' : `, and ${String(tries)} tries in a row failed`;
+	return {
+		move: 'Restart this when the network is back',
+		why: `The network or a service Nightjar needs was down${failed}. Nothing is wrong with the Feature, and the work so far is saved.`,
+		kind: 'plain',
+		lines: [restartStep(facts, 'continues where it stopped', revisit)]
+	};
+}
+
+// Any other fault that stopped a build, its Cause a machine problem or unknown. `where` is the place as words after "Nightjar stopped", `reason` the fault's first line, `output` the rest of it when no pull request holds it.
+export function faultWords(
+	facts: Pick<BuiltFacts, 'signals'> & {
+		readonly where: string;
+		readonly reason: string;
+		readonly output?: string;
+		readonly revisit?: boolean;
+	}
+): HandBackWords {
+	const { where, reason, output, revisit = false } = facts;
+	const at = where === '' ? '' : ` ${where}`;
+	return {
+		move: 'Fix what stopped Nightjar',
+		why: `Nightjar stopped${at}${reason === '' ? ' on a fault.' : `: ${sentence(reason)}`} It will probably happen again until that is fixed.`,
+		kind: 'steps',
+		lines: [
+			'Fix what that names, in the repo or on the machine that ran Nightjar.',
+			restartStep(facts, 'continues where it stopped', revisit)
+		],
+		...(output === undefined ? {} : { details: output })
+	};
+}
+
+// A Stranded Feature (docs/adr/0024): the run that took it ended without an outcome. `clean`: that run handed none of its Tickets back, so nothing says the Feature is at fault.
+export function strandedWords(
+	facts: Pick<BuiltFacts, 'tickets' | 'lone' | 'signals'> & { readonly clean: boolean }
+): HandBackWords {
+	const { tickets, clean } = facts;
+	const fine = clean ? ', so nothing is wrong with the Feature' : '';
+	const work = 'any unfinished work is still on that machine.';
+	const saved = tickets.total === 0 ? capital(work) : `${builtText(facts)}, and ${work}`;
+	return {
+		move: 'Restart this Feature',
+		why: `Nightjar was interrupted during the build, perhaps because the machine was turned off${fine}. ${saved}`,
+		kind: 'plain',
+		lines: [restartStep(facts, 'continues where it stopped')]
 	};
 }
 

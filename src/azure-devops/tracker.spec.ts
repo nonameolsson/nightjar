@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { ticketGosOf } from '../go-move.js';
+import { handBackCommentText, setupWords } from '../hand-back.js';
 import { notBuildingOf } from '../not-building.js';
 import { DEFAULT_SIGNAL_NAMES } from '../signals.js';
 import { defined } from '../fakes/defined.js';
@@ -66,6 +67,27 @@ describe('AzureBoardsTracker', () => {
 		for (const call of ado.asked) {
 			expect(`${call.url} ${JSON.stringify(call.body)}`).not.toMatch(/state/i);
 		}
+	});
+
+	it('posts the Details of a Hand-back comment last under a plain heading, as it cannot fold text', async () => {
+		const { ado, tracker } = setUp();
+		const id = ado.workItem({ type: 'Product Backlog Item', title: 'Feature' });
+		const comment = handBackCommentText(
+			{
+				words: setupWords({
+					signals: DEFAULT_SIGNAL_NAMES,
+					command: 'npm ci',
+					built: 0,
+					output: 'npm ERR! network'
+				})
+			},
+			'machine'
+		);
+		await tracker.comment(String(id), comment);
+		const [posted = ''] = (await tracker.comments(String(id))).map((c) => c.body);
+		expect(posted).not.toContain('<details>');
+		expect(posted).toContain('**Details**\n\n```\nnpm ERR! network\n```');
+		expect(posted.indexOf('**Details**')).toBeGreaterThan(posted.indexOf('Why Nightjar stops'));
 	});
 
 	it('counts a Feature in two calls however many Tickets it has, and looks up no blockers', async () => {

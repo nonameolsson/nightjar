@@ -1874,8 +1874,7 @@ describe('nightjar ui board', () => {
 			ticket: null,
 			why: '1 Ticket waits',
 			next: featureAfterRunStep(DEFAULT_SIGNAL_NAMES, {
-				waiting: [{ id: '8', title: 'Facets', why: 'needs info' }],
-				red: false
+				waiting: [{ id: '8', title: 'Facets', why: 'needs info' }]
 			})
 		});
 		for (let t = 1; t <= 10; t++)

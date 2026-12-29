@@ -96,7 +96,7 @@ A Ticket blocked by another Feature's Ticket waits until that Ticket closes, whi
 
 ## The check stayed red after a Ticket
 
-The Feature has [`needs-info`](reference/signals.md#needs-info), and Nightjar's comment opens **The check still fails after Ticket #N**. The draft's **The check fails** section names the commit and quotes the output. With no draft, the comment does. When the section says a test is [red on the base too](red-check.md#the-base-run), the fault is older than the Feature.
+The Feature has [`needs-info`](reference/signals.md#needs-info), and Nightjar's comment is headed **Fix 2 failing tests on the branch**, with your number. It names the check's command and the branch. The draft's **The check fails** section names the commit and quotes the output. When the section says a test is [red on the base too](red-check.md#the-base-run), the fault is older than the Feature.
 
 1. Run the check on that branch, fix what fails, and push the fix.
 2. Take [`needs-info`](reference/signals.md#needs-info) off the Feature and give it the Go. Nightjar goes on from your push.
@@ -107,7 +107,7 @@ The comment also says why the fix rounds stopped: they ran out, one left the sam
 
 The check stops with an error such as `Cannot find type definition file for 'node'`, though your lock file names the package. The install in the Feature's worktree is missing or was cut short. When the red check names no failing test, Nightjar [runs `setup` again](red-check.md#setup-runs-again) first. If `setup` fails then, it hands the Feature back with the Cause **Machine problem**.
 
-1. Run your `setup` command in the worktree that the **Next step** names, with the network up, until it ends cleanly.
+1. Run your `setup` command in the worktree that Nightjar's comment names, with the network up, until it ends cleanly.
 2. Take [`needs-info`](reference/signals.md#needs-info) off the Feature and give it the Go. Nightjar goes on from the branch.
 
 If the repo has no [`setup`](configure.md#setup-install-what-the-build-needs) command, add one.

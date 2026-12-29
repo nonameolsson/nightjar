@@ -1,4 +1,3 @@
-import { revisitFix, type FaultPlace } from './fault.js';
 import { termLink } from './footer.js';
 import { needsAPerson, NOT_MARKED_READY, type Waiting } from './plan.js';
 import type { SignalNames } from './signals.js';
@@ -74,11 +73,6 @@ export function ticketStep(n: SignalNames, kind: 'retry' | 'contract'): NextStep
 const featureGo = (n: SignalNames) =>
 	`on this Feature, remove ${tag(n.needsInfo)} and add ${tag(n.go)} ${KEEP}.`;
 
-export const featureStopStep = (n: SignalNames): NextStep => [
-	FIX_THE_CAUSE,
-	`${HAND_BACK} ${featureGo(n)} Nightjar builds the Feature again.`
-];
-
 // "#1", "#1 and #2", "#1, #2 and #3": Tickets named as a Tracker comment's waiting list names them
 const ticketNames = (ws: readonly Waiting[]) => {
 	const ids = ws.map((w) => `#${w.id}`);
@@ -101,30 +95,14 @@ export function featureAfterRunStep(
 	why: {
 		// the Tickets the run left unbuilt, from `waiting()` (src/plan.ts)
 		readonly waiting: readonly Waiting[];
-		readonly red: boolean;
-		readonly broken?: boolean;
 		// the Tickets of `waiting` this run handed back for failing the Ticket contract: their fix is an edit of the body, not an answer
 		readonly contract?: readonly string[];
-		// the check command and the Feature's branch, so a red check's step says what to run where
-		readonly check?: { readonly command: string; readonly branch: string };
 	}
 ): NextStep {
-	const fixRed =
-		why.check === undefined
-			? 'Fix the failing check on the branch.'
-			: `Run ${tag(why.check.command)} on the branch ${tag(why.check.branch)}, fix what fails, and push the fix to that branch.`;
-	const red = why.red && why.broken !== true;
 	const { person: asked, unmarked, blocked, reached } = leftTickets(why.waiting);
 	const fix = asked.filter((w) => why.contract?.includes(w.id) === true);
 	const person = asked.filter((w) => !fix.includes(w));
 	const todo = [
-		...(why.red
-			? [
-					why.broken === true
-						? "Make the check run in the Feature's worktree, such as installing its dependencies there."
-						: fixRed
-				]
-			: []),
 		...(fix.length > 0
 			? [
 					`Fix the ${fix.length === 1 ? 'body' : 'bodies'} of ${ticketNames(fix)} above: edit ${fix.length === 1 ? 'it' : 'each'} to meet the Ticket contract, as ${fix.length === 1 ? 'its comment names' : 'their comments name'}, then on ${fix.length === 1 ? 'it' : 'each'} remove ${tag(n.needsInfo)} or ${tag(n.human)} and add ${tag(n.ready)}.`
@@ -157,12 +135,7 @@ export function featureAfterRunStep(
 	if (todo.length === 0 && nothing.length === 0) {
 		return ['Add a Ticket to the Feature, or close the Feature if it is done.'];
 	}
-	// the next build takes in what a person pushed to the branch (src/worktree.ts)
-	const goesOn =
-		red && why.check !== undefined
-			? 'Nightjar takes in your push and goes on from the branch.'
-			: 'Nightjar goes on from the branch.';
-	return [...todo, ...nothing, `${HAND_BACK} ${featureGo(n)} ${goesOn}`];
+	return [...todo, ...nothing, `${HAND_BACK} ${featureGo(n)} Nightjar goes on from the branch.`];
 }
 
 // A draft pull request that asks nothing more of Nightjar: it is the person's to review.
@@ -228,30 +201,6 @@ export function retryStep(
 	];
 }
 
-// A run that stopped on a fault: when the fault is a passing one there is nothing to fix first, else the person fixes what it names; a setup rerun that failed (`repair`) names the worktree to run setup in, as no change to the branch mends it. A fault in a Pull-check fix or a Conflict fix is handed back by taking needs-info off alone, as no Go starts those passes.
-export function faultStep(
-	n: SignalNames,
-	// `place`: where the fault happened, when it is known; `repair`: the setup command that failed when run again, and the worktree it ran in
-	o: {
-		readonly passing: boolean;
-		readonly place?: FaultPlace['kind'];
-		readonly repair?: { readonly command: string; readonly folder: string };
-	}
-): NextStep {
-	const task =
-		o.repair !== undefined
-			? `Repair the Feature's worktree, ${tag(o.repair.folder)}: run ${tag(o.repair.command)} there yourself, with the network up, until it ends cleanly. No change to the branch mends it.`
-			: o.passing
-				? 'Nothing to fix first: this kind of fault usually goes away by itself.'
-				: FIX_THE_FAULT;
-	const fix = revisitFix(o.place);
-	const back =
-		fix !== null
-			? `${HAND_BACK} on this Feature, remove ${tag(n.needsInfo)} ${KEEP}. Nightjar tries a ${fix} again the next time it runs.`
-			: `${HAND_BACK} ${featureGo(n)} Nightjar builds the Feature again, going on from the branch.`;
-	return [task, back];
-}
-
 // An Exploration's write-up: the person has the fix built, or has the issue explored again, each option with what it leads to. `fix` when the write-up proposes one, as there is else none to build.
 export const exploredStep = (n: SignalNames, fix: boolean): NextStep => [
 	...(fix
@@ -278,12 +227,6 @@ export const stoppedStep = (n: SignalNames): NextStep => [
 export const fleetStoppedStep = (n: SignalNames): NextStep => [
 	'Settle whatever made you stop the Build, on the branch or in the Tickets.',
 	`${HAND_BACK} on this Feature, remove ${tag(n.human)} and add ${tag(n.go)} ${KEEP}. Nightjar goes on from the branch.`
-];
-
-// A run ended without an outcome and a later run took the Feature in (docs/adr/0024): the reason it recorded may name something to settle, and the Go builds it again from the branch.
-export const strandedStep = (n: SignalNames): NextStep => [
-	STRANDED_WHY,
-	`${HAND_BACK} ${featureGo(n)} Nightjar builds the Feature again, going on from the branch.`
 ];
 
 // Where Nightjar's comment on the Tracker holds what a line points "above" or "here" at
@@ -355,6 +298,7 @@ const BLOCKING_ON_PAGE: readonly (readonly [RegExp, string])[] = [
 // How a page words what a Hand-back comment says "here", or of what it says over its Next step, in a line of it (src/hand-back.ts): the page is not the issue the line is on.
 const HERE_ON_PAGE: readonly (readonly [RegExp, string])[] = [
 	[/ from that branch\.$/, " from the local branch that Nightjar's comment on the Tracker names."],
+	[/^(Run .+) there and fix what it reports\.$/, '$1 on that machine and fix what it reports.'],
 	[/^Reply here\.$/, "Reply on the Tracker to the questions in Nightjar's comment."],
 	[/^Reply here, then /, "Reply on the Tracker to the questions in Nightjar's comment, then "],
 	[/ to answer the questions\./, " to answer the questions in Nightjar's comment on the Tracker."],

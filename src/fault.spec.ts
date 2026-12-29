@@ -10,13 +10,9 @@ import {
 	withoutStack,
 	type FaultPlace
 } from './fault.js';
-import { termLink, withoutTermLinks } from './footer.js';
-import { faultStep } from './next-step.js';
+import { handBackCommentText } from './hand-back.js';
 import { PassingFault } from './passing-fault.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
-import { waitingCommentText } from './status-note.js';
-
-const NEXT = faultStep(DEFAULT_SIGNAL_NAMES, { passing: false });
 
 describe('placeText', () => {
 	const places: [FaultPlace, string][] = [
@@ -122,80 +118,85 @@ describe('withoutStack', () => {
 });
 
 describe('faultAsk', () => {
-	const comment = (o: Partial<Parameters<typeof faultAsk>[0]>) =>
-		waitingCommentText(
-			{
-				...faultAsk({
-					fault: new Error('the disk is full'),
-					place: { kind: 'review' },
-					pull: null,
-					next: NEXT,
-					...o
-				}),
-				logbook: { feature: '1', session: 'session-2' }
-			},
-			'machine'
-		);
+	const ask = (o: Partial<Parameters<typeof faultAsk>[0]> = {}) =>
+		faultAsk({
+			fault: new Error('the disk is full'),
+			place: { kind: 'review' },
+			pull: null,
+			signals: DEFAULT_SIGNAL_NAMES,
+			...o
+		});
+	const comment = (o: Partial<Parameters<typeof faultAsk>[0]> = {}) =>
+		handBackCommentText({ words: ask(o).words }, 'machine');
 
-	it('opens with the place and the cause, then says what to fix before the Go', () => {
-		const text = comment({});
-		// the comment's first use of the Go links to the Words page
-		expect(text).toContain(`before giving ${termLink('Go', 'the Go')} again.`);
-		expect(withoutTermLinks(text)).toMatch(
-			/^\*\*Waiting on you\*\*: Nightjar stopped on a fault in the Review: the disk is full\.\n\nThis fault will probably happen again, so fix what it names before giving the Go again\.\n\n\*\*Next step\*\*\n\n1\. Fix what the fault above names first/
-		);
-		expect(text).toContain('Logbook: nightjar ui → #1 (on the machine that ran it)');
-		expect(text).not.toContain('session-2');
+	it('says what to fix and why, then the restart that goes on from where it stopped', () => {
+		expect(comment().split('\n\n').slice(0, 3)).toEqual([
+			'**Fix what stopped Nightjar**',
+			'Nightjar stopped in the Review: the disk is full. It will probably happen again until that is fixed.',
+			'1. Fix what that names, in the repo or on the machine that ran Nightjar.\n2. Swap the label `needs-info` for `factory-go`. Nightjar then continues where it stopped.'
+		]);
+		// the Status note keeps its sentence, and the Next step is the comment's lines
+		expect(ask().sentence).toBe('Nightjar stopped on a fault in the Review: the disk is full.');
+		expect(ask().next).toEqual(ask().words.lines);
 	});
 
-	it('says giving the Go again is likely to work for a passing fault', () => {
-		expect(withoutTermLinks(comment({ fault: new Error('read ETIMEDOUT') }))).toContain(
-			'so giving the Go again is likely to work.'
+	it('says nothing is wrong with the Feature for a passing fault, and that a restart is enough', () => {
+		const text = comment({ fault: new Error('read ETIMEDOUT') });
+		expect(text).toContain('**Restart this when the network is back**');
+		expect(text).toContain('Nothing is wrong with the Feature, and the work so far is saved.');
+		expect(text).not.toContain('tries in a row');
+	});
+
+	it('counts the tries of a passing fault that ran out of them', () => {
+		expect(comment({ fault: new Error('read ETIMEDOUT'), ranOut: 3 })).toContain(
+			'3 tries in a row failed.'
 		);
 	});
 
-	it('speaks of another Pull-check fix, not the Go, after a fault in one', () => {
-		const text = comment({ place: { kind: 'pullFix', round: 2 } });
-		expect(text).toContain('in Pull-check fix 2: the disk is full.');
-		expect(text).toContain('fix what it names before another Pull-check fix.');
-	});
-
-	it('speaks of another Conflict fix, not the Go, after a fault in one', () => {
-		const text = comment({ place: { kind: 'conflictFix', round: 1 } });
-		expect(text).toContain('in Conflict fix 1: the disk is full.');
-		expect(text).toContain('fix what it names before another Conflict fix.');
+	it.each([
+		['pullFix', 'while fixing failing CI jobs'],
+		['conflictFix', 'while resolving a merge conflict']
+	] as const)('asks for no Go after a fault in a %s', (kind, where) => {
+		const text = comment({ place: { kind, round: 1 } });
+		expect(text).toContain(`Nightjar stopped ${where}: the disk is full.`);
+		expect(text).toContain(
+			'Remove the label `needs-info`. Nightjar then tries the fix again, the next time it runs.'
+		);
+		expect(text).not.toContain('factory-go');
 	});
 
 	it('names no place for a fault that escaped from outside a build', () => {
-		expect(comment({ place: null })).toMatch(
-			/^\*\*Waiting on you\*\*: Nightjar stopped on a fault: the disk is full\./
-		);
+		expect(comment({ place: null })).toContain('Nightjar stopped: the disk is full.');
 	});
 
-	it('quotes the rest of what the fault said only while no pull request holds it', () => {
+	it('folds the rest of what the fault said under Details, only while no pull request holds it', () => {
 		const fault = new Error('git push failed\nremote: rejected\n    at run (/x/git.js:10:5)');
 		const quoted = comment({ fault });
-		expect(quoted).toContain('```\nremote: rejected\n```');
+		expect(quoted).toContain(
+			'<details>\n<summary>Details</summary>\n\n```\nremote: rejected\n```\n\n</details>'
+		);
 		const pointed = comment({ fault, pull: 'https://example.test/pull/1' });
-		expect(pointed).toContain('The pull request: https://example.test/pull/1');
+		expect(pointed).not.toContain('<details>');
 		expect(pointed).not.toContain('remote: rejected');
 		for (const text of [quoted, pointed]) expect(text).not.toContain('git.js');
 	});
 
-	it('quotes the end of a failed setup rerun’s output even with a pull request, which holds none of it', () => {
+	it('names the worktree and the command that repair a failed setup rerun, with its output even beside a pull request, which holds none of it', () => {
 		const fault = new SetupFailure(
 			'the setup command `npm ci` could not run again\nnpm ERR! network is unreachable',
 			{ command: 'npm ci', folder: '/w/app/factory/1-a' }
 		);
 		const text = comment({ fault, pull: 'https://example.test/pull/1' });
-		expect(text).toContain('The pull request: https://example.test/pull/1');
+		expect(text).toContain('**Fix `npm ci` on the machine that runs Nightjar**');
+		expect(text).toContain(
+			'1. Run `npm ci` in `/w/app/factory/1-a`, with the network up, until it ends cleanly.'
+		);
 		expect(text).toContain('```\nnpm ERR! network is unreachable\n```');
 	});
 
-	it('cuts a long first line short in the headline', () => {
+	it('cuts a long first line short', () => {
 		const text = comment({ fault: new Error('x'.repeat(300)) });
-		const headline = text.split('\n')[0] ?? '';
-		expect(headline.length).toBeLessThan(300);
-		expect(headline).toMatch(/x…\.$/);
+		expect(text).toContain('x….');
+		expect(text).not.toContain('x'.repeat(200));
 	});
 });

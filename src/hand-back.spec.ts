@@ -33,7 +33,13 @@ import {
 	type ReviewFacts,
 	type StopFacts,
 	type Unusable,
-	isHandBackComment
+	isHandBackComment,
+	faultWords,
+	passingWords,
+	redCheckWords,
+	setupWords,
+	strandedWords,
+	unfoldedDetails
 } from './hand-back.js';
 import type { ContractGap } from './ticket-contract.js';
 import type { Waiting } from './plan.js';
@@ -476,7 +482,87 @@ const STOPS: readonly {
 			{ cause: 'review', questions: 2 },
 			{ cause: 'tripwire', files: ['a.json', 'b.json', 'c.json'] }
 		])
-	}
+	},
+	...[
+		{ of: 'with failing tests', failing: 2 },
+		{ of: 'with no test named' },
+		{ of: 'that could not run', broken: true, rounds: 0 },
+		{
+			of: 'at its money limit',
+			fixStop: { cause: 'money cap', rounds: 1, limit: 3, spent: 4, cap: 4.5 } as const
+		},
+		{
+			of: 'that fails the same way',
+			fixStop: { cause: 'same failure', rounds: 1, limit: 3, spent: 4, cap: 15 } as const
+		},
+		{ of: 'with a Ticket that asks', asks: true }
+	].map(({ of, failing = 0, broken = false, rounds = 3, fixStop, asks = false }) => ({
+		stop: `a red check ${of}`,
+		cause: broken ? ('machine' as const) : ('check' as const),
+		words: redCheckWords({
+			...built(4, { tickets: { built: 3, total: 4 } }),
+			stop: {
+				red: { broken, failing },
+				check: { command: 'npm run check', branch: 'factory/1-a' },
+				repeated: false,
+				waiting: [{ id: '5', title: 'Ours', why: asks ? 'needs info' : 'not reached' }],
+				contract: [],
+				loneContract: false,
+				blockers: [],
+				name: named
+			},
+			ticket: '#4',
+			rounds,
+			...(fixStop === undefined ? {} : { fixStop })
+		})
+	})),
+	{
+		stop: 'a failed setup',
+		cause: 'machine',
+		words: setupWords({
+			signals: DEFAULT_SIGNAL_NAMES,
+			command: 'npm ci',
+			built: 0,
+			output: 'npm ERR! network'
+		})
+	},
+	{
+		stop: 'a setup that failed when it ran again',
+		cause: 'machine',
+		words: setupWords({
+			signals: DEFAULT_SIGNAL_NAMES,
+			command: 'npm ci',
+			folder: '/w/app/factory/1-a',
+			again: 'a lock file, `.nvmrc` or `mise.toml` had changed after it last ran',
+			built: 2,
+			output: ''
+		})
+	},
+	...[{}, { tries: 3 }, { revisit: true }].map((of) => ({
+		stop: `a passing fault ${JSON.stringify(of)}`,
+		cause: 'passing' as const,
+		words: passingWords({ signals: DEFAULT_SIGNAL_NAMES, ...of })
+	})),
+	...(['machine', 'unknown'] as const).map((cause) => ({
+		stop: `a fault whose Cause is ${cause}`,
+		cause,
+		quoted: ['the disk is full.'],
+		words: faultWords({
+			signals: DEFAULT_SIGNAL_NAMES,
+			where: 'while building Ticket #2',
+			reason: 'the disk is full',
+			output: 'df: /work 100%'
+		})
+	})),
+	...[true, false].flatMap((clean) =>
+		[built(4), built(4, { tickets: { built: 0, total: 0 } }), built(1, { lone: true })].map(
+			(facts) => ({
+				stop: `a Stranded Feature, ${String(facts.tickets.total)} Tickets${facts.lone ? ', Lone' : ''}${clean ? '' : ', with a Ticket handed back'}`,
+				cause: 'stranded' as const,
+				words: strandedWords({ ...facts, clean })
+			})
+		)
+	)
 ];
 
 // The most words of Nightjar's own a comment holds (docs/adr/0073).
@@ -494,7 +580,7 @@ const usesTerm = (text: string, term: string) =>
 
 // how a headline that is a move opens; a new stop may add its verb
 const MOVES =
-	/^(Add|Answer|Change|Choose|Close|Decide|Do|Finish|Fix|Get|Make|Merge|Read|Remove|Reply|Resolve|Say|See|Settle|Split|Start|Wait)\b/;
+	/^(Add|Answer|Change|Choose|Close|Decide|Do|Finish|Fix|Get|Make|Merge|Read|Remove|Reply|Resolve|Restart|Say|See|Settle|Split|Start|Wait)\b/;
 
 // the approved wording's, where the words are plain English and not the term
 const PLAIN_PHRASES = ['Build it yourself', 'has already done'];
@@ -563,9 +649,48 @@ describe('the wording rules of a Hand-back comment', () => {
 			// but for the Go a person added, which the why of a refused Go names back to them
 			expect(words.move + words.why.replace('You added `factory-go`', '')).not.toMatch(label);
 			for (const line of nextOf(words)) {
-				if (label.test(line)) expect(line).toMatch(/(swap|add) the label/i);
+				if (label.test(line)) expect(line).toMatch(/(swap|add|remove) the label/i);
 			}
 		});
+	});
+});
+
+describe('the Details of a Hand-back comment', () => {
+	const output = Array.from({ length: 40 }, (_, i) => `line ${String(i + 1)}`).join('\n');
+	const words = setupWords({
+		signals: DEFAULT_SIGNAL_NAMES,
+		command: 'npm ci',
+		built: 0,
+		output
+	});
+	const comment = handBackCommentText({ words }, 'machine');
+
+	it('folds at most the last 15 lines of output, before the closing link', () => {
+		const block =
+			/<details>\n<summary>Details<\/summary>\n\n```\n([\s\S]*?)\n```\n\n<\/details>\n\n\[Why/.exec(
+				comment
+			)?.[1] ?? '';
+		expect(block.split('\n').length).toBeLessThanOrEqual(15);
+		expect(block).toContain('line 40');
+		expect(block).not.toContain('line 1\n');
+	});
+
+	it('comes last under a plain heading, above the footer, on a Tracker that can’t fold', () => {
+		const plain = unfoldedDetails(comment);
+		expect(plain).not.toContain('<details>');
+		expect(plain).not.toContain('</details>');
+		expect(plain.indexOf('**Details**')).toBeGreaterThan(plain.indexOf('[Why Nightjar stops'));
+		expect(plain.indexOf('**Details**')).toBeLessThan(plain.indexOf('\n\n---\n'));
+		expect(plain).toContain('line 40');
+		expect(plain.endsWith(footer('troubleshooting'))).toBe(true);
+	});
+
+	it('leaves a comment with no Details as it is', () => {
+		const bare = handBackCommentText(
+			{ words: passingWords({ signals: DEFAULT_SIGNAL_NAMES }) },
+			'passing'
+		);
+		expect(unfoldedDetails(bare)).toBe(bare);
 	});
 });
 

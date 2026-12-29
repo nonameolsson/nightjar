@@ -13,6 +13,7 @@ import {
 	payOwedWrites,
 	payRateLimit,
 	rateLimitPause,
+	sayWords,
 	type ConflictFixOutcome,
 	type FeatureOutcome,
 	type Pause,
@@ -37,8 +38,7 @@ import {
 	faultLine,
 	passingFault,
 	placeText,
-	revisitFix,
-	SetupFailure
+	revisitFix
 } from './fault.js';
 import { footer, withoutTermLinks } from './footer.js';
 import { noResetWaitMs, pauseWords, type LimitFacts } from './limit.js';
@@ -49,8 +49,8 @@ import {
 	type LoginPause,
 	type LoginPauses
 } from './login-pause.js';
-import { feedbackLimitWords, nextOf, PICKS_PAST_LIMIT } from './hand-back.js';
-import { faultStep, retryStep, strandedStep } from './next-step.js';
+import { feedbackLimitWords, nextOf, PICKS_PAST_LIMIT, strandedWords } from './hand-back.js';
+import { retryStep } from './next-step.js';
 import { nextTryOf, passingNext, type PassingNext } from './passing-retry.js';
 import { NEEDS_A_PERSON, NEEDS_INFO } from './plan.js';
 import { noteFor, type Logbook, type LogbookEntry, type Note } from './logbook.js';
@@ -221,7 +221,7 @@ export interface QueueDeps {
 	readonly pid?: number;
 	// the pid status.json named when this run began, the run's before it: it judges a run whose Logbook start names no process
 	readonly lastPid?: number | null;
-	// whether the head of the local branch `branch` is on the remote, which the comment on a Stranded Feature says; left out, it says nothing was pushed
+	// whether the head of the local branch `branch` is on the remote, which the Logbook says of a Stranded Feature; left out, it says nothing was pushed
 	readonly branchPushed?: (branch: string) => Promise<boolean>;
 	// the head of the local branch `branch` when it holds a commit `base` does not, which the Status note of a Stranded Feature names; left out, it names none
 	readonly branchHead?: (branch: string, base: string) => Promise<string | undefined>;
@@ -483,17 +483,13 @@ export async function handBack(
 	const reason = why(fault);
 	const at = fault instanceof BuildFault ? fault : null;
 	const cause = faultCause(fault, at?.place ?? null);
-	// a setup rerun that failed names the worktree and the command that repair it
-	const inner = at === null ? fault : at.fault;
-	const repair = inner instanceof SetupFailure ? inner.repair : undefined;
-	const next =
-		deps.signals === undefined
-			? undefined
-			: faultStep(deps.signals, {
-					passing: passingFault(fault),
-					...(at === null ? {} : { place: at.place.kind }),
-					...(repair === undefined ? {} : { repair })
-				});
+	const ask = faultAsk({
+		fault,
+		place: at?.place ?? null,
+		pull: at?.pull ?? null,
+		signals: deps.signals ?? DEFAULT_SIGNAL_NAMES,
+		...(ranOut === undefined ? {} : { ranOut })
+	});
 	deps.say(`${idMark(id)} failed: ${reason}`);
 	deps.status.happened({
 		kind: 'failed',
@@ -501,21 +497,16 @@ export async function handBack(
 		title,
 		why: reason,
 		...(startedAt === undefined ? {} : { startedAt }),
-		...(next === undefined ? {} : { next }),
+		next: ask.next,
 		cause
 	});
+	sayWords(deps.say, id, ask.words);
 	// a Rate limit on the Tracker is owed as a refusal is, with every write after it: the hand-back has no pause to leave them to, and the next tick makes them
 	await letGo(
 		deps,
 		{ id },
 		handedEnd(deps.tracker, id, 'needsInfo', {
-			ask: faultAsk({
-				fault,
-				place: at?.place ?? null,
-				pull: at?.pull ?? null,
-				next: next ?? [],
-				...(ranOut === undefined ? {} : { ranOut })
-			}),
+			ask,
 			cause,
 			tickets: at?.tickets ?? [],
 			session: at?.session ?? null,
@@ -685,7 +676,7 @@ export async function cannotClaim(
 	return `${idMark(id)} is skipped: ${other}. ${fix}`;
 }
 
-// Takes in the Features this machine's runs left Stranded (docs/adr/0024), before the run takes any work: each gets needs info, a Status note saying the run that took it ended without an outcome, and a comment, which notifies the person, naming the last thing that run recorded and whether anything was pushed, working off last (`letGo`); then a `stranded` entry ends that run. Only a Feature whose latest local Build (`unendedBuildOf`) was never let go is read from the Tracker, so one no run on this machine took is never touched; `strandedOf` judges the rest. A Rate limit is thrown, for the run to pause on; another fault on one Feature is said, and the others are still taken in.
+// Takes in the Features this machine's runs left Stranded (docs/adr/0024), before the run takes any work: each gets needs info, a Status note saying the run that took it ended without an outcome, and a comment, which notifies the person and says to restart it, working off last (`letGo`); then a `stranded` entry ends that run. Only a Feature whose latest local Build (`unendedBuildOf`) was never let go is read from the Tracker, so one no run on this machine took is never touched; `strandedOf` judges the rest. A Rate limit is thrown, for the run to pause on; another fault on one Feature is said, and the others are still taken in.
 export async function takeInStranded(deps: QueueDeps): Promise<void> {
 	const { logbook } = deps;
 	if (logbook?.features === undefined) return;
@@ -763,13 +754,14 @@ async function takeIn(
 	const tickets = noteTickets(feature, await tracker.tickets(id), built);
 	const pull = entries.findLast((e) => e.kind === 'pullOpened');
 	const session = run.entries.findLast((e) => e.session !== undefined)?.session ?? null;
-	const next = strandedStep(deps.signals ?? DEFAULT_SIGNAL_NAMES);
-	const left =
-		run.branch === null
-			? 'Nothing was pushed.'
-			: pushed
-				? `Its branch \`${run.branch}\` was pushed as the run left it.`
-				: `Nothing it left on \`${run.branch}\` since that branch's last push was pushed: it stays on the machine that ran it, and the next build goes on from it there.`;
+	const words = strandedWords({
+		signals: deps.signals ?? DEFAULT_SIGNAL_NAMES,
+		lone: feature.lone === true,
+		tickets: { built: tickets.filter((t) => t.state === 'built').length, total: tickets.length },
+		// a Ticket the run handed back before it ended is something to fix
+		clean: !run.entries.some((e) => e.kind === 'handed')
+	});
+	const next = nextOf(words);
 	const log = noteFor(o.logbook, id, deps.now);
 	const commit = run.branch === null ? undefined : await localHead(deps, entries, run.branch);
 	await letGo(
@@ -778,8 +770,9 @@ async function takeIn(
 		handedEnd(deps.tracker, id, 'needsInfo', {
 			ask: {
 				sentence: strandedSentence(stranded.startedAt),
-				cause: `It stopped before it said how the Feature stands, and the next run found it still taken. The last thing it recorded: ${stranded.reason}. ${left}`,
+				cause: '',
 				...(pull?.kind === 'pullOpened' ? { pull: { url: pull.url } } : {}),
+				words,
 				next
 			},
 			cause: 'stranded',
@@ -806,6 +799,7 @@ async function takeIn(
 	deps.say(
 		`${idMark(id)}: the run that took it at ${clock(new Date(stranded.startedAt))} ended without an outcome (${stranded.reason}); handed back with needs info`
 	);
+	sayWords(deps.say, id, words);
 }
 
 // The Features waiting on the person, each with the Signal it carries; the last answer when the Tracker fails, so a bad poll does not empty the panel.

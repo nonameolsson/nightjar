@@ -217,8 +217,6 @@ export interface WaitingComment {
 	readonly cause: string;
 	// the raw output behind the cause, such as a failed command's end; quoted only when no pull request holds it
 	readonly output?: string;
-	// quote `output` even when a pull request is there, as it holds none of it, such as a failed setup rerun's
-	readonly quoteOutput?: boolean;
 	// where the full output is when the Feature has a pull request: the link, and the section of its body. `yourMove`: the body the build just wrote holds what the person does, in the Your move box at its top, so the comment is the headline and the link alone: it lists no cause, repeats no Next step and names no section.
 	readonly pull?: { readonly url: string; readonly section?: string; readonly yourMove?: boolean };
 	readonly next: NextStep;
@@ -246,7 +244,7 @@ export function waitingCommentText(c: WaitingComment, cause: Cause): string {
 				: `More in the pull request ${c.pull.url}, in its “${c.pull.section}” section.`
 		);
 	}
-	if (c.pull === undefined || c.quoteOutput === true) {
+	if (c.pull === undefined) {
 		const quoted = quotedOutput(c.output ?? '');
 		if (quoted !== '') parts.push(quoted);
 	}

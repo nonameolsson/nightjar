@@ -22,7 +22,7 @@ The [Status note](one-build.md#the-status-note-where-it-stands) names it under i
 **Cause**: Machine problem
 ```
 
-The comment that reaches you leads with the same headline, then the reason in full and the [Next step](signals-and-the-go.md#the-next-step). For a stop on the draft, such as a Tripwire, red CI or a merge conflict, it [opens with your move](signals-and-the-go.md#when-the-draft-waits-on-you) instead.
+The comment that reaches you [opens with your move](signals-and-the-go.md#when-the-draft-waits-on-you), such as **Fix `npm ci` on the machine that runs Nightjar**. It then says why, and what to do. A few hand-backs, such as a Ticket whose Session failed, still lead with the reason and the [Next step](signals-and-the-go.md#the-next-step).
 
 ## Five families: what kind of move
 
@@ -53,7 +53,7 @@ What was held for safety comes first, then the moves only you can make. [`nightj
 | Merge conflict | Fix the code | the branch conflicts with its base, or a person pushed to it first | Resolve the conflict on the branch, then give the Go again. |
 | Machine problem | Fix the machine | setup, git or signing failed, the check could not run, or a Session kept failing | Fix what failed on the machine that ran Nightjar (its setup, git, signing or the sandbox), then give the Go again. |
 | [Passing fault](spending-and-waiting.md#a-retry-the-build-tries-again-later) | Fix the machine | the network or a service was down, and the build's tries ran out | Give the Go again once the network or the service is back. |
-| Stranded | Fix the machine | the run that took the Feature ended without an outcome | See what the last run left, then give the Go again. |
+| Stranded | Fix the machine | the run that took the Feature ended without an outcome | Give the Go again, and Nightjar goes on from where it stopped. |
 | [Tripwire](trusting-the-check.md#a-tripwire-the-branch-changed-what-judges-it) | Held for safety | the branch changes what judges it, and no Ticket asked | Read the Tripwires on the pull request. Undo a change you do not want, or name its file in the Feature, then give the Go again. |
 | Secret found | Held for safety | [the Code host refused a push](../pull-request.md#a-secret-the-code-host-refuses) that holds a secret | Revoke the secret, remove it from the branch's history, then give the Go again. |
 | Cause unknown | Cause unknown | nothing recorded one: a hand-back from before Causes, or a fault Nightjar cannot place | Read the reason and the Next step, then do what they ask. |
@@ -67,7 +67,7 @@ Here is #42 in `acme/widgets`, "Add a dark mode toggle", stopping four times. Ea
 | #44 asks: keep the choice per device, or per account? | Question to answer | Answer or decide | Answer on #44, then hand it back. |
 | `npm ci` fails in the Feature's new worktree | Machine problem | Fix the machine | Fix `factory.json`'s [`setup`](../reference/factory-json.md#setup), then give the Go again. |
 | A test stays red after #44's fix rounds | Check failed | Fix the code | Make the check pass on the branch, then give the Go again. |
-| The laptop running Nightjar restarts mid-build | Stranded | Fix the machine | Read what the run last recorded, then give the Go again. |
+| The laptop running Nightjar restarts mid-build | Stranded | Fix the machine | Give the Go again. |
 
 Only the first and third are about the work. The other two need nothing from the code, only from the machine. A plain "failed" would have hidden that.
 
@@ -75,9 +75,9 @@ Only the first and third are about the work. The other two need nothing from the
 
 A run can end before it says how a Feature stands: the machine shuts down, or the process is killed. The Feature still carries [working](signals-and-the-go.md#working-nightjar-is-on-it), but no run holds it. That Feature is **Stranded**.
 
-The next run on that machine takes in its Stranded Features before any other work. Each gets [needs info](signals-and-the-go.md#needs-info-and-needs-a-person-nightjar-hands-it-back) and the Cause Stranded. Its comment names the last thing the run recorded, and whether the branch was pushed.
+The next run on that machine takes in its Stranded Features before any other work. Each gets [needs info](signals-and-the-go.md#needs-info-and-needs-a-person-nightjar-hands-it-back) and the Cause Stranded. Its comment is headed **Restart this Feature**, and says how to give the Go again.
 
-Nothing is lost. Work that was not pushed stays on that machine, and the next Build goes on from it there. Read what the run last recorded, settle it if it names something to fix, then give the Go again.
+Nothing is lost. Work that was not pushed stays on that machine, and the next Build goes on from it there. What the run last recorded is in the [Logbook](../logbook.md).
 
 <details>
 <summary>When a Feature counts as Stranded</summary>
