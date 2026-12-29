@@ -30,6 +30,7 @@ import {
 	shelfContract,
 	statusNoteContract,
 	closeFeatureContract,
+	closeItemContract,
 	sweepMakerContract,
 	ticketCountsContract,
 	trackerContract,
@@ -434,6 +435,15 @@ describe('GitHubTracker meets the closeFeature contract', () => {
 		describe(`with ${trust} as trust`, () => {
 			const harness = gitHubTracker(DEFAULT_SIGNAL_NAMES, trust);
 			for (const c of closeFeatureContract) it(c.name, () => c.run(harness));
+		});
+	}
+});
+
+describe('GitHubTracker meets the closeItem contract', () => {
+	for (const reach of ['repo', 'owner'] as const) {
+		describe(`with tracker.reach "${reach}"`, () => {
+			const harness = gitHubTracker(DEFAULT_SIGNAL_NAMES, 'write access', reach);
+			for (const c of closeItemContract) it(c.name, () => c.run(harness));
 		});
 	}
 });

@@ -21,7 +21,7 @@ The **Shortlist** tab of [`nightjar ui`](reference/cli.md#nightjar-ui) shows the
 1. Merge or answer the finished pull requests first.
 2. Read the reason and the evidence of each issue under "build next".
 3. When you agree, [give the issue the Go](the-go.md). Nothing builds before that.
-4. Check each issue that looks done, then close it yourself on the Tracker.
+4. Check each issue that looks done, then [close it from the Shortlist tab](#close-an-issue) or on the Tracker.
 
 ## Read a ranked issue
 
@@ -42,7 +42,7 @@ The tab ([`/#shortlist`](reference/cli.md#shortlist)) shows the newest Shortlist
 
 - **Finished work**: click a row to open its pull request.
 - **Build next**: each issue has its reason, what this machine recorded and its milestone. **No evidence** means nothing was recorded.
-- **Look done, replaced or doubled**: each issue says why. Close it on the Tracker if you agree.
+- **Look done, replaced or doubled**: each issue says why. [Close it](#close-an-issue) if you agree.
 
 The top says when the Shortlist was made and what it cost. A title by an author your repo does not [trust](reference/factory-json.md#trusted) is marked **Not trusted**.
 
@@ -51,6 +51,26 @@ The top says when the Shortlist was made and what it cost. A title by an author 
 **Give the Go** stands on each ranked issue a run would build. It works [as on the rest of the page](the-go.md).
 
 An issue with no button says why. For example, it is assigned to nobody, or its Ticket misses a part. Fix that on the Tracker, and the button comes within a minute or so.
+
+### Close an issue
+
+**Close** stands on each issue that looks done, replaced or doubled.
+
+1. Press **Close**. It shows the comment it will post, which starts from the Shortlist's reason.
+2. Change the comment if you like.
+3. Press **Comment and close as done**, or **as not planned**. Nightjar posts the comment on the issue, then closes it.
+
+Press Escape or **Leave it open** to call it off. Nothing is posted before the second press.
+
+An issue that looks done is closed as done. One that looks replaced or doubled is closed as not planned. Its Tickets, if it has any, stay open.
+
+**When it does not close.** The row says why:
+
+- **The issue changed or closed since the Shortlist was made.** Nothing is posted. Read what changed, then close it on the Tracker if you still agree.
+- **The comment could not be posted.** The issue is still open. Press again.
+- **The comment is posted, but the issue is still open.** Close it on the Tracker. The page has no second try, so the comment is not posted twice.
+
+**No Close button?** The row says why and links to the issue. For example, your Tracker can't close an issue from the page: only GitHub Issues can today. A [Tracker module](../custom-adapters.md#serve-a-shortlist) of your own can add it.
 
 ### See what changed since
 

@@ -403,6 +403,16 @@ The cases a Tracker with the optional `closeFeature` meets (docs/adr/0029).
 const closeFeatureContract: readonly ContractCase<TrackerHarness>[]
 ```
 
+### `closeItemContract`
+
+Unreleased.
+
+The cases a Tracker with the optional `closeItem` meets.
+
+```ts
+const closeItemContract: readonly ContractCase<TrackerHarness>[]
+```
+
 ### `codeHostContract`
 
 The cases every Code host meets, fake, built in or a repo's own (docs/adr/0001). `nightjar contract` runs them over a module's harness.
@@ -838,6 +848,16 @@ interface ChoiceQuestion {
 	// every trusted Feedback that picks one of its Choices, oldest first, `pick` last: once a Feedback round answered one, a later reply in its thread is new Feedback and not a pick, which only the branch's trailers tell (`standingPick` in src/feedback-round.ts). Optional, so a Code host module written before it still loads; without it `pick` is read alone
 	readonly picks?: readonly Feedback[];
 }
+```
+
+### `ClosedAs`
+
+Unreleased.
+
+How `closeItem` closes an item: its work is done, or it will not be done.
+
+```ts
+type ClosedAs = 'done' | 'not planned';
 ```
 
 ### `CodeHost`
@@ -1935,6 +1955,8 @@ interface Tracker {
 	goGivenBy?(id: ItemId): Promise<string | null>;
 	// optional, so a Tracker module written before it still loads: every open item the Tracker reaches, oldest first, a Feature, a Ticket or any other issue, whoever it is assigned to and never a pull request, each whole: its text, every comment, its labels, milestone, parent and blockers. A Shortlist (docs/adr/1635) is made from it. An item whose comments or blockers cannot be read fails the read, as a comment left out unsaid could hide work not done. Left out, the Tracker has no Shortlist.
 	openItems?(): Promise<OpenItem[]>;
+	// optional, so a Tracker module written before it still loads: closes the item `id`, a Feature, a Ticket or any other, as done or as not planned (GitHub: closed as completed or as not planned). It touches nothing else: its Tickets stay as they are, and it posts no comment. Closing one already closed is no fault, and leaves it closed as it was. Called only for a person's press on the Shortlist tab of `nightjar ui` (docs/adr/1658). Left out, the tab links to the item and has no Close button.
+	closeItem?(id: ItemId, as: ClosedAs): Promise<void>;
 }
 ```
 

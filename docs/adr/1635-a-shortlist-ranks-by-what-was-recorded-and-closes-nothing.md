@@ -27,4 +27,4 @@ So a **Shortlist** (`GLOSSARY.md`) is one read-only Session that a person starts
 - Reading every open item is an optional method of the Tracker, `openItems`, with a contract suite of its own. GitHub has it first. A Tracker without it is said to have no Shortlist.
 - Text from people who are not trusted reaches a Session, as it does in an Exploration. The Session only reads, has no network, and its answer is advice a person acts on.
 - The evidence is this machine's: a Feature built on another machine has none here. The period beside the counts says how far back they go.
-- Closing an issue from the page is a new write from it, beside ADR 0044 and ADR 0066, and gets a record of its own.
+- Closing an issue from the page is a new write from it, beside ADR 0044 and ADR 0066, and has a record of its own: ADR 1658.

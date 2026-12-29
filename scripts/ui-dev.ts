@@ -45,6 +45,7 @@ import { statusNoteText } from '../src/status-note.js';
 import { startUi, UI_PORT } from '../src/ui.js';
 import { FakeGitHub } from '../src/github/fake-github.js';
 import { ownerSweep } from '../src/github/fake-owner-sweep.js';
+import { closerOf } from '../src/ui-shortlist-close.js';
 import { sweepsFrom, sweepsReader } from '../src/ui-sweeps.js';
 import { detailFrom, listsFrom, openPageTracker, remoteFrom } from '../src/ui-tracker.js';
 import { FINISHED, RUNNING, streamJson } from './ui-dev-stream.js';
@@ -2918,6 +2919,10 @@ const ui = await startUi({
 		: {}),
 	// the Survey's cards make their Feature on the fake Tracker, so Make this the Feature is drawn and a press links the Feature it made
 	...(scenario === 'survey' ? { features: () => Promise.resolve(tracker) } : {}),
+	// the Shortlist's rows close their issue on the fake Tracker, so Close is drawn and a press draws the row closed
+	...(scenario === 'shortlist' || scenario === 'building'
+		? { closer: () => Promise.resolve(closerOf(tracker)) }
+		: {}),
 	...(sweeps === undefined ? {} : { sweeps })
 });
 const stop = async (code: number) => {

@@ -36,7 +36,7 @@ These have a page of their own here:
 
 The page changes something only when you press a button that says so:
 
-- **On your Tracker**: buttons such as Give the Go or Take over. A pick, a Keep or an Undo also ticks its step in the Status note, Nightjar's comment on the Feature.
+- **On your Tracker**: buttons such as Give the Go, Take over or [Close on the Shortlist](shortlist.md#close-an-issue). A pick, a Keep or an Undo also ticks its step in the Status note, Nightjar's comment on the Feature.
 - **In your own settings**: **Save** on [the Settings page](settings-page.md).
 - **In the repo's `factory.json`**: **Save as a draft pull request** on [the Settings page](settings-page.md#change-repo-settings).
 
@@ -277,7 +277,7 @@ The **Survey** tab ([`/#survey`](reference/cli.md#survey)) shows the newest [`ni
 
 ## Shortlist
 
-The **Shortlist** tab ([`/#shortlist`](reference/cli.md#shortlist)) shows the newest [`nightjar shortlist`](reference/cli.md#nightjar-shortlist): finished work, what to build next, and the issues that look done. It marks each row that has changed since. You can **Give the Go** from a ranked issue ([The Shortlist tab](shortlist.md#the-shortlist-tab)).
+The **Shortlist** tab ([`/#shortlist`](reference/cli.md#shortlist)) shows the newest [`nightjar shortlist`](reference/cli.md#nightjar-shortlist): finished work, what to build next, and the issues that look done. It marks each row that has changed since. You can **Give the Go** from a ranked issue, and [**Close** one that looks done](shortlist.md#close-an-issue) with a comment ([The Shortlist tab](shortlist.md#the-shortlist-tab)).
 
 ## The Workflows page
 

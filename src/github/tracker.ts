@@ -14,6 +14,7 @@ import { loneTicket } from '../ticket-making.js';
 import type {
 	Account,
 	Blocker,
+	ClosedAs,
 	Comment,
 	Feature,
 	FeatureWriter,
@@ -147,7 +148,7 @@ const IssueStatusSchema = z.looseObject({
 
 type IssueStatus = z.infer<typeof IssueStatusSchema>;
 
-// The issue statuses Nightjar writes, by Standing. These three are the only names it ever sends: Done, Not planned and Duplicate close the issue on GitHub, and closing stays with the merge and `closeFeature`.
+// The issue statuses Nightjar writes, by Standing. These three are the only names it ever sends: Done, Not planned and Duplicate close the issue on GitHub, and closing stays with the merge, `closeFeature` and `closeItem`.
 const STATUS_OF: Readonly<Record<MirroredStanding, string>> = {
 	queue: 'Todo',
 	building: 'In progress',
@@ -1203,12 +1204,19 @@ export class GitHubTracker implements Tracker, FeatureWriter, SweepMaker {
 
 	// Closed as completed, the way a person closes an issue that is done. One already closed is left as it is, so an issue a person ruled out as not planned stays so.
 	async closeFeature(id: ItemId): Promise<void> {
+		await this.closeItem(id, 'done');
+	}
+
+	// One already closed is left as it is, with the reason it was closed for.
+	async closeItem(id: ItemId, as: ClosedAs): Promise<void> {
 		const at = this.at(id);
 		const raw = await this.read(at);
 		if (raw.state === 'closed') return;
+		const [said, reason] =
+			as === 'done' ? ['completed', 'completed'] : ['not planned', 'not_planned'];
 		const closed = await this.api.parse(
-			`close ${at.ref} as completed`,
-			['-X', 'PATCH', at.path, '-f', 'state=closed', '-f', 'state_reason=completed'],
+			`close ${at.ref} as ${said}`,
+			['-X', 'PATCH', at.path, '-f', 'state=closed', '-f', `state_reason=${reason}`],
 			IssueSchema
 		);
 		if (closed.state !== 'closed') {

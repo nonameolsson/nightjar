@@ -46,6 +46,8 @@ import {
 	templatePage,
 	type Ui
 } from './ui.js';
+import { writeShortlistFile } from './shortlist-file.js';
+import { closerOf, type ItemCloser } from './ui-shortlist-close.js';
 import { stampText } from './ui-fleet.js';
 import { NO_LINKS, type Links } from './ui-links.js';
 import { pullsView, watchPulls, type PullsView } from './ui-pulls.js';
@@ -10336,6 +10338,83 @@ describe('the Feature page’s write to the Status note', () => {
 		);
 		expect(answer.status).toBe(200);
 		await vi.waitFor(() => expect((mine.note('8') ?? '').match(/[☐☑]/g)).toEqual(['☑', '☐']));
+	});
+});
+
+describe('Close on the Shortlist tab, as the page takes it', () => {
+	const NAME = 'shortlist-2026-11-26';
+	// the newest Shortlist, which proposes to close issue 1, over a page that closes with `closer`
+	const open = async (tracker: FakeTracker, closer: ItemCloser | string | null) => {
+		const [item] = await tracker.openItems();
+		const { id: issue, title, author, updatedAt } = defined(item);
+		const state = { updatedAt, labels: [], signals: [], milestone: null, tickets: [] };
+		writeShortlistFile(root, new Date(2026, 10, 26, 9), {
+			at: new Date(at.getTime() - 60_000).toISOString(),
+			session: 's-1',
+			costUsd: 1,
+			summary: '',
+			pulls: [],
+			pullsUnread: [],
+			next: [],
+			close: [
+				{ issue, title, author, trusted: true, state, evidence: null, as: 'done', why: 'Built.' }
+			],
+			dropped: []
+		});
+		ui = await startUi({
+			root,
+			port: 0,
+			now: () => at,
+			alive: () => alive,
+			env: {},
+			...(closer === null ? {} : { closer: () => Promise.resolve(closer) })
+		});
+		return `http://127.0.0.1:${String(ui.port)}`;
+	};
+	const closes = () =>
+		new FakeTracker('ann', () => at).add({ id: '1', title: 'Dark mode' }).answerMany();
+	const press = (
+		url: string,
+		headers: Record<string, string> = {},
+		body = '{"comment":"Built."}'
+	) => fetch(`${url}/shortlist/close?shortlist=${NAME}&issue=1`, { method: 'POST', headers, body });
+
+	it('posts the comment and closes the issue, and draws the row closed', async () => {
+		const tracker = closes();
+		const url = await open(tracker, closerOf(tracker));
+		const answer = await press(url);
+		expect(answer.status).toBe(200);
+		expect(await answer.json()).toEqual({ ok: true, said: 'Closed #1 as done.' });
+		expect(tracker.said('1')).toEqual(['Built.']);
+		expect(tracker.closedAs.get('1')).toBe('done');
+		const drawn = await (await fetch(`${url}/`)).text();
+		expect(drawn).toContain('<p class="slsince" data-since="closed">');
+	});
+
+	it('refuses a press from another site, a body that is no comment, and a page that closes nothing', async () => {
+		const tracker = closes();
+		const url = await open(tracker, closerOf(tracker));
+		expect((await press(url, { origin: 'https://evil.example' })).status).toBe(403);
+		expect((await press(url, {}, 'Built.')).status).toBe(400);
+		expect((await press(url, {}, JSON.stringify({ comment: 'x'.repeat(40_000) }))).status).toBe(
+			400
+		);
+		await ui?.close();
+		expect((await press(await open(tracker, null))).status).toBe(404);
+		expect(tracker.said('1')).toEqual([]);
+		expect(tracker.items.get('1')?.open).toBe(true);
+	});
+
+	it('draws no button on a Tracker that can’t close an item, and says so with a link', async () => {
+		const tracker = closes();
+		const url = await open(tracker, 'This Tracker can’t close an issue from the page');
+		await vi.waitFor(async () =>
+			expect(await (await fetch(`${url}/`)).text()).toContain(
+				'This Tracker can’t close an issue from the page.'
+			)
+		);
+		expect((await press(url)).status).toBe(409);
+		expect(tracker.said('1')).toEqual([]);
 	});
 });
 

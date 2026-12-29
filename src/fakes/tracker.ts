@@ -3,6 +3,7 @@ import { DiePoint } from './die.js';
 import { repoOf, reposOf } from '../repo-line.js';
 import { featureSignals, type Signal } from '../signals.js';
 import type {
+	ClosedAs,
 	Comment,
 	Feature,
 	FeatureWriter,
@@ -58,7 +59,7 @@ export interface FakeItem {
 }
 
 // The writes a run can be made to die at, by the method that makes each.
-export type TrackerWrite = 'statusNote' | 'comment' | 'addSignal' | 'removeSignal';
+export type TrackerWrite = 'statusNote' | 'comment' | 'addSignal' | 'removeSignal' | 'closeItem';
 
 // An item to add to a `FakeTracker`: its id and title, and any of the rest; what is left out takes a default.
 export type NewItem = Pick<FakeItem, 'id' | 'title'> & Partial<FakeItem>;
@@ -518,6 +519,20 @@ export class FakeTracker implements Tracker, FeatureWriter, SweepMaker {
 	// closes the Feature as done; one already closed stays so, as on a real Tracker
 	closeFeature = (id: ItemId): Promise<void> => {
 		if (this.get(id).open) this.close(id);
+		return Promise.resolve();
+	};
+
+	// how `closeItem` closed each item it closed
+	readonly closedAs = new Map<ItemId, ClosedAs>();
+
+	// closes any item as `as`; one already closed stays as it was
+	closeItem = (id: ItemId, as: ClosedAs): Promise<void> => {
+		const dead = this.dies.reached('closeItem');
+		if (dead !== null) return dead;
+		if (this.get(id).open) {
+			this.close(id);
+			this.closedAs.set(id, as);
+		}
 		return Promise.resolve();
 	};
 

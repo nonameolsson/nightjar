@@ -217,7 +217,7 @@ Add the ones whose result your team wants. Nightjar builds without any of them.
 | Sources that make Features | [`featuresFrom`, `assign`, `trusts`](#serve-sources) |
 | The report of a red base kept current | [`rewriteFeature`, `closeFeature`](#keep-the-report-of-a-red-base-current) |
 | Explorations | [`explorations`, `referenced`](#run-explorations) |
-| A Shortlist of what to do next | [`openItems`](#serve-a-shortlist) |
+| A Shortlist of what to do next | [`openItems`, `closeItem`](#serve-a-shortlist) |
 | To be told why a Go does not build | [`carryingGo`, `goGivenBy`, `featureOf`](#explain-a-go-that-does-not-build) |
 | The Nightjar mark, or a status people can filter on | [`addMark`, `mirrorStanding`](#show-nightjars-work-in-the-tracker) |
 | Nightjar to act as a login of its own | [`owner`, `account`](#say-who-nightjar-acts-for) |
@@ -308,6 +308,14 @@ Add `openItems()`, which gives every open item your Tracker reaches, oldest firs
 - Throw when you cannot read an item's comments or blockers. An empty list would say there are none.
 
 For this suite, your harness also sets the `author`, `labels` and `milestone` of an item that names them.
+
+Add `closeItem(id, as)` too, and the Shortlist tab gets its [**Close** button](articles/shortlist.md#close-an-issue) ([ADR 1658](adr/1658-the-person-closes-an-issue-of-the-shortlist-from-the-page.md)).
+
+- `as` is `'done'` or `'not planned'`. Close the item in the way your Tracker says that.
+- Close any open item, a Feature or not. Leave its Tickets alone, and an item that is already closed as it is.
+- Post no comment. The page posts the person's own with `comment` first.
+
+The button also needs [`readMany`](#fill-the-page) to give `state`, which tells the page that the issue has not changed. Without either, each row links to the issue instead.
 
 ### Explain a Go that does not build
 

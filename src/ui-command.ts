@@ -8,6 +8,7 @@ import { run, type Env } from './git.js';
 import { say, why } from './say.js';
 import { startUi, UI_PORT } from './ui.js';
 import type { FleetLimits } from './ui-fleet.js';
+import { closerOf } from './ui-shortlist-close.js';
 import { sweepsFrom } from './ui-sweeps.js';
 import { detailFrom, listsFrom, openOnce, openPageTracker, remoteFrom } from './ui-tracker.js';
 
@@ -106,7 +107,7 @@ export async function runUiCommand(argv: readonly string[], host: UiHost): Promi
 				}
 				return limits;
 			},
-			// the lists are read only; its writes are a Signal the person presses on the Fleet (docs/adr/0021), which never assigns, comments or moves a Tracker state, and the boxes it ticks in a Status note (`notes`)
+			// the lists are read only; its writes are a Signal the person presses on the Fleet (docs/adr/0021), which never assigns, comments or moves a Tracker state, the boxes it ticks in a Status note (`notes`), the Feature a Survey's card makes (`features`), and the comment and close of a Shortlist's row (`closer`)
 			tracker: listsFrom(page),
 			// a pick or a Keep or Undo ticks its step in the Feature's Status note, an edit that notifies no one (docs/adr/0066)
 			notes: async () => {
@@ -140,6 +141,8 @@ export async function runUiCommand(argv: readonly string[], host: UiHost): Promi
 			// the Survey tab's Make this the Feature makes a candidate's Feature and its Tickets, with no Signal, as `nightjar create` does; a Tracker that cannot make one is said on each card
 			features: async () =>
 				(await page()).maker ?? 'the Tracker cannot make a Feature from the page',
+			// the Shortlist tab's Close posts the person's comment on an issue and closes it (docs/adr/1658)
+			closer: async () => closerOf((await page()).hosts?.tracker),
 			feature: detailFrom(page),
 			// a Feature's Case file, which reads the same Tracker and Code host, and writes nothing
 			remote: remoteFrom(page),
@@ -159,7 +162,7 @@ export async function runUiCommand(argv: readonly string[], host: UiHost): Promi
 		say(`http://127.0.0.1:${String(ui.port)}  (Ctrl-C to stop)`);
 		if (allowHost !== undefined)
 			say(
-				`also answers https://${allowHost}, as a proxy forwards it; anyone it lets through can give the Go, reply on your pull requests as you and change your limits`
+				`also answers https://${allowHost}, as a proxy forwards it; anyone it lets through can give the Go, reply on your pull requests as you, close an issue your Shortlist proposes to close and change your limits`
 			);
 		const stop = host.stop ?? onSignals();
 		await new Promise<void>((done) => {

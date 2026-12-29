@@ -571,7 +571,9 @@
 		"choicepick",
 		"choicequestion",
 		"classes",
+		"closedas",
 		"closefeaturecontract",
+		"closeitemcontract",
 		"codehost",
 		"codehostcontract",
 		"codehostfactory",
@@ -929,6 +931,7 @@
 	],
 	"shortlist": [
 		"act-on-it",
+		"close-an-issue",
 		"decide-what-to-do-next-nightjar-shortlist",
 		"give-the-go",
 		"how-it-ranks",

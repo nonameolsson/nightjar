@@ -46,7 +46,8 @@ const LONE_METHODS = [
 	'readMany',
 	'carryingGo',
 	'goGivenBy',
-	'openItems'
+	'openItems',
+	'closeItem'
 ] as const satisfies readonly (keyof Tracker)[];
 
 // Typed as records, so a method added to an interface fails to compile until it is listed here.

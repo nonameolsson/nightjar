@@ -18,7 +18,9 @@ import { readFactory } from './status-reader.js';
 import { NO_LINKS, type Links } from './ui-links.js';
 import type { PullsCache } from './ui-pulls.js';
 import {
+	closeKey,
 	issueChanges,
+	noClosePresses,
 	NOTHING_KNOWN,
 	shortlistAsk,
 	shortlistTab,
@@ -319,6 +321,144 @@ describe('Give the Go on a ranked issue', () => {
 		const button = document.querySelector('.shortlist button.act.go');
 		expect(button?.getAttribute('data-cgo')).toBe('1');
 		expect(button?.hasAttribute('data-alone')).toBe(false);
+	});
+});
+
+describe('Close on an issue that looks done, replaced or doubled', () => {
+	const NAME = 'shortlist-2026-11-26';
+	const can = (presses = noClosePresses()) => ({ closing: { can: true as const, presses } });
+	type Drawn = ReturnType<typeof rows>[number] | undefined;
+	const said = (r: Drawn) =>
+		(r?.querySelector('.sllacks')?.textContent ?? '').replace(/\s+/g, ' ').trim();
+	const link = (r: Drawn) => r?.querySelector('.sllacks a')?.getAttribute('href');
+
+	it('is a button whose form holds the comment it posts, says how the issue is closed, and starts hidden', async () => {
+		const { tracker, rowOf } = await tracked(
+			{ id: '1', title: 'Built' },
+			{ id: '2', title: 'Old', children: ['4'] },
+			{ id: '3', title: 'Twin' },
+			{ id: '4', title: 'A Ticket' }
+		);
+		const s = shortlist({
+			close: [
+				{ ...rowOf('1'), as: 'done', why: 'Pull 9 built <it>' },
+				{ ...rowOf('2'), as: 'replaced', why: 'See 3.' },
+				{ ...rowOf('3'), as: 'doubled', why: 'See 2.' }
+			]
+		});
+		const doc = draw(s, { tracker: await readNow(tracker, s), ...can() });
+		const close = rows(doc, 'close');
+		expect(close.map((r) => r.querySelector('[data-slask]')?.textContent)).toEqual([
+			'Close',
+			'Close',
+			'Close'
+		]);
+		expect(close[0]?.querySelector('[data-slask]')?.getAttribute('aria-label')).toBe(
+			'Close #1: Built'
+		);
+		const forms = close.map((r) => r.querySelector('form'));
+		expect(forms.map((f) => f?.hasAttribute('hidden'))).toEqual([true, true, true]);
+		expect(forms.map((f) => f?.getAttribute('data-issue'))).toEqual(['1', '2', '3']);
+		expect(forms[0]?.querySelector('textarea')?.value).toBe(
+			'Closing this as done. Pull 9 built <it>.'
+		);
+		expect(forms.map((f) => f?.querySelector('[type="submit"]')?.textContent)).toEqual([
+			'Comment and close as done',
+			'Comment and close as not planned',
+			'Comment and close as not planned'
+		]);
+		expect(forms.map((f) => f?.querySelector('.meta')?.textContent)).toEqual([
+			'Posts this comment, then closes #1 as done. Escape leaves it open.',
+			'Posts this comment, then closes #2 as not planned. Its 1 open Ticket stays open. Escape leaves it open.',
+			'Posts this comment, then closes #3 as not planned. Escape leaves it open.'
+		]);
+		// the button and the field name what they are for
+		const [form] = forms;
+		const id = form?.getAttribute('id') ?? '';
+		expect(close[0]?.querySelector('[data-slask]')?.getAttribute('aria-controls')).toBe(id);
+		expect(form?.querySelector('label')?.getAttribute('for')).toBe(
+			form?.querySelector('textarea')?.getAttribute('id')
+		);
+	});
+
+	it('gives way to a link to the issue on a Tracker that can’t close an item', async () => {
+		const { tracker, rowOf } = await tracked({ id: '1', title: 'Built' });
+		const s = shortlist({ close: [{ ...rowOf('1'), as: 'done', why: 'Built.' }] });
+		const closing = { can: 'This Tracker can’t close it', presses: noClosePresses() };
+		const [r] = rows(draw(s, { tracker: await readNow(tracker, s), closing }), 'close');
+		expect(r?.querySelector('button')).toBeNull();
+		expect(said(r)).toBe('This Tracker can’t close it. Close #1 on the Tracker if you agree.');
+		expect(link(r)).toBe('https://tracker.example/1');
+		// a Tracker with no page to link to is still named
+		const [bare] = rows(draw(s, { closing, links: NO_LINKS }), 'close');
+		expect(said(bare)).toContain('Close #1 on the Tracker if you agree.');
+		expect(link(bare)).toBeUndefined();
+	});
+
+	it('is not there on a row that changed, closed, or that the page can’t tell of', async () => {
+		const { tracker, rowOf } = await tracked(
+			{ id: '1', title: 'Changed' },
+			{ id: '2', title: 'Closed' }
+		);
+		const s = shortlist({
+			close: [
+				{ ...rowOf('1'), as: 'done', why: 'Built.' },
+				{ ...rowOf('2'), as: 'done', why: 'Built.' },
+				{ ...row('77'), as: 'done', why: 'Built.' }
+			]
+		});
+		tracker.say('1', { author: 'bob', body: 'Not yet.', trusted: false }).close('2');
+		const doc = draw(s, { tracker: await readNow(tracker, s), ...can() });
+		expect(doc.querySelector('[data-slask]')).toBeNull();
+		const [changed, closed, unread] = rows(doc, 'close');
+		expect(changed?.querySelector('.slsince')?.textContent).toBe(
+			'Changed since: It was edited or commented on.'
+		);
+		expect(said(changed)).toBe(
+			'Read what changed before you close it. Close #1 on the Tracker if you agree.'
+		);
+		expect(said(closed)).toBe('');
+		expect(said(unread)).toMatch(/^The page has not read how it stands now/);
+		// before any read of the Tracker, and on one that says no time of a change
+		expect(said(rows(draw(s, can()), 'close')[0])).toMatch(/^The page has not read/);
+		const plain = new FakeTracker('ann').add({ id: '1', title: 'Changed' });
+		const [stateless] = rows(draw(s, { tracker: await readNow(plain, s), ...can() }), 'close');
+		expect(said(stateless)).toMatch(/^This Tracker does not say when an issue last changed/);
+	});
+
+	it('says of a close that failed half way what was written, with the link to finish it, until the issue is closed', async () => {
+		const { tracker, rowOf } = await tracked({ id: '1', title: 'Built' });
+		const s = shortlist({ close: [{ ...rowOf('1'), as: 'done', why: 'Built.' }] });
+		const presses = noClosePresses();
+		presses.half.set(closeKey(NAME, '1'), 'the comment is posted on #1, but it is open.');
+		tracker.say('1', { author: 'ann', body: 'Built.', trusted: true });
+		const drawn = async () =>
+			rows(draw(s, { tracker: await readNow(tracker, s), ...can(presses) }), 'close')[0];
+		const half = await drawn();
+		expect(half?.querySelector('button')).toBeNull();
+		expect(half?.querySelector('.fresult')?.textContent).toBe(
+			'Not closed: the comment is posted on #1, but it is open.'
+		);
+		expect(link(half)).toBe('https://tracker.example/1');
+		tracker.close('1');
+		const over = await drawn();
+		expect(over?.querySelector('.fresult')?.textContent).toBe('');
+		expect(said(over)).toBe('');
+	});
+
+	it('says an issue the page closed is closed before the Tracker is read again, and goes by the read after that', async () => {
+		const { tracker, rowOf } = await tracked({ id: '1', title: 'Built' });
+		const s = shortlist({ close: [{ ...rowOf('1'), as: 'done', why: 'Built.' }] });
+		const presses = noClosePresses();
+		presses.closed.set(closeKey(NAME, '1'), new Date(NOW.getTime() + 1));
+		const before = draw(s, { tracker: await readNow(tracker, s), ...can(presses) });
+		expect(rows(before, 'close')[0]?.querySelector('.slsince')?.textContent).toBe('Closed since');
+		expect(before.querySelector('[data-slask]')).toBeNull();
+		// opened again by a person, as the later read says
+		const later = await readNow(tracker, s, new Date(NOW.getTime() + 60_000));
+		expect(
+			draw(s, { tracker: later, ...can(presses) }).querySelector('[data-slask]')
+		).not.toBeNull();
 	});
 });
 

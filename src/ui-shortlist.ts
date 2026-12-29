@@ -1,11 +1,12 @@
-// The Shortlist tab of `nightjar ui` (`/#shortlist`): the newest Shortlist's file, `.factory/plans/shortlist-<date>.json`, drawn as finished work, the issues to build next and the issues that look done, replaced or doubled. The file says how each stood when the Shortlist was made; what the page last read of the Tracker and the Code host marks each row that has closed, merged or changed since. The counts are Nightjar's and the reasons the Session's, and all of it, a stranger's title included, reaches the page through `escape` (docs/adr/0032). A ranked issue a run would build ends in Give the Go, which the page draws as it does everywhere else.
+// The Shortlist tab of `nightjar ui` (`/#shortlist`): the newest Shortlist's file, `.factory/plans/shortlist-<date>.json`, drawn as finished work, the issues to build next and the issues that look done, replaced or doubled. The file says how each stood when the Shortlist was made; what the page last read of the Tracker and the Code host marks each row that has closed, merged or changed since. The counts are Nightjar's and the reasons the Session's, and all of it, a stranger's title included, reaches the page through `escape` (docs/adr/0032). A ranked issue a run would build ends in Give the Go, which the page draws as it does everywhere else; one to close ends in Close, whose press src/ui-shortlist-close.ts answers (docs/adr/1658).
+import { browserScript, joinScripts, serverValues } from './browser-script.js';
 import { causeWords, type Cause } from './cause.js';
 import { escape, html, joinHtml, type Html } from './html.js';
 import { sameRepo } from './repo-line.js';
 import { shortlistFile, type ShortlistFile, type ShortlistRead } from './shortlist-file.js';
 import type { Signal } from './signals.js';
 import type { Standing } from './standing.js';
-import type { ItemId } from './tracker.js';
+import type { ClosedAs, ItemId } from './tracker.js';
 import { EXTERNAL, idHtml, namedId, NO_LINKS, safeUrl, type Links } from './ui-links.js';
 import type { PullsCache } from './ui-pulls.js';
 import type { ShortlistAsk, ShortlistedItem, TrackerLists } from './ui-tracker.js';
@@ -15,6 +16,60 @@ type Pull = ShortlistFile['pulls'][number];
 type Ranked = ShortlistFile['next'][number];
 type Closing = ShortlistFile['close'][number];
 type Row = Omit<Ranked, 'reason'>;
+
+export const SHORTLIST_CLOSE_PATH = '/shortlist/close';
+
+// The longest comment a Close posts, in characters
+export const CLOSE_COMMENT_MOST = 4000;
+
+// What the page script says of a press on Close
+export const CLOSE_WORDS = {
+	closing: 'Closing it',
+	closed: 'Closed, and the comment is posted.',
+	failed: 'Not closed',
+	empty: 'write why it is closed first, as the comment is empty.'
+} as const;
+
+// How a row closes its issue: work that is there is done, and what something else took over is not planned
+export const CLOSES_AS: Readonly<Record<Closing['as'], ClosedAs>> = {
+	done: 'done',
+	replaced: 'not planned',
+	doubled: 'not planned'
+};
+
+const CLOSE_LEAD: Readonly<Record<Closing['as'], string>> = {
+	done: 'Closing this as done.',
+	replaced: 'Closing this as not planned, as something else replaced it.',
+	doubled: 'Closing this as not planned, as another issue covers it.'
+};
+
+// The comment a Close starts from, which the person may change: how it is closed, then the Shortlist's reason
+export const closeComment = (row: Closing): string =>
+	`${CLOSE_LEAD[row.as]} ${sentence(row.why.trim())}`.trim();
+
+// A row to close, as the page keys its press: `<shortlist>#<issue>`
+export const closeKey = (shortlist: string, issue: ItemId) => `${shortlist}#${issue}`;
+
+// What the page knows of the presses on Close while it runs, by the row's key: those in flight, those whose comment was posted and whose issue then stayed open, with why, and when it closed each issue it closed
+export interface ClosePresses {
+	readonly closing: Set<string>;
+	readonly half: Map<string, string>;
+	readonly closed: Map<string, Date>;
+}
+
+export const noClosePresses = (): ClosePresses => ({
+	closing: new Set(),
+	half: new Map(),
+	closed: new Map()
+});
+
+// Whether the Tracker can close an issue from the page, else why not, and the presses so far
+export interface ShortlistClosing {
+	readonly can: true | string;
+	readonly presses: ClosePresses;
+}
+
+export const NO_CLOSER = 'This page writes nothing to the Tracker';
 
 // What the page knows now, which the rows are held against.
 export interface ShortlistNow {
@@ -29,6 +84,7 @@ export interface ShortlistNow {
 	readonly standingOf: (feature: ItemId) => Standing | null;
 	// Give the Go as the rest of the page draws it
 	readonly giveGo: (issue: { readonly id: ItemId; readonly title: string }) => Html;
+	readonly closing: ShortlistClosing;
 }
 
 export const NOTHING_KNOWN: ShortlistNow = {
@@ -38,7 +94,8 @@ export const NOTHING_KNOWN: ShortlistNow = {
 	home: '',
 	links: NO_LINKS,
 	standingOf: () => null,
-	giveGo: () => html``
+	giveGo: () => html``,
+	closing: { can: NO_CLOSER, presses: noClosePresses() }
 };
 
 // What a row's issue or pull request came to since the Shortlist was made. `unread`: the page asked and could not tell.
@@ -50,7 +107,7 @@ const RUN = html`<code>nightjar shortlist</code>`;
 
 const count = (n: number, one: string, many = `${one}s`) => `${String(n)} ${n === 1 ? one : many}`;
 
-const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
+export const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
 
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -301,12 +358,69 @@ const LOOKS: Readonly<Record<Closing['as'], string>> = {
 	doubled: 'Looks doubled'
 };
 
-function closeHtml(row: Closing, s: ShortlistFile, now: ShortlistNow): Html {
-	const since = issueSince(row, s, now);
+// Whether the page closed the issue and has not read the Tracker since, so the row says it is closed before that read does; the read counts once it is later, as a person may open the issue again
+function closedHere(key: string, now: ShortlistNow): boolean {
+	const at = now.closing.presses.closed.get(key);
+	if (at === undefined) return false;
+	const read = Date.parse(now.tracker?.last?.at ?? '');
+	return Number.isNaN(read) || read < at.getTime();
+}
+
+// Why the row has no Close, in words, or null where it has one. The page closes only an issue it can tell has not changed since the Shortlist was made.
+function noClose(row: Closing, since: Since | null, s: ShortlistFile, now: ShortlistNow) {
+	const { can } = now.closing;
+	if (can !== true) return sentence(can);
+	if (since?.kind === 'changed') return 'Read what changed before you close it.';
+	const item = readSince(s, now)?.get(row.issue);
+	if (item === undefined)
+		return 'The page has not read how it stands now, so it can’t close it yet.';
+	return item.state === undefined
+		? 'This Tracker does not say when an issue last changed, so the page can’t close it.'
+		: null;
+}
+
+// Close, with the comment it will post in a form the button opens: the form's own button is the second press. Where the page cannot close the issue, why, and a link to it on the Tracker.
+function closingHtml(
+	row: Closing,
+	key: string,
+	name: string,
+	since: Since | null,
+	s: ShortlistFile,
+	now: ShortlistNow
+): Html {
+	const named = escape(namedId(row.issue, now.links));
+	const result = (said: string | undefined) =>
+		said === undefined
+			? html`<p class="fresult" data-slresult="${escape(key)}" hidden></p>`
+			: html`<p class="fresult" data-slresult="${escape(key)}" data-ok="false">${escape(CLOSE_WORDS.failed)}: ${escape(said)}</p>`;
+	if (isOver(since)) return result(undefined);
+	const href = now.links.issue(row.issue);
+	const elsewhere =
+		href === null
+			? html`Close ${named} on the Tracker if you agree.`
+			: html`<a class="ext" href="${escape(href)}" ${EXTERNAL}>Close ${named} on ${escape(now.links.tracker ?? 'the Tracker')}</a> if you agree.`;
+	const half = now.closing.presses.half.get(key);
+	if (half !== undefined) return html`${result(half)}<p class="sllacks">${elsewhere}</p>`;
+	const lacks = noClose(row, since, s, now);
+	if (lacks !== null)
+		return html`${result(undefined)}<p class="sllacks">${escape(lacks)} ${elsewhere}</p>`;
+	const as = CLOSES_AS[row.as];
+	const id = escape(`close-${encodeURIComponent(key)}`);
+	const tickets = row.state.tickets.length;
+	const stay =
+		tickets === 0
+			? ''
+			: ` Its ${count(tickets, 'open Ticket')} ${tickets === 1 ? 'stays' : 'stay'} open.`;
+	return html`<div class="slclose"><div class="act-row"><button type="button" class="fact" data-slask="${escape(key)}" aria-expanded="false" aria-controls="${id}" aria-label="Close ${named}: ${escape(row.title)}">Close</button></div><form class="slform" id="${id}" data-slform="${escape(key)}" data-shortlist-name="${escape(name)}" data-issue="${escape(row.issue)}" hidden><label for="${id}-comment">Comment to post on ${named}</label><textarea id="${id}-comment" name="comment" rows="4" maxlength="${CLOSE_COMMENT_MOST}" aria-describedby="${id}-does">${escape(closeComment(row))}</textarea><p class="meta" id="${id}-does">Posts this comment, then closes ${named} as ${escape(as)}.${escape(stay)} Escape leaves it open.</p><div class="act-row"><button type="submit" class="fact" data-armed="true" data-slsend="Comment and close as ${escape(as)}">Comment and close as ${escape(as)}</button><button type="button" class="fact" data-slleave="${escape(key)}">Leave it open</button></div></form></div>${result(undefined)}`;
+}
+
+function closeHtml(row: Closing, name: string, s: ShortlistFile, now: ShortlistNow): Html {
+	const key = closeKey(name, row.issue);
+	const since: Since | null = closedHere(key, now) ? { kind: 'closed' } : issueSince(row, s, now);
 	return rowHtml(
 		since,
 		'close',
-		html`<div class="slbody">${titleHtml(row, now.links)}<p class="slwhy"><b>${escape(LOOKS[row.as])}.</b> ${escape(row.why)}</p>${sinceHtml(since)}</div>`
+		html`<div class="slbody" data-slrow="${escape(key)}" tabindex="-1">${titleHtml(row, now.links)}<p class="slwhy"><b>${escape(LOOKS[row.as])}.</b> ${escape(row.why)}</p>${sinceHtml(since)}${closingHtml(row, key, name, since, s, now)}</div>`
 	);
 }
 
@@ -341,7 +455,7 @@ function headHtml(name: string, s: ShortlistFile, now: ShortlistNow): Html {
 			? html``
 			: html`<p class="slede"><b>${changed} of ${escape(count(rows.length, 'row'))}</b> closed, merged or changed since. Run ${RUN} for a new one.</p>`;
 	const blind = blindTo(s, now);
-	return html`<div class="slhead"><h2 class="sr">Shortlist</h2><ul class="slmade" aria-label="How the Shortlist was made"><li>made <b>${timeHtml(s.at, MINUTE)}</b>${old}</li><li>cost <b>${escape(dollars(s.costUsd))}</b></li><li>from <code>${escape(shortlistFile(name))}</code></li></ul>${s.summary === '' ? html`` : html`<p class="slsummary">${escape(s.summary)}</p>`}${stale}${blind === null ? html`` : html`<p class="slede">${escape(blind)}</p>`}<p class="meta slede">Every count here is Nightjar's, from this machine's own records; every reason is the Session's. It is advice: you give the Go.</p></div>`;
+	return html`<div class="slhead"><h2 class="sr">Shortlist</h2><ul class="slmade" aria-label="How the Shortlist was made"><li>made <b>${timeHtml(s.at, MINUTE)}</b>${old}</li><li>cost <b>${escape(dollars(s.costUsd))}</b></li><li>from <code>${escape(shortlistFile(name))}</code></li></ul>${s.summary === '' ? html`` : html`<p class="slsummary">${escape(s.summary)}</p>`}${stale}${blind === null ? html`` : html`<p class="slede">${escape(blind)}</p>`}<p class="meta slede">Every count here is Nightjar's, from this machine's own records; every reason is the Session's. It is advice: you give the Go, and you close an issue.</p></div>`;
 }
 
 const section = (key: string, title: string, note: string, body: Html): Html =>
@@ -403,6 +517,12 @@ export function shortlistTab(read: ShortlistRead, now: ShortlistNow = NOTHING_KN
 	const close =
 		s.close.length === 0
 			? none('No issue looked done, replaced or doubled.')
-			: html`<ul class="slrows">${joinHtml(s.close.map((r) => closeHtml(r, s, now)))}</ul>`;
-	return html`<div class="shortlist">${headHtml(read.name, s, now)}${finishedHtml(s, now)}${section('next', 'Build next', 'the first one first', next)}${section('close', 'Look done, replaced or doubled', 'close each on the Tracker if you agree', close)}${droppedHtml(read.name, s, now.links)}</div>`;
+			: html`<ul class="slrows">${joinHtml(s.close.map((r) => closeHtml(r, read.name, s, now)))}</ul>`;
+	return html`<div class="shortlist">${headHtml(read.name, s, now)}${finishedHtml(s, now)}${section('next', 'Build next', 'the first one first', next)}${section('close', 'Look done, replaced or doubled', 'close each if you agree', close)}${droppedHtml(read.name, s, now.links)}</div>`;
 }
+
+// The page script's half of Close, src/browser/shortlist.ts, with where a press posts and its words written ahead of it.
+export const SHORTLIST_SCRIPT = joinScripts(
+	serverValues({ SHORTLIST_CLOSE_PATH, CLOSE_WORDS }),
+	browserScript('shortlist')
+);

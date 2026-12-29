@@ -15,6 +15,7 @@ See your Fleet, and give the Go, from your phone.
 > - read the Fleet
 > - **give the Go**, which starts builds that spend money
 > - **reply** to Open issues on your pull requests as you
+> - **close an issue** your newest [Shortlist](shortlist.md#close-an-issue) proposes to close
 > - **change your limits**, such as how much a run may spend a day
 
 ## Steps

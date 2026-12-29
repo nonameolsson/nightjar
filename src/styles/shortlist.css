@@ -39,6 +39,17 @@
 .shortlist .slsince b { background: var(--surface-2); }
 .shortlist .sllacks { font-size: var(--text-base); }
 .shortlist .act-row { margin-top: var(--space-1); }
+/* Close opens its form in the button's place: the comment it posts, what the second press does, then that press in the Fleet's armed red beside the way out */
+.shortlist .slform { display: grid; gap: var(--space-1_5); margin-top: var(--space-1); max-width: 75ch; }
+.shortlist :is(.slform, .slclose button)[hidden] { display: none; }
+.shortlist .slform label { font-size: var(--text-base); font-weight: 600; }
+.shortlist .slform textarea { background: var(--bg); border: 1px solid var(--line-control); border-radius: 6px; box-sizing: border-box; color: var(--ink); field-sizing: content; font: inherit; max-height: 40vh; min-height: 5.5rem; padding: var(--space-1_5) var(--space-2); resize: vertical; width: 100%; }
+.shortlist .slform textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.shortlist .slform textarea:read-only { color: var(--muted); }
+.shortlist .slform .meta { margin: 0; }
+.shortlist .slform .act-row { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; }
+.shortlist .slform button[aria-disabled="true"] { cursor: progress; opacity: 0.55; }
+.shortlist .slbody > .fresult { font-size: var(--text-base); max-width: 75ch; }
 .shortlist .slrow[data-over] :is(h4, .slwhy, .slfacts dd) { color: var(--muted); }
 .shortlist .sldropped { margin-top: var(--space-6); }
 .shortlist .sldropped > summary { align-items: center; color: var(--muted); cursor: pointer; display: inline-flex; font-size: var(--text-base); gap: var(--space-2); list-style: none; min-height: 28px; }

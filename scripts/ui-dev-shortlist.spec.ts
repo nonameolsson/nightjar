@@ -4,7 +4,7 @@ import { expect, it } from 'vitest';
 import { FakeTracker } from '../src/fakes/tracker.js';
 import { ShortlistFileSchema } from '../src/shortlist-file.js';
 import { readUpcoming } from '../src/ui-tracker.js';
-import { NOTHING_KNOWN, shortlistAsk, shortlistTab } from '../src/ui-shortlist.js';
+import { noClosePresses, NOTHING_KNOWN, shortlistAsk, shortlistTab } from '../src/ui-shortlist.js';
 import { mockShortlist } from './ui-dev-shortlist.js';
 
 const NOW = new Date(Date.UTC(2026, 10, 26, 12));
@@ -27,8 +27,16 @@ it('fills the finished work, the ranked issues and the ones to close, with a str
 		shortlistAsk(read)
 	);
 	const html = String(
-		shortlistTab(read, { ...NOTHING_KNOWN, now: NOW, tracker: { last, fault: null } })
+		shortlistTab(read, {
+			...NOTHING_KNOWN,
+			now: NOW,
+			tracker: { last, fault: null },
+			closing: { can: true, presses: noClosePresses() }
+		})
 	);
+	// one to close as done and one as not planned
+	for (const as of ['done', 'not planned'])
+		expect(html).toContain(`>Comment and close as ${as}</button>`);
 	for (const kind of ['pull', 'next', 'close']) expect(html).toContain(`data-row="${kind}"`);
 	for (const since of ['closed', 'changed']) expect(html).toContain(`data-since="${since}"`);
 	expect(html).toContain('Not trusted');

@@ -795,6 +795,49 @@ describe('GitHubTracker', () => {
 			await expect(tracker(gh).closeFeature('9')).rejects.toThrow(/still open/);
 		});
 	});
+
+	describe('closeItem', () => {
+		const setUp = () => {
+			const github = new FakeGitHub('o/r', 'ann');
+			const issue = (title: string) =>
+				github.issue({ title, body: null, state: 'open', labels: [], assignees: [] });
+			return { github, issue, tracker: tracker(github.gh) };
+		};
+
+		it('closes an issue nobody is assigned to as completed or as not planned, in one write each', async () => {
+			const { github, issue, tracker: t } = setUp();
+			const done = issue('Dark mode');
+			const doubled = issue('Dark mode again');
+			await t.closeItem(String(done), 'done');
+			await t.closeItem(String(doubled), 'not planned');
+			expect(github.closedAs(done)).toBe('completed');
+			expect(github.closedAs(doubled)).toBe('not_planned');
+			expect(github.calls.filter((c) => c.method !== 'GET').map((c) => c.fields)).toEqual([
+				{ state: 'closed', state_reason: 'completed' },
+				{ state: 'closed', state_reason: 'not_planned' }
+			]);
+		});
+
+		it('leaves an issue that is closed already as it was closed', async () => {
+			const { github, issue, tracker: t } = setUp();
+			const done = issue('Dark mode');
+			github.close(done, 'completed');
+			await t.closeItem(String(done), 'not planned');
+			expect(github.closedAs(done)).toBe('completed');
+			expect(github.calls.filter((c) => c.method === 'PATCH')).toEqual([]);
+		});
+
+		it('names the issue and how it would have closed it when GitHub refuses', async () => {
+			const { gh } = fakeGh(
+				on('GET', 'repos/o/r/issues/9', ok(rawIssue(9))),
+				on('PATCH', 'repos/o/r/issues/9', failed('gh: Forbidden (HTTP 403)'))
+			);
+			await expect(tracker(gh).closeItem('9', 'not planned')).rejects.toThrow(
+				/close #9 as not planned/
+			);
+		});
+	});
+
 	describe('rewriteFeature', () => {
 		it('rewrites the title and body of the issue, and leaves its state, labels, assignees and every other issue as they are', async () => {
 			const github = new FakeGitHub('o/r', 'ann');

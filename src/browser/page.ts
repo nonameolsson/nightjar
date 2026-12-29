@@ -508,6 +508,7 @@ panels.onclick = (e: MouseEvent) => {
 	const t = e.target instanceof Element ? e.target : null;
 	if (fleetClick(t)) return;
 	if (surveyClick(t)) return;
+	if (closeClick(t)) return;
 	const win = t && t.closest<HTMLElement>('button[data-window]');
 	if (win) {
 		const w = win.dataset.window;
@@ -845,6 +846,7 @@ function drawEvent(e: MessageEvent<string>) {
 	applyTable();
 	applyFleet();
 	applySurvey();
+	applyClose();
 	applyGo();
 	applyWindow();
 	applyOpenAll();

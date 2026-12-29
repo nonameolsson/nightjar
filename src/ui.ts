@@ -203,7 +203,22 @@ import {
 import { measuresLine, measuresTab } from './ui-measures-tab.js';
 import { readNewestShortlist } from './shortlist-file.js';
 import { readNewestSurvey } from './survey-file.js';
-import { shortlistAsk, shortlistTab } from './ui-shortlist.js';
+import {
+	NO_CLOSER,
+	noClosePresses,
+	SHORTLIST_CLOSE_PATH,
+	SHORTLIST_SCRIPT,
+	shortlistAsk,
+	shortlistTab,
+	type ShortlistClosing
+} from './ui-shortlist.js';
+import {
+	CLOSE_MOST,
+	closeInput,
+	closeShortlisted,
+	type CloseAnswer,
+	type ItemCloser
+} from './ui-shortlist-close.js';
 import { NO_MAKER, NO_MAKING, SURVEY_SCRIPT, surveyTab, type SurveyMaking } from './ui-survey.js';
 import {
 	makeCandidate,
@@ -568,6 +583,8 @@ export interface UiOptions {
 	readonly notes?: () => Promise<Ticking['tracker']>;
 	// what the Survey tab's Make this the Feature makes a candidate's Feature and its Tickets with, as `nightjar create` does, with no Signal; else why the Tracker cannot make one, which each card says in place of its button. Opened as the page starts and when the person presses it; left out, the tab draws no button and the page makes no Feature
 	readonly features?: () => Promise<FeatureMaker | string>;
+	// what the Shortlist tab's Close comments on an issue and closes it with (docs/adr/1658), else why the Tracker cannot, which each row says beside a link in place of its button. Opened as `features` is; left out, the tab draws no button and the page closes nothing
+	readonly closer?: () => Promise<ItemCloser | string>;
 	// what a save of Repo settings on the Settings page pushes and opens its draft pull request with (docs/adr/0067), and what says whether one is open; left out, Repo settings are read-only
 	readonly repoSettings?: () => Promise<SettingsHost>;
 	// how long a Stop waits for the run that holds the Slot to answer; 10 seconds unless a spec passes its own
@@ -5243,7 +5260,8 @@ function drawPanels(
 	measures: MeasuresView | MeasuresGlance | undefined,
 	code: PullsView | undefined,
 	fleet: FleetOptions,
-	survey: Omit<SurveyMaking, 'links'> = NO_MAKING
+	survey: Omit<SurveyMaking, 'links'> = NO_MAKING,
+	closing: ShortlistClosing = { can: NO_CLOSER, presses: noClosePresses() }
 ): { panels: Html; counts: SideCounts } {
 	const { lists, all, repos, goes, links } = drawnFrom(
 		root,
@@ -5314,7 +5332,8 @@ function drawPanels(
 				home: homeNameOf(root, fleet),
 				links,
 				standingOf: (id) => all.placeOf(id).standing,
-				giveGo: (issue) => giveTheGo(issue, links)
+				giveGo: (issue) => giveTheGo(issue, links),
+				closing
 			}),
 			// the drawer's content for every Feature, after the views, so it takes no room from the columns
 			drawers(all, links, haltOf(view))
@@ -5606,6 +5625,7 @@ const SCRIPT = joinScripts(
 	browserScript('morph'),
 	FLEET_SCRIPT,
 	SURVEY_SCRIPT,
+	SHORTLIST_SCRIPT,
 	browserScript('rows'),
 	browserScript('go'),
 	browserScript('page')
@@ -7239,6 +7259,23 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			// a Tracker that cannot be opened now leaves the button drawn; a press opens it again
 		});
 	const surveyNow = (): Omit<SurveyMaking, 'links'> => ({ can: canMake ?? true, presses });
+	// Close on the Shortlist tab, learnt and opened as Make this the Feature is.
+	const closePresses = noClosePresses();
+	let canClose: true | string | null = o.closer === undefined ? NO_CLOSER : null;
+	const openCloser = async (): Promise<ItemCloser | string> => {
+		if (o.closer === undefined) return NO_CLOSER;
+		const closer = await o.closer();
+		const can = typeof closer === 'string' ? closer : true;
+		if (can !== canClose) {
+			canClose = can;
+			refresh();
+		}
+		return closer;
+	};
+	if (o.closer !== undefined)
+		openCloser().catch(() => {
+			// a Tracker that cannot be opened now leaves the button drawn; a press opens it again
+		});
 	// `tabOpen`: the page has the Measures tab open, so its figures are drawn too
 	const drawNow = (tabOpen = false) => {
 		const view = factoryNow();
@@ -7252,7 +7289,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			measuresNow(view, code, tabOpen),
 			code,
 			fleetOptions(),
-			surveyNow()
+			surveyNow(),
+			{ can: canClose ?? true, presses: closePresses }
 		);
 	};
 	// The Fleet's actions on the Feature's latest Build in the repo at `at`, as the Fleet draws them now: only Give the Go, as the Feature page offers no other. Undefined where the page writes nothing to the Tracker; none for a Feature with no Build there, or a repo the Fleet does not list.
@@ -7837,6 +7875,64 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		);
 	};
 
+	// The Shortlist tab's one write (docs/adr/1658), `POST /shortlist/close?shortlist=<name>&issue=<id>` with `{ comment }`: the person's second press on Close, which posts their comment on the issue and closes it (src/ui-shortlist-close.ts). A request that shows another site is refused before anything is read or written; the row is drawn again with what the press did, and the Tracker read again.
+	const answerClose = (req: IncomingMessage, res: ServerResponse, port: number) => {
+		const say = ({ status, body }: CloseAnswer) => {
+			res.writeHead(status, {
+				'content-type': 'application/json; charset=utf-8',
+				'cache-control': 'no-store',
+				'x-content-type-options': 'nosniff'
+			});
+			res.end(JSON.stringify(body));
+		};
+		if (fromAnotherSite(req.headers, port, o.allowHost)) {
+			req.resume();
+			say({ status: 403, body: { ok: false, why: 'the request came from another site' } });
+			return;
+		}
+		if (o.closer === undefined) {
+			req.resume();
+			say({ status: 404, body: { ok: false, why: NO_CLOSER } });
+			return;
+		}
+		const chunks: Buffer[] = [];
+		let size = 0;
+		req.on('data', (chunk: Buffer) => {
+			size += chunk.length;
+			if (size <= CLOSE_MOST) chunks.push(chunk);
+		});
+		req.on('end', () => {
+			const comment = size > CLOSE_MOST ? null : closeInput(Buffer.concat(chunks).toString('utf8'));
+			if (comment === null) {
+				say({
+					status: 400,
+					body: { ok: false, why: 'not a comment to close an issue with. Nothing was written.' }
+				});
+				return;
+			}
+			const query = searchOf(req.url);
+			const drawn = () => {
+				refresh();
+				tracker?.refresh();
+			};
+			void closeShortlisted(
+				{ root: o.root, closer: openCloser, presses: closePresses, now: clockNow },
+				query.get('shortlist'),
+				query.get('issue'),
+				comment
+			).then(
+				(answer) => {
+					drawn();
+					say(answer);
+				},
+				(fault: unknown) => {
+					drawn();
+					say({ status: 500, body: { ok: false, why: why(fault) } });
+				}
+			);
+		});
+	};
+
 	// The Settings page's write (docs/adr/0067), `POST /settings/person` with `{ held, changes }`: the person's Save or Undo of Your settings, written to their config.json (`settingsAnswer` in src/ui-settings.ts, which refuses another site, a key the page may not change there and a file changed since). The Fleet's Stuck and Costly follow at once.
 	const answerSettings = (req: IncomingMessage, res: ServerResponse, port: number) => {
 		const chunks: Buffer[] = [];
@@ -7939,6 +8035,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			answerTripwire(req, res, port);
 		} else if (req.method === 'POST' && pathOf(req.url) === SURVEY_MAKE_PATH) {
 			answerMake(req, res, port);
+		} else if (req.method === 'POST' && pathOf(req.url) === SHORTLIST_CLOSE_PATH) {
+			answerClose(req, res, port);
 		} else if (req.method === 'POST' && pathOf(req.url) === PERSON_SETTINGS_PATH) {
 			answerSettings(req, res, port);
 		} else if (req.method === 'POST' && pathOf(req.url) === REPO_SETTINGS_PATH) {
