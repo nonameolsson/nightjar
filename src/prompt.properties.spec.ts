@@ -20,9 +20,30 @@ const junk = fc.oneof(
 	fc.constantFrom<unknown>(null, 1, 'comment:1', [], {}),
 	fc.record({ answered: fc.boolean(), noChange: fc.boolean(), note: text })
 );
-const entry = fc.oneof(
-	item.map((i) => ({ good: true as const, i })),
-	junk.map((i) => ({ good: false as const, i }))
+
+// what a Session may write for `noChange` that does not say the piece needed none; an older answer leaves it out
+const unsaid = fc.constantFrom<object>(
+	{},
+	...[false, 'true', 'false', 1, null, {}].map((noChange) => ({ noChange }))
+);
+const words = fc.record({ id: text, note: text });
+// each entry of an answer, made together with the items it must be read as
+const entry: fc.Arbitrary<{ readonly given: unknown; readonly read: readonly object[] }> = fc.oneof(
+	words.map(({ id, note }) => ({
+		given: { feedbackId: id, answered: true, noChange: true, note },
+		read: [{ id, answered: true, noChange: true, note }]
+	})),
+	fc.tuple(words, unsaid).map(([{ id, note }, none]) => ({
+		given: { feedbackId: id, answered: true, ...none, note },
+		read: [{ id, answered: true, note }]
+	})),
+	fc
+		.tuple(words, fc.oneof(unsaid, fc.constant({ noChange: true })))
+		.map(([{ id, note }, none]) => ({
+			given: { feedbackId: id, answered: false, ...none, note },
+			read: [{ id, answered: false, note }]
+		})),
+	junk.map((given) => ({ given, read: [] }))
 );
 
 describe("a Feedback round's answer", () => {
@@ -32,18 +53,12 @@ describe("a Feedback round's answer", () => {
 				const read = readFeedbackAnswer({
 					outcome: 'answered',
 					summary,
-					items: entries.map((e) => e.i)
+					items: entries.map((e) => e.given)
 				});
-				const said = entries.flatMap((e) => (e.good ? [e.i] : []));
 				expect(read).toStrictEqual({
 					outcome: 'answered',
 					summary,
-					items: said.map((i) => ({
-						id: i.feedbackId,
-						answered: i.answered,
-						note: i.note,
-						...(i.answered && i.noChange === true ? { noChange: true } : {})
-					}))
+					items: entries.flatMap((e) => e.read)
 				});
 			})
 		);
