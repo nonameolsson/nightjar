@@ -106,8 +106,8 @@ export function fileDiffHref(pullUrl: string, file: string): string | null {
 export const inView = (links: Links, from: View): Links => ({ ...links, from });
 
 // An id, as a link to its page on the Tracker when the page knows one
-export const idHtml = (id: string, links: Links = NO_LINKS): Html => {
-	const text = escape(idText(id));
+export const idHtml = (id: string, links: Links = NO_LINKS, kind?: 'Ticket'): Html => {
+	const text = escape(kind === undefined ? idText(id) : `${kind} ${idText(id)}`);
 	const href = links.issue(id);
 	return href === null
 		? text

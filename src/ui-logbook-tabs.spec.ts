@@ -9,7 +9,7 @@ import {
 	Window,
 	type Element as DomElement
 } from 'happy-dom';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { browserScript, joinScripts, MORPH_SCRIPT, serverValues } from './browser-script.js';
 import { html } from './html.js';
 import { fileSpend, ledgerPath, record } from './ledger.js';
@@ -20,6 +20,7 @@ import { StatusFile } from './status.js';
 import { TABS_SCRIPT, tabsHtml } from './ui-logbook-tabs.js';
 import { MAP_SCRIPT } from './ui-map.js';
 import type { SentReply } from './ui-reply.js';
+import { SESSION_ACTIONS_SCRIPT } from './ui-session-actions.js';
 import { logbookMain } from './ui.js';
 import { elapsed, two } from './view-text.js';
 
@@ -170,7 +171,8 @@ describe('the tabs’ script', () => {
 				browserScript('logbook'),
 				MAP_SCRIPT,
 				TABS_SCRIPT,
-				browserScript('reply')
+				browserScript('reply'),
+				SESSION_ACTIONS_SCRIPT
 			).source
 		);
 		const all = (selector: string) =>
@@ -544,6 +546,56 @@ describe('the tabs’ script', () => {
 			page.live();
 			expect(page.open()).toEqual(on('entries'));
 			expect(page.doc.querySelector('[data-tab="settle"]')).toBeNull();
+		});
+	});
+
+	describe('Give the Go in the status box', () => {
+		const ready = () => {
+			picked();
+			const page = open();
+			const posts: string[] = [];
+			Object.assign(page.window, {
+				fetch: (url: string) => {
+					posts.push(url);
+					return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) });
+				}
+			});
+			const go = page.one('.lb-standing [data-saction="giveGo"]');
+			go.focus();
+			return { page, posts, go };
+		};
+
+		it('calls the ask off on Escape and when the focus moves on, and leaves the map as it was', () => {
+			const { page, posts, go } = ready();
+			go.click();
+			expect(go.textContent).toBe('Press again to give the Go');
+			expect(go.getAttribute('aria-label')).toBe('Press again to give the Go #9');
+			expect(page.press('Escape')).toBe(true);
+			expect(go.textContent).toBe('Give the Go');
+			expect(page.doc.activeElement).toBe(go);
+			// with nothing asked, Escape is the page's again
+			expect(page.press('Escape')).toBe(false);
+			go.click();
+			page.tab('summary').focus();
+			expect(go.textContent).toBe('Give the Go');
+			expect(posts).toEqual([]);
+		});
+
+		it('hands the focus to the headline once the Go is on and the button is gone', async () => {
+			const { page, posts, go } = ready();
+			go.click();
+			go.click();
+			expect(posts).toEqual(['/fleet/giveGo?feature=9']);
+			// the button keeps the focus while the press is on its way
+			expect(go.getAttribute('aria-disabled')).toBe('true');
+			expect(page.doc.activeElement).toBe(go);
+			await vi.waitFor(() => {
+				expect(go.getAttribute('aria-disabled')).toBe('false');
+			});
+			goOn = true;
+			page.live();
+			expect(page.box()).toEqual({ headline: 'The Go is on', buttons: [] });
+			expect(page.doc.activeElement).toBe(page.one('#lb-status'));
 		});
 	});
 
