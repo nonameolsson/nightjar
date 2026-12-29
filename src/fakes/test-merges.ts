@@ -8,6 +8,8 @@ export class FakeTestMerges {
 	readonly conflicts = new Map<number, readonly string[]>();
 	// the pairs that clash, the lower number first
 	readonly clashes: (readonly [number, number])[] = [];
+	// the files a pair clashes in, by its numbers as `1-2`; a pair with none here clashes in `1-2.txt`
+	readonly clashFiles = new Map<string, readonly string[]>();
 	// each time it was asked: the numbers, and the answer of the last time it was given back
 	readonly asked: {
 		readonly numbers: readonly number[];
@@ -27,7 +29,10 @@ export class FakeTestMerges {
 			pulls: pulls.map((p) => ({ ...p, conflicts: this.conflicts.get(p.number) ?? [] })),
 			clashes: this.clashes
 				.filter((pair) => pair.every((n) => numbers.includes(n)))
-				.map((pair) => ({ pulls: pair, files: [`${pair.join('-')}.txt`] })),
+				.map((pair) => ({
+					pulls: pair,
+					files: this.clashFiles.get(pair.join('-')) ?? [`${pair.join('-')}.txt`]
+				})),
 			unread: []
 		});
 	};

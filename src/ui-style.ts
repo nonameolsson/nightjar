@@ -28,6 +28,7 @@ export const SHEETS = [
 	'settings', // the Settings page's form and its two lists
 	'logbook', // a Feature's Logbook page
 	'board', // the Board
+	'merge-order', // the Merge order, over the Board's Pull request cards and in the drawer
 	'today', // Today, and the run's notice
 	'fleet', // the Fleet
 	'map', // the map's and the Logbook's hues

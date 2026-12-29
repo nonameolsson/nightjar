@@ -86,6 +86,7 @@ const SCENARIOS = [
 	'measures',
 	'causes',
 	'blocked',
+	'merge-order',
 	'survey',
 	'not-building',
 	'settings-open',
@@ -2058,6 +2059,7 @@ if (
 	scenario === 'preflight-stopped' ||
 	scenario === 'causes' ||
 	scenario === 'blocked' ||
+	scenario === 'merge-order' ||
 	scenario === 'survey'
 ) {
 	file.doing({ kind: 'idle', nextPollAt: new Date(now.getTime() + 120_000).toISOString() });
@@ -2616,6 +2618,25 @@ if (scenario === 'blocked') {
 	await pull('471', 'Saved views', 340, 90, { head: branchFor('471', 'Saved views') });
 	await pull('560', 'Rename views', 341, 50);
 }
+// what git's test merges would say of the mock pull requests, as the mock repos have no branches to merge: #269's draft conflicts with main, in this file
+const testMerges = new FakeTestMerges();
+testMerges.conflicts.set(303, ['src/alerts/send.ts']);
+// `merge-order`: five pull requests in line for the Board's Merge order. #271's can go in any order, #570's and #571's clash with each other in three files, and #269's and #572's conflict with main, and with each other. #264's and #275's are open too and not in line, as one was handed back and the other has the Go.
+if (scenario === 'merge-order') {
+	for (const [id, title, number, minutes] of [
+		['570', 'Reports by month', 350, 90],
+		['571', 'Reports by team', 351, 70],
+		['572', 'Alert sounds', 352, 50]
+	] as const) {
+		tracker.add({ id, title, assignees: ['ann'] });
+		await pull(id, title, number, minutes, id === '572' ? { conflict: true } : {});
+	}
+	testMerges.conflicts.set(352, ['package.json', 'src/alerts/send.ts', 'src/settings/index.ts']);
+	testMerges.clashes.push([350, 351], [303, 352]);
+	testMerges.clashFiles
+		.set('350-351', ['docs/architecture.md', 'src/reports/list.ts', 'src/reports/query.ts'])
+		.set('303-352', ['src/alerts/rules.ts']);
+}
 // `wall`: its open drafts, and the Features merged over the last days, each with the Logbook line that names its pull request
 if (scenario === 'wall') {
 	const drafted = async (
@@ -2834,8 +2855,7 @@ const ui = await startUi({
 	port: get === undefined ? Number(process.env.PORT ?? UI_PORT) : 0,
 	// the Code host, read-only, as `nightjar ui` opens it from factory.json's codeHost
 	codeHost: () => Promise.resolve(codeHost),
-	// the test merges of the mock pull requests, as the mock repos have no branches for git to merge
-	testMergesIn: () => new FakeTestMerges().of,
+	testMergesIn: () => testMerges.of,
 	// Settings draws Repo settings as its form. Only the `settings-*` scenarios give the mock repo an origin: in the others a save says git's fault and opens nothing.
 	repoSettings: () => Promise.resolve(settings?.host ?? codeHost),
 	tracker: listsFrom(page),

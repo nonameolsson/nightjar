@@ -28,6 +28,7 @@ The **?** button on every view opens **How this works**, which explains that vie
 - **Your move**: each step in order, with Give the Go last. You can press Keep, Undo and Give the Go right there. What Nightjar does by itself is no step: [the Go's line says it](#what-the-drawer-leaves-to-nightjar). A Feature that is not in [Your move](#your-move) has another heading here: **Yours to start** on the Shelf, **Ready for your review** on a pull request, or **Nightjar's move**. In the Queue while Nightjar is off or stopped, it is **Start Nightjar**.
 - **[Failed Pull checks](#failed-pull-checks)**, when the draft's are red and no build is running on it.
 - **Open issues**: what the Review left, yours first, and who can fix each.
+- **[Merge order](#the-merge-order)**, when its pull request is in it: its place, and every file it clashes in.
 - **Where it is** and **The build**: how far the Feature has come, and what its last run took and cost.
 - **Tickets that would not build**, when there are any, with what each lacks.
 - **Spec**, **Tickets** and **Logbook**, folded.
@@ -187,6 +188,26 @@ The card leads with its Cause, what it stopped on and the Next step, then the bu
 ### A Pull request row
 
 The card shows the Feature, whether it is a draft, its worst fact from the Code host (see [the marks](#the-marks-of-a-pull-request)) and its age. The drawer has the rest.
+
+### The Merge order
+
+Each merge can give your other pull requests new conflicts. So when two or more could be merged, **Merge order** stands over the cards of Pull request and says which to merge first:
+
+- **In any order**: these clash with no other. Merge them when you like.
+- **Merge next**: merge this one first. Its line names each pull request it clashes with and the files, as in "clashes with #1036 in `docs/architecture.md`".
+- **Then**: the rest, numbered. Each line says what it waits for: the pull requests it clashes with, or its conflicts with your base branch.
+
+When every one of them conflicts with your base branch, there is nothing to merge yet. **Next in line** then names the first to resolve. With [`conflicts.enabled`](reference/factory-json.md#conflictsenabled) on, that is the draft [a Conflict fix](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in) looks at first.
+
+A line names two files at most, then "and 3 more". The Feature's drawer lists them all, under **Merge order**.
+
+**What is left out.** A Feature that was handed back to you, that is building or whose last build failed is not in the order. Nor is a pull request that Nightjar did not open. With fewer than two left, no order shows.
+
+The order is a suggestion, and it shows whether Conflict fixes are on or not. Nightjar works it out with git once a minute, and never merges a pull request itself. For how: [A Conflict fix](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in).
+
+**Merge order not known** means that git could not compare the branches. The line says why. The most common cause is a git older than 2.38: update it, and the order shows after the next read.
+
+### A handed-back pull request
 
 A Feature handed back with its pull request open stays here, since that is where you act ([ADR 0042](../adr/0042-a-handed-back-pull-request-says-so-on-its-row-and-in-waiting-on-you.md)). Its card leads with its Cause. The head of Waiting on you counts it, as in `+2 waiting on you, in Pull request`.
 

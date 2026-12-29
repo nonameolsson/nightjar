@@ -126,6 +126,14 @@ import {
 	marksOf,
 	type PullMark
 } from './ui-pull-facts.js';
+import {
+	mergeOrderHtml,
+	mergeOrderShown,
+	mergePlaceHtml,
+	type MergeOrderShown,
+	type PlacedPull,
+	type PullInLine
+} from './ui-merge-order.js';
 import { copyCommandForSession } from './session-copy.js';
 import { alsoWords, localTime, loginLimitWords, workWords } from './limit.js';
 import type { PoolLoginState } from './login-pause.js';
@@ -1507,6 +1515,8 @@ interface PullCard extends FeatureCard {
 	readonly back?: WaitingCard;
 	// set where its Feature's latest Build Failed after the draft opened (a Feedback round, a Pull-check fix that ended without an outcome): the Cause its Logbook recorded and why, so Today puts it in Your move as the Fleet counts it
 	readonly failed?: { readonly cause: Cause; readonly why: string | null };
+	// its place in the Merge order; absent for one that is not in line, and where there is no order to show
+	readonly inOrder?: PlacedPull;
 }
 // A pull request's state as a card shows it: what the Code host said of it while it is open, or `unsure` while the page knows it only from a Logbook
 interface PullState {
@@ -1761,6 +1771,8 @@ interface Features {
 	readonly trackerCannotList: boolean;
 	// the latest run first
 	readonly pull: readonly PullCard[];
+	// the Merge order of those in line; undefined with fewer than two, and before the first test merges
+	readonly mergeOrder: MergeOrderShown | undefined;
 	// those whose pull request merged in the last 7 days, newest first; `unavailable` when the Code host cannot say which merged, `unread` before it was read
 	readonly merged: readonly MergedCard[] | 'unavailable' | 'unread';
 	// newest update first; undefined while the Tracker has not been read
@@ -2306,6 +2318,31 @@ function features(
 	const newest = (a: FeatureCard, b: FeatureCard) =>
 		lastAt(b) - lastAt(a) || runs.indexOf(b.id) - runs.indexOf(a.id);
 	const shelf = shelfCards?.filter(standsIn('shelf'));
+	// the Tracker's list says which Features were handed back; without it, the Logbook's latest Build does
+	const handedBack = (id: string) =>
+		found === undefined || found.trackerCannotList
+			? view.latest?.get(id)?.state === 'handedBack'
+			: listedWaiting.has(id);
+	// in line: open on this repo's Code host, its Feature not handed back, and its latest Build not Failed; one that builds stands in Building
+	const inLine = pulls.flatMap((c): PullInLine[] => {
+		const open = code?.cache?.open.find((o) => o.url === c.url);
+		if (open === undefined || handedBack(c.id) || c.failed !== undefined) return [];
+		return [
+			{
+				number: open.id,
+				conflicting: open.conflict === true,
+				url: c.url,
+				feature: c.id,
+				...(c.title === undefined ? {} : { title: c.title })
+			}
+		];
+	});
+	const order = mergeOrderShown(inLine, code?.cache?.merges);
+	const places = new Map(order?.kind === 'order' ? order.pulls.map((p) => [p.feature, p]) : []);
+	const withPlace = (c: PullCard): PullCard => {
+		const inOrder = places.get(c.id);
+		return inOrder === undefined ? c : { ...c, inOrder };
+	};
 	// the Tracker counts its Shelf, which held those the rule moved off it, and lists at most SHELF_MAX of it
 	const total = shelved?.total ?? 0;
 	const moved = (shelfCards?.length ?? 0) - (shelf?.length ?? 0);
@@ -2317,7 +2354,8 @@ function features(
 			waiting: [...waiting.filter(standsIn('waiting')).map(placed), ...failed.sort(newest)],
 			waitingRead: found !== undefined,
 			trackerCannotList: found?.trackerCannotList ?? false,
-			pull: pulls.sort(newest),
+			pull: pulls.sort(newest).map(withPlace),
+			mergeOrder: order,
 			merged,
 			// the Tracker's order, newest update first, which its contract suite holds it to
 			shelf: shelf?.map(placed),
@@ -3356,7 +3394,8 @@ function underTheMove(
 	const lines = card.state === 'pull' ? card.open : card.pullState?.open;
 	const checks = failedChecksHtml(lines?.failing);
 	const waits = standing === 'waiting' || (card.state === 'pull' && asksOfYou(card));
-	return html`${checks}${issues}${trackHtml(stageOf(card, standing), waits, STANDING_WORDS)}${build}${conflictWorkLine(card.conflictWork)}`;
+	const place = mergePlaceHtml(card.state === 'pull' ? card.inOrder : undefined);
+	return html`${checks}${issues}${place}${trackHtml(stageOf(card, standing), waits, STANDING_WORDS)}${build}${conflictWorkLine(card.conflictWork)}`;
 }
 
 // What a pull request's Conflict fixes came to, on a line of its own; nothing when none ran
@@ -3700,7 +3739,7 @@ const STANDING_SENTENCES = {
 const STARTS_FOLDED: Standing = 'merged';
 
 // A Mat: its dot, name, count, for Pull request how many of its cards have each fact (by its mark), and fold control, the sentence, and its Features. The fold control is a button; its state is `aria-expanded`.
-// `also`: a line under the Mat's head, before its Features, as Waiting on you's count of those handed back that stand in Pull request
+// `also`: a line under the Mat's head, before its Features, as Waiting on you's count of those handed back that stand in Pull request, or Pull request's Merge order
 function group(
 	state: Standing,
 	count: number | null,
@@ -3889,7 +3928,8 @@ function board(view: FactoryView, all: Features, lists: Lists, links: Links): Ht
 			'pull',
 			all.pull.length,
 			pulls === '' ? none(html`none`) : pulls,
-			pullTally(all.pull, true)
+			pullTally(all.pull, true),
+			mergeOrderHtml(all.mergeOrder)
 		),
 		queue: group('queue', known ? (all.queue?.length ?? null) : null, queued),
 		shelf: group('shelf', shelfTally(all, lists), shelf),
