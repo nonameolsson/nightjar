@@ -1,5 +1,5 @@
 import { html } from './html.js';
-import { Script } from 'node:vm';
+import { createContext, runInContext, Script } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import {
 	arrowSvg,
@@ -100,11 +100,16 @@ describe('the drawing a map is made of', () => {
 	});
 
 	it('claims one name in the scope the page’s other scripts share', () => {
-		// what the script declares outside any function: its lines with no indent
+		// a page that starts its parts itself, and whose other script declares the names the map's script works with
+		const page = createContext({ document: { body: { dataset: { holdsParts: '' } } } });
 		const names = [
-			...MAP_SCRIPT.source.matchAll(/^(?:async )?(?:function|const|let|var|class) (\w+)/gm)
-		].map((m) => m[1]);
-		expect(names).toEqual(['startMap']);
+			...['mapChosen', 'mapView', 'mapLoop', 'mapEdge', 'mapReveal', 'mapSelect', 'mapClose'],
+			...['mapSay', 'mapShow', 'mapRestore', 'mapOpen', 'narrowLoop', 'mapHash']
+		];
+		runInContext(names.map((name) => `const ${name} = 'theirs';`).join('\n'), page);
+		runInContext(MAP_SCRIPT.source, page);
+		expect(runInContext('typeof startMap', page)).toBe('function');
+		expect(runInContext(`[${names.join()}].every((held) => held === 'theirs')`, page)).toBe(true);
 	});
 });
 

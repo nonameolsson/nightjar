@@ -3529,12 +3529,22 @@ function noBookWords(card: Card | undefined, elsewhere: string | undefined): Htm
 	return html`<p class="empty note">${why}</p>`;
 }
 
-// The Feature's Logbook as the factory's tabs draw it: each part as its own page does, worked out when the first of them is drawn, and its links to a place on that page leading to the place here (`placeHere`). Null where nothing is recorded and nothing builds.
+// What the page takes on a Feature of the Home repo and what the person did there, as its Logbook page is given them (`logbookShown`), so a question answered here is open on neither page
+interface TakesHere {
+	// left out where the page writes nothing to the Tracker
+	readonly actions: readonly FleetAction[] | undefined;
+	readonly goOn: boolean;
+	readonly canReply: boolean;
+	readonly sent: ReadonlyMap<string, SentReply>;
+}
+
+// The Feature's Logbook as the factory's tabs draw it: each part as its own page does, worked out when the first of them is drawn, and its links to a place on that page leading to the place here (`placeHere`). `takes` is null for a Feature of another repo, whose page takes nothing. Null where nothing is recorded and nothing builds.
 function openBook(
 	at: BookAt,
 	id: string,
 	tracker: TrackerLists | undefined,
-	ask: FactoryAsk
+	ask: FactoryAsk,
+	takes: TakesHere | null
 ): {
 	readonly tabs: OpenBook;
 	readonly book: LogbookView;
@@ -3550,12 +3560,12 @@ function openBook(
 			at.links,
 			undefined,
 			tracker,
-			undefined,
+			takes?.actions,
 			at.code,
-			false,
-			false,
-			undefined,
-			false,
+			takes?.goOn,
+			takes?.canReply,
+			takes?.sent,
+			takes !== null,
 			reviewFixRounds(at.root)
 		));
 	const here = (part: Html) =>
@@ -5461,7 +5471,16 @@ export function drawFactory(
 	const open = (id: string): OpenFeature | undefined => {
 		const card = cardsOf(all).find((c) => c.id === id);
 		const at = bookAt(id);
-		const read = at === null ? null : openBook(at, id, tracker, ask);
+		const takes: TakesHere | null =
+			at?.repo === null
+				? {
+						actions: fleet.actions === true ? offers(id) : undefined,
+						goOn: goes.has(id),
+						canReply: fleet.replies === true,
+						sent: repliesNow(root, id)
+					}
+				: null;
+		const read = at === null ? null : openBook(at, id, tracker, ask, takes);
 		const lacks =
 			read === null
 				? noBookWords(card, at === null ? elsewhere(id) : undefined)

@@ -4174,6 +4174,55 @@ describe('the tabs of the open Feature', () => {
 		).toBe(there);
 	});
 
+	it('counts a question whose pick was sent as answered in the Summary and on the Map, as the Logbook page does', async () => {
+		ran('1', [
+			...FOR_REVIEW.slice(0, -1),
+			{ kind: 'pullOpened', url: 'https://github.com/o/app/pull/1', created: true },
+			{
+				kind: 'handed',
+				to: 'human',
+				why: 'its Review still asks for changes',
+				cause: 'review',
+				open: [SIZE, NAME, LEAK]
+			}
+		]);
+		const lists = await read(tracker());
+		const said = () => {
+			const book = documentOf(
+				logbookMain(
+					readLogbook(root, '1'),
+					seen(),
+					links,
+					undefined,
+					lists,
+					['giveGo'],
+					undefined,
+					false,
+					true,
+					sentReplies(root, '1'),
+					true
+				)
+			);
+			return [
+				['summary', '.lb-story'],
+				['map', '.wf-loop']
+			].map(([tab = '', part = '']) => {
+				const page = factory(lists, undefined, `feature=1&tab=${tab}`, true, undefined, TAKES);
+				const here = wordsOf(panelOf(documentOf(page.page()))?.querySelector(part));
+				expect(here, tab).toBe(wordsOf(book.querySelector(`#lb-${tab} ${part}`)));
+				return here;
+			});
+		};
+		const [summary, map] = said();
+		expect(summary).toContain('Asked you 2 questions and left 1 Open issue.');
+		expect(map).toContain('2 questions');
+		picked('comment:1', 'B');
+		const [summaryAfter, mapAfter] = said();
+		expect(summaryAfter).toContain('Asked you 2 questions and left 1 Open issue, 1 answered.');
+		expect(mapAfter).toContain('1 question');
+		expect(mapAfter).not.toContain('2 questions');
+	});
+
 	it.each([1440, 960, 390])(
 		'scrolls the Map inside its own box at %i px, or lists its parts on a phone',
 		async (width) => {
