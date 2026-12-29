@@ -23,13 +23,25 @@ function withoutLabel(inlines: readonly Inline[]): readonly Inline[] {
 	return first?.kind === 'strong' && /[.!?]$/.test(prose([first]).trim()) ? rest : inlines;
 }
 
+// A list item may close with "See [Article](file.md).", which points on and is not one of its sentences, as src/handbook/terms.ts takes it off a definition.
+function withoutPointer(inlines: readonly Inline[]): readonly Inline[] {
+	const [before, link, end] = inlines.slice(-3);
+	return before?.kind === 'text' &&
+		/(?:^|\s)See $/.test(before.text) &&
+		link?.kind === 'link' &&
+		end?.kind === 'text' &&
+		end.text.trim() === '.'
+		? [...inlines.slice(0, -3), { ...before, text: before.text.replace(/\s*See $/, '') }]
+		: inlines;
+}
+
 function longParagraph(
 	kind: LongBlock['kind'],
 	line: number,
 	inlines: readonly Inline[]
 ): LongBlock[] {
 	const item = kind === 'list item';
-	const found = count(prose(item ? withoutLabel(inlines) : inlines));
+	const found = count(prose(item ? withoutPointer(withoutLabel(inlines)) : inlines));
 	return found > (item ? ITEM_LIMIT : PARAGRAPH_LIMIT)
 		? [{ line, kind, sentences: found, text: prose(inlines) }]
 		: [];
