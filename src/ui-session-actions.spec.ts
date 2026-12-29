@@ -303,7 +303,7 @@ describe('the Session page’s actions', () => {
 			const page = await get(`/sessions/${id}`);
 			expect(page).not.toContain('data-saction=');
 			expect(page).not.toContain('data-sresult');
-			expect(page).not.toContain('function sactClick');
+			expect(page).not.toContain('function startSessionActions');
 		}
 		// an ended Session's page then posts nothing, and connects only to this server, for each line's detail as it is selected
 		const ended = await fetch(`${base()}/sessions/s-2`);
@@ -317,7 +317,7 @@ describe('the Session page’s actions', () => {
 		expect(got.headers.get('content-security-policy')).toContain("connect-src 'self';");
 		const page = await got.text();
 		expect(page).toContain('<p class="fresult sresult" data-sresult role="status" hidden></p>');
-		expect(page).toContain('function sactClick');
+		expect(page).toContain('function startSessionActions');
 		// a running Session's page keeps the result outside the head its push draws again
 		const live = await get('/sessions/s-5');
 		expect(live).toMatch(
@@ -459,7 +459,7 @@ describe('the Session page’s header, drawn', () => {
 			'</span></h1><div class="sactions" role="group" aria-label="Actions on the Build of #2"><button type="button" class="fact go" data-saction="giveGo" data-starget="2" aria-label="Give the Go #2" title="Put the Go on the Feature so Nightjar builds it again">Give the Go</button> <button type="button" class="fact" data-saction="takeOver" data-starget="2" aria-label="Take over #2"'
 		);
 		expect(page).toContain('<p class="fresult sresult" data-sresult role="status" hidden></p>');
-		expect(page).toContain('function sactClick');
+		expect(page).toContain('function startSessionActions');
 	});
 
 	it('holds no button where none is offered, and neither result nor script where the page writes nothing', () => {
@@ -469,7 +469,7 @@ describe('the Session page’s header, drawn', () => {
 		const writesNothing = drawn();
 		expect(writesNothing).not.toContain('data-saction=');
 		expect(writesNothing).not.toContain('data-sresult');
-		expect(writesNothing).not.toContain('function sactClick');
+		expect(writesNothing).not.toContain('function startSessionActions');
 		// a Session of no Feature, as a Retro, holds none
 		expect(drawn(['giveGo'], { ...place, feature: null })).not.toContain('data-saction=');
 	});
@@ -554,17 +554,28 @@ describe('the actions on one Build', () => {
 
 // the page script's half: a press posts to the Fleet's write, and the header says how it went
 describe('the Session page’s script on a press', () => {
+	// what the script takes for an element of the page: a button where its data names an action
+	class StandIn {
+		textContent = '';
+		readonly attributes = new Map<string, string>();
+		constructor(readonly dataset: Record<string, string>) {}
+		setAttribute(name: string, value: string) {
+			this.attributes.set(name, value);
+		}
+		closest(sel: string) {
+			return sel === 'button[data-saction]' && 'saction' in this.dataset ? this : null;
+		}
+	}
+	interface Click {
+		readonly target: StandIn;
+		readonly detail: number;
+		readonly timeStamp: number;
+	}
 	function stage(answer: () => Promise<unknown>, action = 'giveGo', unsent = 0) {
 		const said: Record<string, string> = {};
 		const out = { hidden: true, textContent: '', dataset: said };
-		const pressed: Record<string, string> = { saction: action, starget: '3' };
-		const button = {
-			dataset: pressed,
-			textContent: '',
-			attributes: new Map<string, string>(),
-			setAttribute: (name: string, value: string) => button.attributes.set(name, value),
-			closest: (sel: string) => (sel === 'button[data-saction]' ? button : null)
-		};
+		const button = new StandIn({ saction: action, starget: '3' });
+		const heard: ((e: Click) => void)[] = [];
 		let drawn: (() => void) | null = null;
 		const posted: string[] = [];
 		const asked = { textContent: '' };
@@ -575,11 +586,14 @@ describe('the Session page’s script on a press', () => {
 			'li[data-state][data-pending="true"]': Array.from({ length: unsent }, () => button)
 		};
 		const context = createContext({
+			Element: StandIn,
 			document: {
 				activeElement: button,
 				querySelectorAll: (sel: string) => all[sel] ?? [],
 				querySelector: (sel: string) => all[sel]?.[0] ?? null,
-				addEventListener: () => undefined,
+				addEventListener: (name: string, then: (e: Click) => void) => {
+					if (name === 'click') heard.push(then);
+				},
 				getElementById: (id: string) =>
 					id === 'panels'
 						? {
@@ -597,16 +611,12 @@ describe('the Session page’s script on a press', () => {
 		runInContext(SESSION_ACTIONS_SCRIPT.source, context);
 		// a press by the keyboard unless the click has a count and a time, as a pointer's has
 		const once = async (click = { detail: 0, timeStamp: 0 }) => {
-			context['pressed'] = button;
-			context['click'] = click;
-			expect(runInContext('sactClick(pressed, click)', context)).toBe(true);
+			for (const then of heard) then({ target: button, ...click });
 			await new Promise((done) => setImmediate(done));
 			await new Promise((done) => setImmediate(done));
 		};
 		const elsewhere = () => {
-			context['pressed'] = { closest: () => null };
-			context['click'] = { detail: 1, timeStamp: 0 };
-			expect(runInContext('sactClick(pressed, click)', context)).toBe(false);
+			for (const then of heard) then({ target: new StandIn({}), detail: 1, timeStamp: 0 });
 		};
 		// a push draws the head again: the button is new, with the words the server gave it
 		const push = () => {
@@ -942,7 +952,7 @@ describe('the Feature page’s Give the Go', () => {
 			/<span class="lb-step"><span class="lb-after"><div class="sactions"[^>]*><button[^]*?<\/div><\/span><\/span><span class="lb-line">Once you have replied/
 		);
 		expect(settle).toContain('data-sresult');
-		expect(page).toContain('function sactClick');
+		expect(page).toContain('function startSessionActions');
 		// the page posts to itself, as the Session page's events do
 		expect(res.headers.get('content-security-policy')).toContain("connect-src 'self'");
 	});
@@ -1009,7 +1019,7 @@ describe('the Feature page’s Give the Go', () => {
 		expect(settle).toContain('Once you have replied');
 		expect(settle).not.toContain('<button');
 		expect(settle).not.toContain('data-sresult');
-		expect(page).not.toContain('function sactClick');
+		expect(page).not.toContain('function startSessionActions');
 	});
 });
 

@@ -217,6 +217,10 @@ describe('the Fleet over several repos', () => {
 		expect(book).toContain('out of budget');
 		expect(book).toContain(`data-events="/features/2/events?repo=contoso%2FFabrikam%2Fapi"`);
 		expect(await get('/features/2')).not.toContain('out of budget');
+		// its way back to the factory names the repo too
+		expect(await get(`${href}&from=factory`)).toContain(
+			'href="/factory?feature=2&#38;repo=contoso%2FFabrikam%2Fapi"'
+		);
 		const events = await fetch(
 			`http://127.0.0.1:${String(ui?.port)}/features/2/events?repo=contoso%2FFabrikam%2Fapi`
 		);

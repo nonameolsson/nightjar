@@ -210,7 +210,7 @@ function windowHtml(w: WallWindow, key: WallGroupKey, open: string | null, links
 	const body = html`<span class="fy-pane" aria-hidden="true">${fill}<i class="fy-mark"></i></span><span class="fy-no" aria-hidden="true">${escape(w.id === '' ? '?' : numberOf(w.id))}</span>${short}${figure}<span class="fy-cap">${escape(`${namedOf(w, links)}. ${w.state}${w.repo === undefined ? '' : `, in ${w.repo}`}`)}</span>`;
 	return w.id === ''
 		? html`<li><span class="fy-win" data-window="${key}">${body}</span></li>`
-		: html`<li><a class="fy-win" data-window="${key}" id="win-${escape(w.id)}" data-go href="${placeHref({ group: key, feature: w.id, tab: firstTabOf(w) })}"${current(w.id === open)}>${body}</a></li>`;
+		: html`<li><a class="fy-win" data-window="${key}" id="win-${escape(w.id)}" data-go href="${placeHref({ group: key, feature: w.id, repo: w.repo ?? null, tab: firstTabOf(w) })}"${current(w.id === open)}>${body}</a></li>`;
 }
 
 // The host whose list fills a group: the Code host says what merged, the Tracker the rest
@@ -241,6 +241,7 @@ function groupHtml(group: WallGroup, place: Place, shown: FactoryShown): Html {
 	const href = placeHref({
 		group: key,
 		feature: open,
+		repo: place.repo,
 		tab: place.tab,
 		part: place.part,
 		session: place.session?.id ?? null
@@ -263,7 +264,7 @@ function rowHtml(w: WallWindow, place: FactoryPlace, links: Links): Html {
 	const body = html`<span class="fy-title">${titleHtml(w)}</span> <span class="fy-of">${idSpan(w.id, links)} <span class="fy-state">${escape(w.cause ?? w.state)}</span>${repoSpan(w, links)}</span>${w.why === undefined ? html`` : html` <span class="fy-why">${escape(w.why)}</span>`}`;
 	return w.id === ''
 		? html`<li><div class="fy-row">${body}</div></li>`
-		: html`<li><a class="fy-row" id="row-${escape(w.id)}" data-go href="${placeHref({ group: place.group.key, feature: w.id, tab: firstTabOf(w), find: place.find })}"${current(w.id === place.feature)}>${body}</a></li>`;
+		: html`<li><a class="fy-row" id="row-${escape(w.id)}" data-go href="${placeHref({ group: place.group.key, feature: w.id, repo: w.repo ?? null, tab: firstTabOf(w), find: place.find })}"${current(w.id === place.feature)}>${body}</a></li>`;
 }
 
 function partHtml(part: ListPart, i: number, place: FactoryPlace, links: Links): Html {
@@ -356,7 +357,7 @@ function sideHtml(shown: FactoryShown, place: Place): Html {
 		leftOut <= 0
 			? (skipped ?? html``)
 			: html`<p class="fy-empty">${leftOutHtml(`and ${String(leftOut)} more on the Tracker`, links)}</p>`;
-	return html`<div class="fy-side"><form class="fy-find" role="search" action="${FACTORY_PATH}"><label for="find">Find a Feature</label><input type="search" id="find" name="find" value="${escape(find ?? '')}" placeholder="Title or number" autocomplete="off" spellcheck="false">${kept('group', group.key)}${feature === null ? html`` : kept('feature', feature)}${place.tab === null ? html`` : kept('tab', place.tab)}${place.session === null ? html`` : kept('session', place.session.id)}</form><p class="fy-keys"><kbd>j</kbd> and <kbd>k</kbd>, or the arrow keys outside the open Feature, step through the list.</p><section class="fy-list" id="list" tabindex="-1" aria-labelledby="list-name" data-group="${group.key}"><h2 id="list-name">${escape(name)}</h2>${body}${rest}</section></div>`;
+	return html`<div class="fy-side"><form class="fy-find" role="search" action="${FACTORY_PATH}"><label for="find">Find a Feature</label><input type="search" id="find" name="find" value="${escape(find ?? '')}" placeholder="Title or number" autocomplete="off" spellcheck="false">${kept('group', group.key)}${feature === null ? html`` : kept('feature', feature)}${place.repo === null ? html`` : kept('repo', place.repo)}${place.tab === null ? html`` : kept('tab', place.tab)}${place.session === null ? html`` : kept('session', place.session.id)}</form><p class="fy-keys"><kbd>j</kbd> and <kbd>k</kbd>, or the arrow keys outside the open Feature, step through the list.</p><section class="fy-list" id="list" tabindex="-1" aria-labelledby="list-name" data-group="${group.key}"><h2 id="list-name">${escape(name)}</h2>${body}${rest}</section></div>`;
 }
 
 // The open Feature's own pages: its issue on the Tracker and its pull request, each where it has one. Its Logbook is in the tabs under them.
@@ -447,7 +448,7 @@ function tabsOf(
 
 // The row of tabs and the open one's panel, the one part of the Logbook an event brings. Each tab is a link to its own address, so it opens in a new window too; the script moves between them by the usual tab pattern (src/browser/factory.ts). `lacks` stands under the row, where a person looks for a tab that is not there.
 function tabsHtml(tabs: readonly OpenTab[], open: OpenTab, place: Place, lacks: Html): Html {
-	const { group, feature, find } = place;
+	const { group, feature, repo, find } = place;
 	const tab = (t: OpenTab) => {
 		const on = t === open;
 		const name = t.name === 'yours' ? null : t.name;
@@ -456,9 +457,9 @@ function tabsHtml(tabs: readonly OpenTab[], open: OpenTab, place: Place, lacks: 
 			t.count === undefined
 				? html``
 				: html` <small>${t.count}<span class="sr"> ${t.count === 1 ? 'entry' : 'entries'}</span></small>`;
-		return html`<a role="tab" id="tab-${t.name}" data-tab="${t.name}" data-go href="${placeHref({ group: group.key, feature, tab: name, find })}" aria-selected="${on ? 'true' : 'false'}" tabindex="${on ? 0 : -1}"${on ? html` aria-controls="panel-${t.name}"` : html``}>${asks ? html`<i class="fy-asks" aria-hidden="true"></i>` : html``}<span data-text="${escape(t.label)}">${escape(t.label)}</span>${asks ? html` <small><span class="sr">: </span>asks you</small>` : html``}${count}</a>`;
+		return html`<a role="tab" id="tab-${t.name}" data-tab="${t.name}" data-go href="${placeHref({ group: group.key, feature, repo, tab: name, find })}" aria-selected="${on ? 'true' : 'false'}" tabindex="${on ? 0 : -1}"${on ? html` aria-controls="panel-${t.name}"` : html``}>${asks ? html`<i class="fy-asks" aria-hidden="true"></i>` : html``}<span data-text="${escape(t.label)}">${escape(t.label)}</span>${asks ? html` <small><span class="sr">: </span>asks you</small>` : html``}${count}</a>`;
 	};
-	const at = { group: group.key, feature, tab: place.tab, part: place.part, find };
+	const at = { group: group.key, feature, repo, tab: place.tab, part: place.part, find };
 	const here = (part: Html) => withSessions(part, (id, line) => sessionHere(at, id, line));
 	const body = here(open.body());
 	const under = here(lacks);
@@ -473,8 +474,8 @@ function sessionHtml(
 	place: Place,
 	filled: boolean
 ): Html {
-	const { group, feature, find } = place;
-	const tab = { group: group.key, feature, tab: place.tab, part: place.part, find };
+	const { group, feature, repo, find } = place;
+	const tab = { group: group.key, feature, repo, tab: place.tab, part: place.part, find };
 	const first = tabs[0];
 	const go =
 		!session.go || first === undefined || first === open
@@ -521,7 +522,7 @@ function doneHtml(wall: Wall, rest: boolean, listed: boolean, links: Links): Htm
 	const link = (w: WallWindow) =>
 		w.id === ''
 			? escape(namedOf(w, links))
-			: html`<a data-go href="${placeHref({ feature: w.id, tab: firstTabOf(w) })}">${escape(namedOf(w, links))}</a>`;
+			: html`<a data-go href="${placeHref({ feature: w.id, repo: w.repo ?? null, tab: firstTabOf(w) })}">${escape(namedOf(w, links))}</a>`;
 	const body =
 		parts.length === 0
 			? html`<p>Nothing is building, and no pull request is ready to read.${gap === null ? ' You can close this page.' : ''}</p>`
@@ -539,6 +540,8 @@ interface Place extends FactoryPlace {
 	readonly parts: OpenFeature | undefined;
 	readonly tabs: readonly OpenTab[];
 	readonly open: OpenTab | undefined;
+	// the repo the Feature is built in, where it is not the one the page started in
+	readonly repo: string | null;
 	readonly tab: FeatureTab | null;
 	readonly part: string | null;
 	readonly session: OpenSession | null;
@@ -558,13 +561,17 @@ function openAt(shown: FactoryShown, found: FactoryPlace): Place {
 	const tab = named ?? null;
 	const part = named === 'entries' || named === 'map' ? shown.ask.part : null;
 	const { group, find } = found;
-	const back = askQuery({ group: group.key, feature, tab, part, find }).slice(1);
+	// a Feature the page does not know yet may turn up in the repo its address names
+	const asked = feature === null ? null : shown.ask.repo;
+	const repo = window === undefined ? asked : (window.repo ?? null);
+	const back = askQuery({ group: group.key, feature, repo, tab, part, find }).slice(1);
 	return {
 		...found,
 		window,
 		parts,
 		tabs,
 		open,
+		repo,
 		tab,
 		part,
 		// a Session of a Feature the page does not know has no tabs to go back to
@@ -657,6 +664,7 @@ const addressOf = (place: Place | null, ask: FactoryAsk): Html =>
 				: {
 						group: place.group.key,
 						feature: place.feature,
+						repo: place.repo,
 						tab: place.tab,
 						part: place.part,
 						session: place.session?.id ?? null,

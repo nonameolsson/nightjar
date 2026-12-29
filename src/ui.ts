@@ -3569,7 +3569,9 @@ function openBook(
 			reviewFixRounds(at.root)
 		));
 	const here = (part: Html) =>
-		withPlaces(part, (name) => placeHere({ group: ask.group, feature: id, find: ask.find }, name));
+		withPlaces(part, (name) =>
+			placeHere({ group: ask.group, feature: id, repo: at.repo, find: ask.find }, name)
+		);
 	return {
 		tabs: {
 			entries: book.items.length,
@@ -5306,17 +5308,19 @@ function drawnFrom(
 	return { lists, all, repos, goes, links };
 }
 
-// The repo a Feature lives or builds in, where that is not the Home repo: its `**Repo:**` line's, as the Tracker's last read has it, else its id's
+// The repo a Feature lives or builds in, where that is not the Home repo: its `**Repo:**` line's, as the Tracker's last read has it; for one on none of those lists, as once it merged, the repo the page's address names with it (`asked`); else its id's
 function repoElsewhere(
 	home: string,
-	last: Upcoming | null | undefined
+	last: Upcoming | null | undefined,
+	asked: Pick<FactoryAsk, 'feature' | 'repo'>
 ): (id: string) => string | undefined {
 	const named = new Map([
 		...(last?.shelf?.features ?? []).map((f) => [f.id, repoNamed(f).repo] as const),
 		...[...(last?.queue ?? []), ...(last?.waiting ?? [])].map((f) => [f.id, f.repo] as const)
 	]);
 	return (id) => {
-		const repo = named.get(id) ?? repoOfItem(id);
+		const line = named.has(id) ? named.get(id) : id === asked.feature ? asked.repo : null;
+		const repo = line ?? repoOfItem(id);
 		return repo === null || sameRepo(repo, home) ? undefined : repo;
 	};
 }
@@ -5415,7 +5419,7 @@ export function drawFactory(
 		fleet
 	);
 	const home = homeNameOf(root, fleet);
-	const elsewhere = repoElsewhere(home, tracker?.last);
+	const elsewhere = repoElsewhere(home, tracker?.last, ask);
 	const wall = wallOf(all, askedOf(lists), elsewhere);
 	// where the Feature `id` has its Logbook; null for another repo no run has recorded
 	const bookAt = (id: string): BookAt | null => {
@@ -5460,7 +5464,10 @@ export function drawFactory(
 				last === undefined || redCheckOf(last) === undefined
 					? null
 					: {
-							link: placeHere({ group: ask.group, feature: id, find: ask.find }, RED_CHECK),
+							link: placeHere(
+								{ group: ask.group, feature: id, repo: at?.repo ?? null, find: ask.find },
+								RED_CHECK
+							),
 							branch: workBranchOf(last)
 						}
 		};
@@ -5549,11 +5556,28 @@ export function drawFactory(
 		const where = standsIn(at, followed, root, code, fleet);
 		if (where.feature !== feature) {
 			// a Session read under another Feature would say of this one what is not its own
-			const words =
-				where.feature === null
-					? html`It worked on no Feature. <a class="open" href="${sessionHref(id)}">Open it on its own page</a>`
-					: html`It worked on ${escape(namedId(where.feature, links))}, not on this Feature. <a class="open" data-go href="${FACTORY_PATH}${escape(askQuery({ feature: where.feature, session: id }))}">Open it in ${escape(namedId(where.feature, links))}</a>`;
-			return none(sessionHeading(id), words);
+			if (where.feature !== null) {
+				const named = escape(namedId(where.feature, links));
+				const there = askQuery({
+					feature: where.feature,
+					repo: where.home ? null : where.repo,
+					session: id
+				});
+				return none(
+					sessionHeading(id),
+					html`It worked on ${named}, not on this Feature. <a class="open" data-go href="${FACTORY_PATH}${escape(there)}">Open it in ${named}</a>`
+				);
+			}
+			// only a Retro or a Survey is known to work on none: a Session whose run was killed before its ledger line names nothing
+			const kind = followed.session.runs.at(-1)?.kind;
+			const why =
+				kind !== undefined && onNoFeature(kind)
+					? 'It worked on no Feature.'
+					: 'Which Feature it worked on is not known, as nothing on this machine recorded it.';
+			return none(
+				sessionHeading(id),
+				html`${why} <a class="open" href="${sessionHref(id)}">Open it on its own page</a>`
+			);
 		}
 		const live = followed.state === 'going';
 		const env = fleet.env ?? process.env;
@@ -8682,7 +8706,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 							...links,
 							back: {
 								text: 'Factory',
-								href: `${FACTORY_PATH}?feature=${encodeURIComponent(id)}`
+								href: `${FACTORY_PATH}${askQuery({ feature: id, repo })}`
 							}
 						}
 					: links;

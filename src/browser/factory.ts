@@ -57,7 +57,7 @@
 	// an address of these values, in the order the server writes one
 	const addressOf = (valueOf: (key: string) => string | null | undefined) => {
 		const to = new URLSearchParams();
-		for (const key of ['group', 'feature', 'tab', 'part', 'session', 'line', 'find']) {
+		for (const key of ['group', 'feature', 'repo', 'tab', 'part', 'session', 'line', 'find']) {
 			const value = valueOf(key);
 			if (value) to.set(key, value);
 		}
@@ -78,6 +78,11 @@
 		const from = new URLSearchParams(query);
 		return addressOf((key) => (key === 'session' ? session : from.get(key)));
 	};
+	// the repo the address names with this Feature, where it is built in another than the page's own
+	const repoOf = (feature: string | undefined) => {
+		const now = new URLSearchParams(at);
+		return now.get('feature') === feature ? now.get('repo') : null;
+	};
 	// the same list with this Feature open, or none; the Feature on the page keeps its tab
 	const withFeature = (query: string, feature?: string) => {
 		const from = new URLSearchParams(query);
@@ -85,6 +90,7 @@
 		const kept = feature !== undefined && now.get('feature') === feature;
 		return addressOf((key) => {
 			if (key === 'feature') return feature;
+			if (key === 'repo') return repoOf(feature);
 			if (key === 'tab' || key === 'part') return kept ? now.get(key) : null;
 			if (key === 'session' || key === 'line') return null;
 			return from.get(key);
@@ -342,7 +348,9 @@
 		if (did === null) return;
 		const { action, target, before, named, after } = did;
 		const link = document.createElement('a');
-		link.href = `${location.pathname}?${new URLSearchParams({ feature: target }).toString()}`;
+		link.href =
+			location.pathname +
+			addressOf((key) => (key === 'feature' ? target : key === 'repo' ? repoOf(target) : null));
 		link.dataset.go = '';
 		link.textContent = named;
 		const words = document.createElement('span');

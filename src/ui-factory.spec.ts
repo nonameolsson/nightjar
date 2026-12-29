@@ -436,6 +436,7 @@ describe('the factory', () => {
 			ask: {
 				group: null,
 				feature: null,
+				repo: null,
 				tab: null,
 				part: null,
 				session: null,
@@ -2650,6 +2651,40 @@ describe('the script of the factory', () => {
 			);
 			await page.close();
 		});
+
+		it('keeps a Feature of another repo open as it merges, and its repo in every address the script writes', async () => {
+			const other = mkdtempSync(join(tmpdir(), 'nightjar-factory-other-'));
+			try {
+				logged('12', [], other);
+				const t = new FakeTracker('ann', () => at).add({
+					id: '12',
+					title: 'Billing',
+					assignees: ['ann'],
+					signals: ['human'],
+					body: repoLine('o/other')
+				});
+				let lists = await read(t);
+				const page = open(
+					(query) =>
+						factory(lists, undefined, query, true, undefined, {
+							repos: [{ name: 'o/other', root: other }]
+						}),
+					'?feature=12'
+				);
+				expect(page.address()).toBe('?group=yours&feature=12&repo=o%2Fother');
+				page.press('tab-entries');
+				lists = await read(new FakeTracker('ann', () => at));
+				page.event();
+				expect(page.address()).toBe('?group=yours&feature=12&repo=o%2Fother&tab=entries');
+				expect(page.doc.getElementById('panel-entries')).not.toBeNull();
+				expect(page.doc.querySelector('#fy-did a')?.getAttribute('href')).toBe(
+					'/factory?feature=12&repo=o%2Fother'
+				);
+				await page.close();
+			} finally {
+				rmSync(other, { recursive: true, force: true });
+			}
+		});
 	});
 
 	describe('the Map of the open Feature', () => {
@@ -4472,11 +4507,53 @@ describe('the tabs of the open Feature', () => {
 			const hrefs = [...documentOf(summary.page()).querySelectorAll('.lb-story a')].map((a) =>
 				a.getAttribute('href')
 			);
-			expect(hrefs).toContain('/factory?feature=12&tab=map&part=part-3');
+			expect(hrefs).toContain('/factory?feature=12&repo=o%2Fother&tab=map&part=part-3');
 			const map = factory(theirs, undefined, 'feature=12&tab=map', true, undefined, { repos });
 			expect(wordsOf(documentOf(map.page()).getElementById('part-3'))).toContain(
 				'Draft pull request'
 			);
+		} finally {
+			rmSync(other, { recursive: true, force: true });
+		}
+	});
+
+	it('keeps the repo a `**Repo:**` line names in the address, which opens the Feature from there once no list names it', async () => {
+		const other = mkdtempSync(join(tmpdir(), 'nightjar-factory-other-'));
+		try {
+			logged('12', [], other);
+			const repos = [{ name: 'o/other', root: other }];
+			const t = new FakeTracker('ann', () => at).add({
+				id: '12',
+				title: 'Billing',
+				assignees: ['ann'],
+				body: repoLine('o/other')
+			});
+			const pageOf = (lists: TrackerLists, query: string) =>
+				documentOf(factory(lists, undefined, query, true, undefined, { repos }).page());
+			const wall = pageOf(await read(t), 'group=shelf');
+			const window = wall.getElementById('win-12')?.getAttribute('href');
+			expect(window).toBe('/factory?group=shelf&feature=12&repo=o%2Fother&tab=summary');
+
+			// merged since, so the Tracker lists it no more
+			const merged = await read(tracker());
+			const doc = pageOf(merged, window?.split('?')[1] ?? '');
+			expect(doc.getElementById('win-12')).toBeNull();
+			expect(tabsOf(doc)).toEqual(['> Summary', 'Map', 'Entries', 'Details']);
+			expect(wordsOf(doc.querySelector('#open .fy-in'))).toBe('o/other');
+			// every way on from it keeps the repo
+			const query = '?group=shelf&feature=12&repo=o%2Fother';
+			expect(doc.getElementById('work')?.getAttribute('data-at')).toBe(`${query}&tab=summary`);
+			expect(doc.getElementById('name-queue')?.getAttribute('href')).toBe(
+				'/factory?group=queue&feature=12&repo=o%2Fother&tab=summary'
+			);
+			const entries = doc.getElementById('tab-entries')?.getAttribute('href');
+			expect(entries).toBe(`/factory${query}&tab=entries`);
+			expect(wordsOf(panelOf(pageOf(merged, `${query}&tab=entries`)))).toContain(
+				'src/a.spec.ts is red'
+			);
+			// a repo no run recorded is read from nowhere
+			const gone = pageOf(merged, 'feature=12&repo=o/gone');
+			expect(openOf(gone).heading).toBe('The page does not know Feature #12');
 		} finally {
 			rmSync(other, { recursive: true, force: true });
 		}

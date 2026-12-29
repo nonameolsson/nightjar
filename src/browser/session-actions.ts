@@ -1,7 +1,5 @@
 // The Session page's half of the Fleet's actions (`sessionActionsHtml` in src/ui-session-actions.ts), run inside the element it is given: a press posts the action to the page's own server after a second press, as on the Fleet (SACT_ASK), and the result says how it went. The Session page and the Logbook page start it over the whole page, at the foot of this file; a page that starts its parts itself says so (`data-holds-parts` on its body).
 interface ActionsPart {
-	// a click anywhere: on an action it arms or posts it, and anywhere else it calls off a press waiting for its second; true when it was an action
-	readonly click: (el: Element | null, e: Pick<MouseEvent, 'detail' | 'timeStamp'>) => boolean;
 	readonly stop: () => void;
 }
 
@@ -115,23 +113,20 @@ function startSessionActions(
 		sactArmed = null;
 		sactShow();
 	}
-	function sactPress(
-		act: HTMLElement | null,
-		e: Pick<MouseEvent, 'detail' | 'timeStamp'>
-	): boolean {
+	// a click anywhere: on an action (`act`) it arms or posts it, and anywhere else it calls off a press waiting for its second
+	function sactPress(act: HTMLElement | null, e: MouseEvent): void {
 		const action = act ? (act.dataset.saction ?? null) : null;
 		const confirmed = sactArmed !== null && sactArmed === action;
 		// a double-click is one press: its second click leaves the button asking. The keyboard's click has no count (`detail` 0), so its second press always stands.
 		if (confirmed && (e.detail > 1 || (e.detail > 0 && e.timeStamp - sactArmedAt < SACT_SETTLE_MS)))
-			return true;
+			return;
 		sactDisarm();
-		if (!act || sactBusy) return false;
+		if (!act || sactBusy) return;
 		if (action !== null && SACT_ASK[action] && !confirmed) {
 			sactArmed = action;
 			sactArmedAt = e.timeStamp;
 			sactShow();
 		} else void sactAct(act);
-		return true;
 	}
 	// A push drew the head again: what a press waits for and said is put back, and where the button the person pressed is gone the focus goes to the headline that took its place, not to the top of the page
 	function sactDrawn(): void {
@@ -181,7 +176,6 @@ function startSessionActions(
 	redrawn?.addEventListener('head-drawn', sactDrawn, { signal });
 
 	const part: ActionsPart = {
-		click: (el, e) => sactPress(el ? el.closest<HTMLElement>(SACT_BUTTONS) : null, e),
 		stop: () => {
 			isStopped = true;
 			ended?.abort();
@@ -201,8 +195,3 @@ startSessionActions.started = new WeakMap<object, ActionsPart>();
 
 if (document.querySelector('body[data-holds-parts]') === null)
 	startSessionActions(document, document.getElementById('panels'));
-
-// a click by its button, for a caller with no event to dispatch, on a page the buttons run over the whole of; its spec presses through it
-function sactClick(el: Element | null, e: Pick<MouseEvent, 'detail' | 'timeStamp'>): boolean {
-	return startSessionActions.started.get(document)?.click(el, e) ?? false;
-}

@@ -397,6 +397,7 @@ describe('the place an address opens', () => {
 		const wanted = {
 			group: 'pull',
 			feature: 'o/other#12',
+			repo: 'o/other',
 			tab: 'entries',
 			part: 'build-2',
 			find: 'a & b "c"',

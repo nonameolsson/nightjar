@@ -348,6 +348,8 @@ export const firstTabOf = (w: WallWindow): FeatureTab | null =>
 export interface FactoryAsk {
 	readonly group: WallGroupKey | null;
 	readonly feature: string | null;
+	// the repo that Feature is built in, where it is not the one the page started in: once the Feature leaves the Tracker's lists, as a merged one does, only its address still says so
+	readonly repo: string | null;
 	// the open Feature's tab, and the place in it to go to, by its id: a Build among the Entries (`build-2`), or the part, Review round or Review fix that is open on the Map (`part-3`)
 	readonly tab: FeatureTab | null;
 	readonly part: string | null;
@@ -367,6 +369,7 @@ const wordsIn = (raw: string | null): string | null => {
 export const factoryAsk = (search: URLSearchParams): FactoryAsk => ({
 	group: wallGroupOf(search.get('group')),
 	feature: wordsIn(search.get('feature')),
+	repo: wordsIn(search.get('repo')),
 	tab: FEATURE_TABS.find((name) => name === search.get('tab')) ?? null,
 	part: /^[a-z][a-z0-9-]{0,60}$/.exec(search.get('part') ?? '')?.[0] ?? null,
 	// one that is no Session's id is kept, so the page says that it names none
@@ -381,7 +384,8 @@ export const factoryAsk = (search: URLSearchParams): FactoryAsk => ({
 // The query that asks for it, which `factoryAsk` reads back. `line` is the chosen line of the open Session (`call-3`), which the page's script alone reads: the server draws every line.
 export function askQuery(ask: Partial<FactoryAsk> & { readonly line?: string | null }): string {
 	const query = new URLSearchParams();
-	for (const key of ['group', 'feature', 'tab', 'part', 'session', 'line', 'find'] as const) {
+	const keys = ['group', 'feature', 'repo', 'tab', 'part', 'session', 'line', 'find'] as const;
+	for (const key of keys) {
 		const value = ask[key];
 		if (value != null) query.set(key, value);
 	}

@@ -73,7 +73,7 @@ const spent = (
 		where = root
 	}: {
 		feature?: string;
-		step?: 'build' | 'fix';
+		step?: 'build' | 'fix' | 'retro';
 		outcome?: string;
 		where?: string;
 	} = {}
@@ -278,6 +278,22 @@ describe('a Session open in the factory, at its address', () => {
 		expect(doc.querySelector('#session .tx-timeline')).toBeNull();
 	});
 
+	it('says that a Retro worked on no Feature, and of a Session nothing names a Feature for that it is not known', async () => {
+		built();
+		transcribe('looked-back', FIRST);
+		spent('looked-back', 20, 5, { step: 'retro' });
+		// its run was killed before the ledger had a line of it
+		transcribe('killed', FIRST);
+		for (const [id, why] of [
+			['looked-back', 'It worked on no Feature.'],
+			['killed', 'Which Feature it worked on is not known, as nothing on this machine recorded it.']
+		] as const) {
+			const place = (await pageAt(`feature=1&session=${id}`)).getElementById('session');
+			expect(wordsOf(place)).toBe(`Session ${id}${why} Open it on its own page`);
+			expect(place?.querySelector('a')?.getAttribute('href')).toBe(`/sessions/${id}`);
+		}
+	});
+
 	it('reads a Session of a Feature built in another repo from there', async () => {
 		const other = mkdtempSync(join(tmpdir(), 'nightjar-other-'));
 		fileLogbook(other).write({
@@ -291,11 +307,15 @@ describe('a Session open in the factory, at its address', () => {
 		});
 		spent('far', 30, 5, { feature: 'o/other#12', where: other });
 		transcribe('far', [words('Over here')], other);
-		const doc = await pageAt(`feature=${encodeURIComponent('o/other#12')}&session=far`, {
-			repos: [{ name: 'o/other', root: other }]
-		});
+		const repos = [{ name: 'o/other', root: other }];
+		const doc = await pageAt(`feature=${encodeURIComponent('o/other#12')}&session=far`, { repos });
 		expect(wordsOf(doc.getElementById('session'))).toContain('Over here');
 		expect(wordsOf(doc.getElementById('session-back'))).toBe('Back to Summary');
+		// under another Feature, the link to its own names the repo too
+		const away = await pageAt('feature=1&session=far', { repos });
+		expect(away.querySelector('#session a')?.getAttribute('href')).toBe(
+			'/factory?feature=o%2Fother%2312&repo=o%2Fother&session=far'
+		);
 		rmSync(other, { recursive: true, force: true });
 	});
 
