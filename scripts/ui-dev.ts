@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { FakeTracker } from '../src/fakes/tracker.js';
 import { FakeCodeHost } from '../src/fakes/code-host.js';
+import { FakeTestMerges } from '../src/fakes/test-merges.js';
 import { featureMarker } from '../src/build.js';
 import { branchFor, ticketCommitMessage } from '../src/worktree.js';
 import { fileSpend, record } from '../src/ledger.js';
@@ -2833,6 +2834,8 @@ const ui = await startUi({
 	port: get === undefined ? Number(process.env.PORT ?? UI_PORT) : 0,
 	// the Code host, read-only, as `nightjar ui` opens it from factory.json's codeHost
 	codeHost: () => Promise.resolve(codeHost),
+	// the test merges of the mock pull requests, as the mock repos have no branches for git to merge
+	testMergesIn: () => new FakeTestMerges().of,
 	// Settings draws Repo settings as its form. Only the `settings-*` scenarios give the mock repo an origin: in the others a save says git's fault and opens nothing.
 	repoSettings: () => Promise.resolve(settings?.host ?? codeHost),
 	tracker: listsFrom(page),

@@ -1,4 +1,4 @@
-// What `nightjar ui` reads of the Code host for the Pull request and Merged Standings (docs/adr/0014): Nightjar's own open pull requests, read-only, whether a pull request that left that list merged, and the picks on the questions a hand-back holds the Go for (docs/adr/0066). The answers are kept in .factory/pulls.json, so a merged pull request is asked about once and the page still knows it after a restart.
+// What `nightjar ui` reads of the Code host for the Pull request and Merged Standings (docs/adr/0014): Nightjar's own open pull requests, read-only, whether a pull request that left that list merged, and the picks on the questions a hand-back holds the Go for (docs/adr/0066). The answers are kept in .factory/pulls.json, so a merged pull request is asked about once and the page still knows it after a restart. Git's test merges of the open ones are kept there too, so the page can draw a Merge order with no run going.
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
@@ -14,10 +14,12 @@ import { newRequest } from './feedback-round.js';
 import { everyLogbook } from './logbook-reader.js';
 import { pullOfUrl } from './measures-cache.js';
 import { hasTrailer, markPublishable, publishedByNightjar, publishMarkOf } from './publish.js';
+import type { TestMergesOf } from './queue.js';
 import { why } from './say.js';
 import { MERGED_DAYS, draftOf, draftsOf, type History, type PullFact } from './standing.js';
 import { handedSteps } from './step-ticks.js';
 import { personsOf } from './step-words.js';
+import type { PullBranch } from './test-merges.js';
 import { TRACKER_EVERY_MS } from './ui-tracker.js';
 
 // The Code host as the page holds it for this: reads only. `nightjarDrafts` says which open pull requests are drafts, how their Pull checks stand and whether they conflict; `conflicts` says the last of one it leaves out, as a person marked it ready; `pullState` says whether one that left the open list merged; `questions` which of the person's issues have a pick.
@@ -61,6 +63,24 @@ const OpenSchema = z.object({
 	picked: z.array(z.string()).optional()
 });
 
+const FilesSchema = z.array(z.string()).readonly();
+
+// What git's test merges last answered of the open pull requests (`testMerges` in src/test-merges.ts), or its fault and when
+const MergesSchema = z.discriminatedUnion('kind', [
+	z.object({
+		kind: z.literal('merges'),
+		tips: z.object({ base: z.string(), branches: z.record(z.string(), z.string()) }),
+		pulls: z
+			.array(z.object({ number: z.number(), branch: z.string(), conflicts: FilesSchema }))
+			.readonly(),
+		clashes: z
+			.array(z.object({ pulls: z.tuple([z.number(), z.number()]).readonly(), files: FilesSchema }))
+			.readonly(),
+		unread: z.array(z.number()).readonly()
+	}),
+	z.object({ kind: z.literal('fault'), reason: z.string(), at: z.string() })
+]);
+
 const CacheSchema = z.object({
 	// when the open list was last read
 	readAt: z.string(),
@@ -87,7 +107,9 @@ const CacheSchema = z.object({
 		})
 	),
 	// why the last read failed, and when; the lists above are those of the last read that went well
-	fault: z.object({ at: z.string(), why: z.string() }).optional()
+	fault: z.object({ at: z.string(), why: z.string() }).optional(),
+	// absent with fewer than two open pull requests, and where the page runs no test merges
+	merges: MergesSchema.optional()
 });
 
 export type OpenFact = z.infer<typeof OpenSchema>;
@@ -194,7 +216,7 @@ export function loggedAsks(root: string): Map<string, string[]> {
 export const pickedOnCodeHost = (view: PullsView | undefined, feature: string): string[] =>
 	view?.cache?.open.flatMap((p) => (p.feature === feature ? (p.picked ?? []) : [])) ?? [];
 
-// What one read of the Code host gives: the open list, whether each of the person's pull requests conflicts, the picks on the questions of `asks` and, for each pull request that left the list, whether it merged, asked once. Throws when the open list cannot be read, so the caller keeps the last. A pull request the Code host fails on stays unsettled and is asked again at the next read; its fault comes back in `fault`.
+// What one read of the Code host gives: the open list and each one's head branch, whether each of the person's pull requests conflicts, the picks on the questions of `asks` and, for each pull request that left the list, whether it merged, asked once. Throws when the open list cannot be read, so the caller keeps the last. A pull request the Code host fails on stays unsettled and is asked again at the next read; its fault comes back in `fault`.
 export async function readCodeHost(o: {
 	readonly codeHost: CodeHostReader;
 	readonly before: PullsCache | null;
@@ -205,7 +227,7 @@ export async function readCodeHost(o: {
 	readonly now: Date;
 	// the questions each Feature's hand-back waits on (`loggedAsks`); left out, the page asks of none
 	readonly asks?: ReadonlyMap<string, readonly string[]>;
-}): Promise<{ cache: PullsCache; fault?: string }> {
+}): Promise<{ cache: PullsCache; branches: readonly PullBranch[]; fault?: string }> {
 	const { codeHost, before, logged, onLists, now, asks } = o;
 	if (codeHost.openPulls === undefined)
 		throw new Error('this Code host does not list pull requests');
@@ -300,8 +322,26 @@ export async function readCodeHost(o: {
 	fault ??= naming;
 	return {
 		cache: { readAt: now.toISOString(), open, unsettled, settled },
+		branches: pulls.map((p) => ({ number: p.pull.id, branch: p.branch })),
 		...(fault === undefined ? {} : { fault })
 	};
+}
+
+// What the file keeps of the test merges of the open pull requests on `branches`: none, with no git run, when there are fewer than two. A fault takes the place of the earlier test merges, so no order is drawn from old branches; a throw is one too, as the open list just read is still to be kept.
+async function testedMerges(
+	testMerges: TestMergesOf,
+	branches: readonly PullBranch[],
+	before: PullsCache['merges'],
+	at: Date
+): Promise<PullsCache['merges']> {
+	if (branches.length < 2) return undefined;
+	const faulted = (reason: string) => ({ kind: 'fault' as const, reason, at: at.toISOString() });
+	try {
+		const answer = await testMerges(branches, before);
+		return answer.kind === 'fault' ? faulted(answer.reason) : answer;
+	} catch (fault) {
+		return faulted(why(fault));
+	}
 }
 
 // A merged pull request of the person's that settled before the page kept titles, and that Merged still shows: asked once more for its title, so its card names its Feature. One the Code host gives no title for keeps an empty one, and is not asked again. Returns the first fault.
@@ -425,6 +465,8 @@ export interface PullsWatchOptions {
 	readonly codeHost: () => Promise<CodeHostReader | undefined>;
 	// the Features on the person's Tracker lists at the last Tracker read, whose pull requests are the person's; left out, the page knows none
 	readonly onLists?: () => ReadonlySet<string>;
+	// git's test merges of the repo's open pull requests, made after each read that went well; left out, no git runs and the file keeps none
+	readonly testMerges?: TestMergesOf;
 	// told after each look
 	readonly changed: () => void;
 	readonly every?: (ms: number, tick: () => void) => () => void;
@@ -470,7 +512,7 @@ export function watchPulls(o: PullsWatchOptions): PullsWatch {
 		const path = pullsPath(o.root);
 		const before = readPulls(path);
 		try {
-			const { cache, fault } = await readCodeHost({
+			const { cache, branches, fault } = await readCodeHost({
 				codeHost,
 				before,
 				logged: loggedPulls(o.root),
@@ -478,10 +520,15 @@ export function watchPulls(o: PullsWatchOptions): PullsWatch {
 				now: at,
 				...(codeHost.questions === undefined ? {} : { asks: loggedAsks(o.root) })
 			});
-			writePulls(
-				path,
-				fault === undefined ? cache : { ...cache, fault: { at: at.toISOString(), why: fault } }
-			);
+			const merges =
+				o.testMerges === undefined
+					? undefined
+					: await testedMerges(o.testMerges, branches, before?.merges, at);
+			writePulls(path, {
+				...cache,
+				...(fault === undefined ? {} : { fault: { at: at.toISOString(), why: fault } }),
+				...(merges === undefined ? {} : { merges })
+			});
 		} catch (fault) {
 			const failed = { at: at.toISOString(), why: why(fault) };
 			// keep what was read before, and say why the lists are old; with nothing before, the page says it without a file

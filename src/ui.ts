@@ -8,6 +8,9 @@ import type { Remote } from './case-file-remote.js';
 import { gatherCaseFile, renderCaseFile } from './case-file.js';
 import { watchFactory } from './factory-watch.js';
 import type { Env } from './git.js';
+import type { TestMergesOf } from './queue.js';
+import { testMerges } from './test-merges.js';
+import { defaultBranch } from './worktree.js';
 import { lastRepo, ledgerPath, readEntries } from './ledger.js';
 import { localDay, onNoFeature, sessionEndOf, type Entry } from './spend.js';
 import { inProject, namesRepo, repoOfItem, sameRepo } from './repo-line.js';
@@ -511,6 +514,8 @@ export interface UiOptions {
 	readonly codeHost?: () => Promise<CodeHostReader | undefined>;
 	// the Code host of another repo the person's runs build in, by its recorded name, read as `codeHost` is and kept in that repo's .factory/, so its Features on the Fleet read Pull request and Merged; left out, or undefined for a repo, the Fleet knows its pull requests only from its Logbook
 	readonly codeHostOf?: (repo: string) => Promise<CodeHostReader | undefined>;
+	// the test merges of the open pull requests of the repo at `root`, the Home repo's and each other's, made after each read of its Code host; git's own unless a spec passes a stand-in
+	readonly testMergesIn?: (root: string) => TestMergesOf;
 	// calls `read` every `ms` and gives back how to stop; setInterval unless a spec passes its own
 	readonly every?: (ms: number, read: () => void) => () => void;
 	// the repos the person's runs build in (~/.nightjar/repos.json), read again for each drawing, so a repo a run fetched shows at once; the Fleet lists the Builds of each beside the Home repo's `root`. Left out, the Fleet lists `root` alone.
@@ -6806,7 +6811,18 @@ function featuresListed(last: Upcoming | null): Set<string> {
 	return new Set(ids);
 }
 
+// Git's own test merges of the repo at `root`, against the branch its origin's HEAD names, `main` when it names none, as a run takes it. The name is read once, so a later look where no branch moved runs only `git ls-remote`.
+function gitTestMerges(root: string, env: Env): TestMergesOf {
+	let base: Promise<string> | undefined;
+	return async (pulls, before) => {
+		base ??= defaultBranch(root, env).then((branch) => branch ?? 'main');
+		return testMerges(root, await base, pulls, env, before);
+	};
+}
+
 export function startUi(o: UiOptions): Promise<Ui> {
+	const testMergesIn =
+		o.testMergesIn ?? ((root: string) => gitTestMerges(root, o.env ?? process.env));
 	const origin = originOf(o.root);
 	// each other repo's origin remote, read once, as the Home repo's is; its factory.json is read again on each drawing
 	const origins = new Map<string, string | null>();
@@ -6870,6 +6886,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			: watchPulls({
 					root: o.root,
 					codeHost,
+					testMerges: testMergesIn(o.root),
 					onLists: () => featuresListed(tracker?.lists().last ?? null),
 					changed: () => redraws.changed(),
 					...(o.every === undefined ? {} : { every: o.every }),
@@ -6912,6 +6929,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 						watch = watchPulls({
 							root: at,
 							codeHost: () => codeHostOf(name),
+							testMerges: testMergesIn(at),
 							onLists: () => featuresListed(tracker?.lists().last ?? null),
 							changed: () => redraws.changed(),
 							...(o.every === undefined ? {} : { every: o.every }),
