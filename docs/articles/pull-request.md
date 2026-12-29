@@ -20,7 +20,10 @@ Start with **Your move**, what the build left for you to do. Then read **Check t
 4. **Check these choices**, each Ticket's [Assumptions](learn/one-build.md#assumptions-where-the-agent-guessed).
 5. **Tests no Ticket asked to change**, each existing test the branch edits or deletes unasked. It stops nothing, so check that each one still tests what it did.
 6. **The Workflow**, when the Feature ran one: how each Step ended, and [what it left for you](workflows.md#see-what-a-step-left-for-you).
-7. **The Review**, when it is on: its last summary and the acceptance criteria. **Still open** lists the issues left, and **Settled** those you picked a Choice on; the rest is folded under **Review history**.
+7. **The Review**, when it is on: its last summary and the acceptance criteria, then up to three lists. The rest is folded under **Review history**.
+   - **Still open**: the issues left.
+   - **Also noticed**: [advisory issues](learn/the-review.md#the-review-after-a-round-checks-that-round), which nothing waits on.
+   - **Settled**: the issues you picked a Choice on.
 8. **[Tripwires](#tripwires)**, when there are any.
 9. **Cost**, folded, for each Ticket, Step and Review.
 

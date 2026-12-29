@@ -46,6 +46,7 @@ import {
 	agentIssues,
 	unmetIssues,
 	type AxisReview,
+	type Declined,
 	type PriorAnswer,
 	type ReviewCriterion,
 	type ReviewIssue
@@ -700,6 +701,33 @@ describe('readCriteria', () => {
 			expect(joined(read({ ...unmet, prior: 1 }, [{ ...issue, outcome: 'still there' }]))).toEqual(
 				[]
 			);
+		});
+
+		it('keeps its own issue of one the Verifier calls not met too, once a round declined the Verifier’s', () => {
+			const failed: VerifierResult = { ticket: '1', criterion: 'c', result: 'not met' };
+			const criteria = read(unmet);
+			const joined = (declined: readonly Declined[]) =>
+				joinAxes(
+					{
+						standards: { kind: 'skipped' },
+						spec: {
+							kind: 'reviewed',
+							summary: 's',
+							issues: unmetIssues(criteria, [failed], declined),
+							criteria
+						}
+					},
+					[],
+					declined,
+					[failed]
+				)?.issues ?? [];
+			const [verifiers] = joined([]);
+			if (verifiers === undefined) throw new Error('no issue');
+
+			const left = joined([{ ...verifiers, reason: 'the spec is wrong' }]);
+
+			expect(left).toMatchObject([{ file: '#1', fix: 'agent' }]);
+			expect(left[0]?.problem).toContain('a.ts:1');
 		});
 	});
 });

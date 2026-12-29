@@ -11,6 +11,7 @@ import {
 	readReview,
 	sameIssue,
 	unmetIssues,
+	type Declined,
 	type PriorIssue,
 	type ReviewIssue
 } from './prompt.js';
@@ -200,6 +201,26 @@ describe('the criteria of a Review after a round', () => {
 				}
 				if (unmet.length > 0) expect(review?.verdict).toBe('changes');
 				expect(priorIssues(review?.issues ?? [], 'spec', [])).toEqual([]);
+			})
+		);
+	});
+
+	it('holds each one the Spec axis calls not met with an issue, though a round declined every issue before', async () => {
+		await holds(
+			fc.property(criteria, verified, proofs, (listed, results, ran) => {
+				const joined = (declined: readonly Declined[]) => {
+					const issues = unmetIssues(listed, results, declined);
+					const spec = { kind: 'reviewed' as const, summary: '', issues, criteria: listed };
+					const axes = { standards: { kind: 'skipped' as const }, spec };
+					return joinAxes(axes, ran, declined, results)?.issues ?? [];
+				};
+				const left = joined(joined([]).map((i) => ({ ...i, reason: 'It is meant.' })));
+				for (const c of listed.filter((c) => c.status === 'not met')) {
+					const key = criterionKey(c.criterion);
+					expect(
+						left.some((i) => i.file === `#${String(c.ticket)}` && i.problem.includes(key))
+					).toBe(true);
+				}
 			})
 		);
 	});

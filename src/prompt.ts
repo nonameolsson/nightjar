@@ -622,18 +622,37 @@ function notMetIssue(r: VerifierResult): ReviewIssue {
 const personsCriterion = (c: ReviewCriterion): boolean =>
 	c.status === 'not met' && c.fix === 'person';
 
-// The issues the criteria the Spec axis calls `not met` make on a scoped Review, whose axis is told not to list them: each holds the Review back wherever it sits, and is the agent's to fix unless the axis says a person's. One an issue still there is about makes none, and nor does an agent's that the Verifier calls `not met` too, which makes its own (`notMetIssue`).
+// The Verifier's `not met` results, each with the issue it makes (`notMetIssue`), less those a Review round declined; a decline is matched without the spec's report, which differs from run to run.
+const failingResults = (
+	verified: readonly VerifierResult[],
+	declined: readonly Declined[]
+): { readonly result: VerifierResult; readonly issue: ReviewIssue }[] =>
+	verified
+		.filter((r) => r.result === 'not met')
+		.map((result) => ({ result, issue: notMetIssue(result) }))
+		.filter(
+			({ issue }) =>
+				!declined.some(
+					(d) =>
+						d.axis === 'spec' &&
+						d.file === issue.file &&
+						withoutReport(d.problem) === withoutReport(issue.problem)
+				)
+		);
+
+// The issues the criteria the Spec axis calls `not met` make on a scoped Review, whose axis is told not to list them: each holds the Review back wherever it sits, and is the agent's to fix unless the axis says a person's. One an issue still there is about makes none, and nor does an agent's that the Verifier's own issue holds already; where a round declined that one, the criterion makes its own again, so it is never left with none.
 export function unmetIssues(
 	criteria: readonly ReviewCriterion[],
-	verified: readonly VerifierResult[] = []
+	verified: readonly VerifierResult[] = [],
+	declined: readonly Declined[] = []
 ): ReviewIssue[] {
+	const failing = failingResults(verified, declined);
 	return criteria
 		.filter(
 			(c) =>
 				c.status === 'not met' &&
 				c.raised !== true &&
-				(personsCriterion(c) ||
-					!verified.some((r) => r.result === 'not met' && sameCriterion(c, r)))
+				(personsCriterion(c) || !failing.some(({ result }) => sameCriterion(c, result)))
 		)
 		.map((c) => {
 			const where = `#${String(c.ticket)}`;
@@ -682,22 +701,10 @@ export function joinAxes(
 		const issue = unverifiedIssue(c, proofs);
 		return issue === null || declinedIssue(issue) ? [] : [issue];
 	});
-	// a not met issue is matched without its spec's report, which differs from run to run
-	const declinedNotMet = (issue: ReviewIssue) =>
-		declined.some(
-			(d) =>
-				d.axis === 'spec' &&
-				d.file === issue.file &&
-				withoutReport(d.problem) === withoutReport(issue.problem)
-		);
 	// one the Spec axis leaves to a person has that issue alone, so no Review round is given their decision
-	const failing = verified
-		.filter(
-			(r) =>
-				r.result === 'not met' && !listed.some((c) => personsCriterion(c) && sameCriterion(c, r))
-		)
-		.map(notMetIssue)
-		.filter((issue) => !declinedNotMet(issue));
+	const failing = failingResults(verified, declined)
+		.filter(({ result }) => !listed.some((c) => personsCriterion(c) && sameCriterion(c, result)))
+		.map(({ issue }) => issue);
 	const issues = [...found, ...unverified, ...failing];
 	const advisory = REVIEW_AXES.flatMap((axis) => {
 		const got = axes[axis];

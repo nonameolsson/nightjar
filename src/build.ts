@@ -6952,7 +6952,7 @@ async function reviewAxis(o: {
 	const issuesOf = (review: Review) =>
 		[
 			...review.issues,
-			...(o.since === undefined ? [] : unmetIssues(review.criteria ?? [], o.verified))
+			...(o.since === undefined ? [] : unmetIssues(review.criteria ?? [], o.verified, declined))
 		].map((i) => ({ ...i, axis }));
 	const { answer: got, sessionId } = await runSession<ReviewOutcome>(runnerOf(deps, setup, tree), {
 		name: `${hash(feature.id)}: ${name} axis`,
