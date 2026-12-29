@@ -75,24 +75,35 @@ export function findBrowser(
 }
 
 export const SHOT_MS = 30_000;
+const FIRST_TRY_MS = 10_000;
 const TAIL = 500;
+
+// The two ways Chrome waits for a page to draw. The virtual time budget lets a page that draws itself after a
+// fetch finish, but under it Chrome writes no screenshot of a page that keeps a request open, as an event stream does.
+const VIRTUAL_TIME = '--virtual-time-budget=5000';
+const REAL_TIME = '--timeout=5000';
 
 export const NO_BROWSER = 'no Chrome or Chromium found; set CHROME_PATH';
 
 export interface CaptureOptions {
-	// how long one screenshot may take before its process group is killed
+	// how long one screenshot may take, over both tries, before its process group is killed
 	readonly timeoutMs?: number;
+	// how much of that the first try may take before the other way is tried
+	readonly firstTryMs?: number;
 	// Chrome refuses to run as root without --no-sandbox
 	readonly asRoot?: boolean;
 }
 
 export function capturing(options: CaptureOptions = {}): Capture {
 	const timeoutMs = options.timeoutMs ?? SHOT_MS;
+	const firstTryMs = options.firstTryMs ?? FIRST_TRY_MS;
 	const asRoot = options.asRoot ?? process.getuid?.() === 0;
 	return async ({ browser, port, paths, viewports, folder }) => {
 		rmSync(folder, { recursive: true, force: true });
 		mkdirSync(folder, { recursive: true });
 		const shots: Shot[] = [];
+		// which way goes first; turns once a page needs the second, so the pages after it do not wait out the first
+		let ways: Ways = [VIRTUAL_TIME, REAL_TIME];
 		for (const [index, path] of paths.entries()) {
 			for (const viewport of viewports) {
 				const file = join(folder, `${String(index + 1)}-${viewport.name}.png`);
@@ -101,7 +112,9 @@ export function capturing(options: CaptureOptions = {}): Capture {
 				else if (!PAGE_PATH.test(path)) shots.push(said(`${path} is not a path on the served app`));
 				else {
 					const url = `http://127.0.0.1:${String(port)}${path}`;
-					const why = await shoot(browser, url, viewport, file, timeoutMs, asRoot);
+					const target = { browser, url, viewport, file, asRoot };
+					const { why, way } = await shoot(target, ways, firstTryMs, timeoutMs);
+					if (why === null && way === REAL_TIME) ways = [REAL_TIME, VIRTUAL_TIME];
 					shots.push(why === null ? { path, viewport: viewport.name, file } : said(why));
 				}
 			}
@@ -174,15 +187,19 @@ const runBrowser = (browser: string, args: readonly string[], timeoutMs: number)
 		child.once('close', () => settle(''));
 	});
 
-// Runs the browser once; null when it wrote a PNG that is not empty, else why not.
-async function shoot(
-	browser: string,
-	url: string,
-	viewport: Viewport,
-	file: string,
-	timeoutMs: number,
-	asRoot: boolean
-): Promise<string | null> {
+interface Target {
+	readonly browser: string;
+	readonly url: string;
+	readonly viewport: Viewport;
+	readonly file: string;
+	readonly asRoot: boolean;
+}
+
+type Ways = readonly [string, string];
+
+// Runs the browser once, waiting that way, in a profile of its own.
+async function runOnce(target: Target, way: string, timeoutMs: number): Promise<Ended> {
+	const { browser, url, viewport, file, asRoot } = target;
 	const profile = mkdtempSync(join(tmpdir(), 'nightjar-capture-'));
 	try {
 		const args = [
@@ -190,26 +207,48 @@ async function shoot(
 			`--screenshot=${file}`,
 			`--window-size=${String(viewport.width)},${String(viewport.height)}`,
 			'--hide-scrollbars',
-			'--virtual-time-budget=5000',
+			way,
 			'--no-first-run',
 			`--user-data-dir=${profile}`,
 			...(asRoot ? ['--no-sandbox'] : []),
 			url
 		];
-		const ended = await runBrowser(browser, args, timeoutMs);
-		if (written(file)) return null;
-		const tail = ended.output.trim() ? `\n${ended.output.trim()}` : '';
-		if (ended.fault) return `the browser could not start: ${ended.fault}`;
-		if (ended.timedOut) return `the page took more than ${String(timeoutMs / 1000)} seconds${tail}`;
-		if (ended.code !== 0) {
-			const how =
-				ended.code === null
-					? `was ended by ${ended.signal ?? 'a signal'}`
-					: `exited with code ${String(ended.code)}`;
-			return `the browser ${how}${tail}`;
-		}
-		return `the browser wrote no screenshot${tail}`;
+		return await runBrowser(browser, args, timeoutMs);
 	} finally {
 		rmSync(profile, { recursive: true, force: true });
 	}
+}
+
+// Tries the first way, then the second in the time left when the first reaches its limit with no file written.
+// why is null when a PNG that is not empty was written; way is the one tried last.
+async function shoot(
+	target: Target,
+	[first, second]: Ways,
+	firstTryMs: number,
+	timeoutMs: number
+): Promise<{ readonly why: string | null; readonly way: string }> {
+	const started = Date.now();
+	const firstMs = Math.min(firstTryMs, timeoutMs);
+	let way = first;
+	let ended = await runOnce(target, way, firstMs);
+	const left = timeoutMs - (Date.now() - started);
+	if (!written(target.file) && ended.timedOut && firstMs < timeoutMs && left > 0) {
+		way = second;
+		ended = await runOnce(target, way, left);
+	}
+	return { why: written(target.file) ? null : whyNot(ended, timeoutMs), way };
+}
+
+function whyNot(ended: Ended, timeoutMs: number): string {
+	const tail = ended.output.trim() ? `\n${ended.output.trim()}` : '';
+	if (ended.fault) return `the browser could not start: ${ended.fault}`;
+	if (ended.timedOut) return `the page took more than ${String(timeoutMs / 1000)} seconds${tail}`;
+	if (ended.code !== 0) {
+		const how =
+			ended.code === null
+				? `was ended by ${ended.signal ?? 'a signal'}`
+				: `exited with code ${String(ended.code)}`;
+		return `the browser ${how}${tail}`;
+	}
+	return `the browser wrote no screenshot${tail}`;
 }

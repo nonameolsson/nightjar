@@ -55,7 +55,8 @@ describe('capturing', () => {
 	});
 	afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-	// A browser that logs each argument and acts on the URL, its last: /hang never ends, /fail exits 3, /blank writes nothing.
+	// A browser that logs each argument and acts on the URL, its last: /hang never ends, /stream* never ends under
+	// --virtual-time-budget only, /fail exits 3, /blank writes nothing. A hang is a helper process, its pid logged.
 	const browser = () => {
 		const path = join(dir, 'browser');
 		writeFileSync(
@@ -63,12 +64,17 @@ describe('capturing', () => {
 			`#!/bin/sh
 for arg in "$@"; do
 	printf '%s\\n' "$arg" >> '${log}'
-	case "$arg" in --screenshot=*) shot="\${arg#--screenshot=}" ;; esac
+	case "$arg" in
+		--screenshot=*) shot="\${arg#--screenshot=}" ;;
+		--virtual-time-budget=*) budget=1 ;;
+	esac
 	url="$arg"
 done
 printf '==\\n' >> '${log}'
+hang() { sleep 30 & echo "$!" >> '${join(dir, 'pids')}'; wait; }
 case "$url" in
-	*/hang) sleep 30 ;;
+	*/hang) hang ;;
+	*/stream*) if [ -n "$budget" ]; then hang; fi ;;
 	*/fail) echo 'it broke' >&2; exit 3 ;;
 	*/blank) exit 0 ;;
 esac
@@ -78,6 +84,23 @@ printf 'PNG' > "$shot"
 		);
 		return path;
 	};
+
+	const alive = (pid: number) => {
+		try {
+			process.kill(pid, 0);
+			return true;
+		} catch {
+			return false;
+		}
+	};
+	const helpers = () => readFileSync(join(dir, 'pids'), 'utf8').trim().split('\n').map(Number);
+
+	// each run's URL path and how it had the browser wait
+	const waits = () =>
+		runs().map((run) => [
+			new URL(run.at(-1) ?? '').pathname,
+			...run.filter((arg) => /^--(virtual-time-budget|timeout)=/.test(arg))
+		]);
 
 	const runs = () =>
 		readFileSync(log, 'utf8')
@@ -154,6 +177,53 @@ printf 'PNG' > "$shot"
 			viewport: 'desktop',
 			file: join(folder, '4-desktop.png')
 		});
+	});
+
+	it('takes a page that hangs under the virtual time budget without it, and the pages after it that way first', async () => {
+		const request = {
+			browser: browser(),
+			port: 4321,
+			paths: ['/ok', '/stream', '/stream-too'],
+			viewports: [{ name: 'desktop', width: 1280, height: 800 }],
+			folder
+		};
+		const take = capturing({ firstTryMs: 5000, asRoot: false });
+		const shots = await take(request);
+		expect(shots.map(whyOf)).toEqual(['', '', '']);
+		expect(readFileSync(join(folder, '2-desktop.png'), 'utf8')).toBe('PNG');
+		expect(waits()).toEqual([
+			['/ok', '--virtual-time-budget=5000'],
+			['/stream', '--virtual-time-budget=5000'],
+			['/stream', '--timeout=5000'],
+			['/stream-too', '--timeout=5000']
+		]);
+		await expect.poll(() => helpers().filter(alive)).toEqual([]);
+
+		// the next capture starts with the virtual time budget again
+		rmSync(log);
+		await take({ ...request, paths: ['/ok'] });
+		expect(waits()).toEqual([['/ok', '--virtual-time-budget=5000']]);
+	});
+
+	it('gives a page that hangs both ways one limit over the two tries, and takes the rest', async () => {
+		const started = Date.now();
+		const shots = await capturing({ firstTryMs: 5000, timeoutMs: 10_000, asRoot: false })({
+			browser: browser(),
+			port: 4321,
+			paths: ['/hang', '/ok'],
+			viewports: [{ name: 'desktop', width: 1280, height: 800 }],
+			folder
+		});
+		// a second try with a whole limit of its own would take 15 seconds
+		expect(Date.now() - started).toBeLessThan(14_000);
+		expect(shots.map(whyOf)).toEqual(['the page took more than 10 seconds', '']);
+		expect(waits()).toEqual([
+			['/hang', '--virtual-time-budget=5000'],
+			['/hang', '--timeout=5000'],
+			['/ok', '--virtual-time-budget=5000']
+		]);
+		expect(helpers()).toHaveLength(2);
+		await expect.poll(() => helpers().filter(alive)).toEqual([]);
 	});
 
 	it('empties the folder first, and says so for each shot when there is no browser', async () => {
