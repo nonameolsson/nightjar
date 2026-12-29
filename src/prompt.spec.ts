@@ -839,6 +839,10 @@ describe('the Bash rules every Session prompt carries', () => {
 		expect(rules).toContain('one command per Bash call');
 		expect(rules).toMatch(/Add arguments only where its pattern ends in `\*`/);
 		expect(rules).toMatch(/Do not chain commands with `;` or `&&`, or pipe them/);
+		expect(rules).toMatch(
+			/Do not redirect output to a file[^\n]*refused even when the command is listed/
+		);
+		expect(rules).not.toContain('Redirecting output is fine');
 		expect(rules).toMatch(/When a command is refused[^\n]*name the refused command/);
 		expect(rules).toContain('never say Bash is unavailable');
 		expect(bashBlock(prompt)).toBe(bashBlock(prompts.build));
