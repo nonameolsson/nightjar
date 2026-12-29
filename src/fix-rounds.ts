@@ -1,5 +1,5 @@
 // The loop a piece of work goes through when its check fails: Quick rounds, the check run again, fix rounds, and the judgement by the Base run (docs/adr/0029). The build and the revisit passes in build.ts call it.
-import type { BaseFailures, BaseRun } from './base-run.js';
+import type { BaseAsker, BaseFailures, BaseRun, BaseRunFor } from './base-run.js';
 import type { BranchCheck, CheckedWork } from './branch-check.js';
 import type { Deps, Setup } from './build.js';
 import type { CheckResult } from './check.js';
@@ -145,7 +145,7 @@ async function rerunSetupFirst(
 		command,
 		ok: true,
 		again: 'check',
-		checkAfter: again.ok ? 'green' : 'red',
+		...(stopped() ? {} : { checkAfter: again.ok ? 'green' : 'red' }),
 		...at
 	});
 	if (stopped()) return { check: again, halt: { kind: 'aborted' } };
@@ -203,11 +203,18 @@ export function byBase(
 	return { red: failing.filter(excused), own, ownRed: own.filter(onBase) };
 }
 
-// The check once on `commit`, in the base worktree, outside the sandbox (ADR 0005): setup first when the worktree is fresh or a file setup installs from changed. It gets no re-run, so a test the base fails once is the base's.
+// The work `setup` is for, as it asks for a Base run.
+export const askerOf = (setup: Pick<Setup, 'env' | 'portEnv' | 'signal'>): BaseAsker => ({
+	env: envOf(setup),
+	signal: setup.signal
+});
+
+// The check once on `commit`, in the base worktree, outside the sandbox (ADR 0005): setup first when the worktree is fresh or a file setup installs from changed, and then the check in one of the run's Turns, which setup takes none of. It gets no re-run, so a test the base fails once is the base's. Each command runs for work that still waits for the answer (`by`); with none left it throws LeftLine, and what has not started never does.
 export async function checkBase(
-	deps: Pick<Deps, 'openBaseWorktree' | 'runSetup' | 'runCheck' | 'say'>,
+	deps: Pick<Deps, 'openBaseWorktree' | 'runSetup' | 'runCheck' | 'turns' | 'say'>,
 	setup: Setup,
-	commit: string
+	commit: string,
+	by: BaseRunFor
 ): Promise<BaseRun> {
 	const none = (reason: 'setup' | 'broken' | 'unnamed'): BaseRun => ({
 		base: commit,
@@ -223,15 +230,18 @@ export async function checkBase(
 		deps.say(`base ${short}: the base worktree could not open: ${fault.message}`);
 		return none('broken');
 	}
+	const { folder } = tree.at;
 	const command = setup.setupCommand;
 	if (command !== undefined && (await tree.setupStatus()) !== 'done') {
 		deps.say(`base ${short}: setup: ${command}`);
-		const got = await deps.runSetup(command, tree.at.folder, envOf(setup));
+		const got = await by.as((env) => deps.runSetup(command, folder, env));
 		if (!got.ok) return none('setup');
 		await tree.markSetUp();
 	}
-	deps.say(`base ${short}: running the check on the base`);
-	const check = await deps.runCheck(setup.check, tree.at.folder, envOf(setup));
+	const check = await deps.turns.run({ kind: 'baseWorktree', signal: by.unasked }, () => {
+		deps.say(`base ${short}: running the check on the base`);
+		return by.as((env) => deps.runCheck(setup.check, folder, env));
+	});
 	if (check.ok) return { base: commit, outcome: 'green' };
 	if (check.broken === true) return none('broken');
 	const failing = check.failing ?? [];
@@ -267,18 +277,30 @@ class BaseJudge {
 		this.note(check, true);
 	}
 
-	// The Base run of the branch's base commit: the one recorded or in flight, else one run now.
+	// The Base run of the branch's base commit: the one recorded or in flight, else one run now. None when the work is stopped first, which each caller looks at next.
 	async ask(check: CheckResult): Promise<void> {
 		const { deps, setup } = this.ctx;
 		const commit = await this.baseCommit();
-		// timed from when the base worktree is this run's, so a wait for it is not counted; a Base run another ask started is not timed here
+		// its commands are timed, so no wait for the base worktree or a Turn is counted; a Base run another ask started is not timed here
 		let durationMs: number | undefined;
-		const got = await deps.baseRuns.of(commit, async () => {
-			const began = deps.now().getTime();
-			const run = await checkBase(deps, setup, commit);
-			durationMs = deps.now().getTime() - began;
-			return run;
+		const timed = (by: BaseRunFor): BaseRunFor => ({
+			...by,
+			as: (command) =>
+				by.as(async (env) => {
+					const began = deps.now().getTime();
+					try {
+						return await command(env);
+					} finally {
+						durationMs = (durationMs ?? 0) + deps.now().getTime() - began;
+					}
+				})
 		});
+		const got = await deps.baseRuns.of(
+			commit,
+			(by) => checkBase(deps, setup, commit, timed(by)),
+			askerOf(setup)
+		);
+		if (got === null) return;
 		this.run = got.run;
 		this.note(check, got.shared, durationMs);
 	}

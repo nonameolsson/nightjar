@@ -159,7 +159,7 @@ usage: nightjar build <FEATURE | --watch | --once> [--poll SECONDS] [--parallel 
   --watch     build the Features assigned to you with the Go, oldest first, and look again every 2 minutes
   --once      build the oldest Feature assigned to you with the Go, then exit
   --poll SECONDS  with --watch only: look again after this many seconds (at least 30), over your config.json's pollSeconds
-  --parallel N    with --watch or --once only: hold N Slots, so N Features build at once (1 to 8), over your config.json's parallel
+  --parallel N    with --watch or --once only: hold N Slots, so N Features build at once (1 to 8), over your config.json's parallel; its parallelChecks sets how many checks run at once
   --model M       the model of every Session, over a Ticket's own line and factory.json
   --effort LEVEL  the effort of every Session, over a Ticket's own line and factory.json
   --use-api-key   bill ANTHROPIC_API_KEY instead of your Claude plan

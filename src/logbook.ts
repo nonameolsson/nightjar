@@ -122,7 +122,7 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		// `review.fixRounds` as this run saw it: the fixes its Review may make, so at most one more round than that; left out where the Review is off, and in an entry from before builds recorded it
 		reviewFixRounds: z.number().optional()
 	}),
-	// factory.json's setup command ran in a new worktree; with `again: 'check'` it ran again in the Feature's worktree because a red check named no failing test, at most once in a build, and `checkAfter` says whether the check then passed (`green`) or was still red; `checkAfter` is left out when the setup failed and no check ran
+	// factory.json's setup command ran in a new worktree; with `again: 'check'` it ran again in the Feature's worktree because a red check named no failing test, at most once in a build, and `checkAfter` says whether the check then passed (`green`) or was still red; `checkAfter` is left out when the setup failed and no check ran, or a person stopped the run before the check ended
 	z.object({
 		kind: z.literal('setup'),
 		command: z.string(),

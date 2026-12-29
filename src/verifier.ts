@@ -11,6 +11,7 @@ import { commandFor, didNotLoad, entryOf } from './proof.js';
 import { criterionKey } from './prompt.js';
 import { criteriaOf } from './ticket-contract.js';
 import type { ItemId } from './tracker.js';
+import { LeftLine } from './turns.js';
 import { GitFailure, type OpenBaseWorktree } from './worktree.js';
 
 export const VERIFIER_RESULTS = ['met', 'not met', 'not verified'] as const;
@@ -195,10 +196,12 @@ export interface VerifierSeams {
 	readonly holds: (folder: string, file: string) => Promise<boolean>;
 	readonly openBaseWorktree: OpenBaseWorktree;
 	readonly runSetup: RunCheck;
-	// runs a `tests` command as the check runs, reading a red one with the repo's gate
+	// runs a `tests` command as the check runs, in one of the run's Turns, reading a red one with the repo's gate
 	readonly runCheck: RunCheck;
 	// the base worktree's turns, which the Base runs and the Proof runs take too
 	readonly turns: BaseTurns;
+	// stops the work the specs are for
+	readonly signal?: AbortSignal | undefined;
 	readonly stage: StageFiles;
 	readonly say: (line: string) => void;
 }
@@ -328,13 +331,14 @@ async function runAt(
 		try {
 			return await inTurn();
 		} catch (fault) {
+			if (fault instanceof LeftLine) throw fault;
 			// the Verifier never stops a build: a fault past the worktree's opening is said, and its specs are not run
 			seams.say(
 				`verifier ${short}: the run failed: ${fault instanceof Error ? fault.message : String(fault)}`
 			);
 			return none(NOT_RUN.fault);
 		}
-	});
+	}, seams.signal);
 }
 
 const firstLine = (text: string): string =>
@@ -378,7 +382,7 @@ export function resultOf(
 	return result('not verified', base === undefined ? notRunOn('base').fault : base.why);
 }
 
-// Runs the plan's specs on the base commit and on the branch, and says how each criterion stands: every criterion has one result. A Verifier with no spec runs nothing. The specs' text is staged in a folder of its own for the run, and the folder removed after it.
+// Runs the plan's specs on the base commit and on the branch, and says how each criterion stands: every criterion has one result. A Verifier with no spec runs nothing. The specs' text is staged in a folder of its own for the run, and the folder removed after it. It throws LeftLine when a stop ended the work while it waited for the base worktree or a Turn.
 export async function verifyRun(
 	seams: VerifierSeams,
 	work: VerifierWork

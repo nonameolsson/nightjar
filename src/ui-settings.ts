@@ -12,6 +12,7 @@ import {
 	DEFAULT_COSTLY_SHARE,
 	DEFAULT_DAILY_USD,
 	DEFAULT_PARALLEL,
+	DEFAULT_PARALLEL_CHECKS,
 	DEFAULT_POLL_SECONDS,
 	DEFAULT_STUCK_MINUTES,
 	PERSON_KEYS,
@@ -69,6 +70,7 @@ const NAMES: Readonly<Record<PersonKey, { readonly label: string; readonly unit:
 	dailyUsd: { label: 'Daily limit', unit: '$' },
 	pollSeconds: { label: 'Look for work every', unit: 'seconds' },
 	parallel: { label: 'Slots', unit: 'at once' },
+	parallelChecks: { label: 'Turns', unit: 'checks at once' },
 	stuckMinutes: { label: 'Stuck after', unit: 'minutes' },
 	costlyShare: { label: 'Costly past', unit: 'of its cap' },
 	assignee: { label: 'Assignee', unit: '' },
@@ -158,6 +160,7 @@ const DEFAULTS: Readonly<
 	dailyUsd: DEFAULT_DAILY_USD,
 	pollSeconds: DEFAULT_POLL_SECONDS,
 	parallel: DEFAULT_PARALLEL,
+	parallelChecks: DEFAULT_PARALLEL_CHECKS,
 	stuckMinutes: DEFAULT_STUCK_MINUTES,
 	costlyShare: DEFAULT_COSTLY_SHARE,
 	assignee: { words: 'the person signed in to the Tracker' },
@@ -241,7 +244,7 @@ const GROUPS: readonly {
 	{
 		name: 'Pace',
 		docs: [['watching', 'a-slot-one-feature-at-a-time', 'What a Slot is']],
-		keys: ['parallel', 'pollSeconds', 'pauseMinutes', 'backoffSeconds']
+		keys: ['parallel', 'parallelChecks', 'pollSeconds', 'pauseMinutes', 'backoffSeconds']
 	},
 	{
 		name: 'Fleet',

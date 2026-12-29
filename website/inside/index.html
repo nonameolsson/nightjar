@@ -983,8 +983,15 @@
 						'',
 						'Check',
 						'check.ts, fix-rounds.ts',
-						'Runs your repo’s own commands outside the sandbox: the check, the quick check and the Proof runs. It works out which failures belong to the Feature, by running the check on the base branch when it needs to.',
-						['src/check.ts', 'src/gate.ts', 'src/fix-rounds.ts', 'src/base-run.ts', 'src/proof.ts']
+						'Runs your repo’s own commands outside the sandbox: the check, the quick check and the Proof runs. It works out which failures belong to the Feature, by running the check on the base branch when it needs to. With several Slots, only a few checks run at once, and the rest wait in line.',
+						[
+							'src/check.ts',
+							'src/gate.ts',
+							'src/fix-rounds.ts',
+							'src/base-run.ts',
+							'src/proof.ts',
+							'src/turns.ts'
+						]
 					],
 					[
 						'cc',

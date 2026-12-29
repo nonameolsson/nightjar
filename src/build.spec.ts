@@ -138,6 +138,7 @@ import { noteFor, type LogbookEntry } from './logbook.js';
 import { decisionText } from './logbook-text.js';
 import { owedOf } from './owed.js';
 import { baseLine, botPullMarker } from './base-line.js';
+import { turns, type TurnKind, type Turns } from './turns.js';
 
 // What the pull request says of each axis when only Spec ran, as the base branch of these worlds has no rules file.
 const SPEC_ONLY = (summary: string) => `**Standards**: ${SKIPPED_TEXT}\n\n**Spec**: ${summary}`;
@@ -18028,6 +18029,217 @@ describe('a check skipped on files already green', () => {
 		expect(checks).toBe(4);
 		expect(skipped(world)).toHaveLength(1);
 		expect(world.host.pulls[0]?.body).toContain('src/other.spec.ts > other > works');
+	});
+});
+
+describe('the Turns', () => {
+	const TESTS = [{ files: ['**/*.spec.ts'], run: 'unit --run {files}' }];
+	// what a command prints when one test in `file` fails
+	const failing = (file: string) =>
+		` FAIL  ${file} > it > works\nAssertionError: no\n Duration  1.0s`;
+	// Waits, a step of the event loop at a time, until `held` is true.
+	const until = async (held: () => boolean) => {
+		for (let i = 0; i < 2000 && !held(); i += 1) await new Promise((done) => setImmediate(done));
+		expect(held()).toBe(true);
+	};
+	// Takes every one of `count` Turns, until `free` gives them back.
+	const allTaken = (count: number) => {
+		const on = turns(count);
+		const ends: (() => void)[] = [];
+		for (let i = 0; i < count; i += 1) {
+			void on.run({ kind: 'other' }, () => new Promise<void>((done) => ends.push(done)));
+		}
+		return { on, free: () => ends.forEach((end) => end()) };
+	};
+	// Turns whose commands in the base worktree wait until `free`, while every other command runs at once; `waits` counts those that have asked.
+	const baseHeld = () => {
+		const held = allTaken(1);
+		const others = turns(8);
+		let waits = 0;
+		const on: Turns = {
+			run: (ask, command) => {
+				if (ask.kind !== 'baseWorktree') return others.run(ask, command);
+				waits += 1;
+				return held.on.run(ask, command);
+			}
+		};
+		return { on, free: held.free, waits: () => waits };
+	};
+	// a second Feature, with one Ticket, on the same base
+	const second = (world: World) => {
+		world.tracker.add({
+			id: '4',
+			title: 'Two escape',
+			assignees: ['ann'],
+			signals: ['go'],
+			children: ['5']
+		});
+		world.tracker.add({ id: '5', title: 'Escape twice', signals: ['ready'] });
+	};
+	// the check red on a test outside every change, which the base fails too
+	const redBase = (world: World) => {
+		world.checkOk = false;
+		world.checkOutput = failing('src/date.spec.ts');
+		world.baseOutput = failing('src/date.spec.ts');
+	};
+	// #2 adds a test, which fails on the base
+	const proving = (world: World) => {
+		world.writes = { '2': ['src/marks.spec.ts'] };
+		world.proofOutput = () => failing('src/marks.spec.ts');
+	};
+	const verifying = (world: World) => {
+		world.verifyAgent = (req) => ({
+			kind: 'answered',
+			answer: {
+				specs: [
+					{ ticket: '2', criterion: 'it works', file: 'verify/two.spec.ts', content: 'test()' }
+				],
+				skipped: []
+			},
+			sessionId: req.sessionId,
+			costUsd: 0.3
+		});
+	};
+
+	it('gives the check, a Flake re-run, the Base run, the Proof run and the Verifier’s specs a Turn each, by kind, and quickCheck and setup none', async () => {
+		const world = makeWorld();
+		redBase(world);
+		proving(world);
+		verifying(world);
+		const inner = deps(world);
+		let turn: TurnKind | 'no Turn' = 'no Turn';
+		const ran = new Set<string>();
+		const seen =
+			(what: string, run: Deps['runCheck']): Deps['runCheck'] =>
+			(command, cwd, env) => {
+				ran.add(`${cwd === baseTree(world) ? 'base ' : ''}${what}: ${turn}`);
+				return run(command, cwd, env);
+			};
+		const one = turns(1);
+		const d: Deps = {
+			...inner,
+			turns: {
+				run: (ask, command) =>
+					one.run(ask, async () => {
+						turn = ask.kind;
+						try {
+							return await command();
+						} finally {
+							turn = 'no Turn';
+						}
+					})
+			},
+			runCheck: seen('check', inner.runCheck),
+			runProof: seen('tests', inner.runProof),
+			runQuick: seen('quickCheck', inner.runQuick),
+			runSetup: seen('setup', inner.runSetup)
+		};
+		const s = quickSetup(world, {
+			setupCommand: 'npm ci',
+			tests: TESTS,
+			verifier: { enabled: true }
+		});
+		expect(await buildFeature(d, s, '1')).toMatchObject({ kind: 'pull', built: ['2', '3'] });
+		expect([...ran].sort()).toEqual([
+			'base check: baseWorktree',
+			'base setup: no Turn',
+			'base tests: baseWorktree',
+			'check: flakeRerun',
+			'check: other',
+			'quickCheck: no Turn',
+			'setup: no Turn'
+		]);
+	});
+
+	it('goes on with Sessions, setup and quickCheck while every Turn is taken, and with the check once one is free', async () => {
+		const world = makeWorld();
+		second(world);
+		const { on, free } = allTaken(3);
+		world.turns = on;
+		const d = deps(world);
+		const s = quickSetup(world, { setupCommand: 'npm ci' });
+		const both = Promise.all([buildFeature(d, s, '1'), buildFeature(d, s, '4')]);
+		await until(() => world.quicks.length === 2);
+		expect(world.setups).toHaveLength(2);
+		expect(askedOf(world, 'build').map((b) => b.ticket.id)).toEqual(['2', '5']);
+		expect(world.checks).toEqual([]);
+		free();
+		expect(await both).toMatchObject([{ kind: 'pull' }, { kind: 'pull' }]);
+		expect(world.checks).toHaveLength(3);
+	});
+
+	it('ends a build stopped while its check waits at once, as one stopped during the check: nothing kept, and the check never run', async () => {
+		const world = makeWorld();
+		const { on, free } = allTaken(1);
+		world.turns = on;
+		const stop = new AbortController();
+		const got = buildFeature(deps(world), quickSetup(world, { signal: stop.signal }), '1');
+		await until(() => world.quicks.length === 1);
+		stop.abort();
+		// while the Turn is still taken
+		expect(await got).toEqual({ kind: 'stopped' });
+		expect(left(world)).toEqual([]);
+		expect(subjects(world).join('\n')).not.toContain('#2');
+		expect(askedOf(world, 'fix')).toEqual([]);
+		free();
+		expect(world.checks).toEqual([]);
+		expect(loggedOf(world, 'check')).toEqual([]);
+	});
+
+	it('ends a Feature stopped while its Base run waits at once, and runs that Base run for the other Feature that waits for it', async () => {
+		const world = makeWorld();
+		redBase(world);
+		second(world);
+		const held = baseHeld();
+		world.turns = held.on;
+		const d = deps(world);
+		const stop = new AbortController();
+		const first = buildFeature(d, setup(world, { signal: stop.signal }), '1');
+		await until(() => held.waits() === 1);
+		const other = buildFeature(d, setup(world), '4');
+		// its check and its Flake re-run are red, so it waits for the same Base run
+		await until(() => world.checks.length === 4);
+		await new Promise((done) => setTimeout(done, 20));
+		stop.abort();
+		expect(await first).toEqual({ kind: 'stopped' });
+		expect(world.baseChecks).toEqual([]);
+		held.free();
+		expect(await other).toMatchObject({ kind: 'pull', built: ['5'] });
+		expect(world.baseChecks).toHaveLength(1);
+		expect(loggedOf(world, 'baseRun').map((e) => e.feature)).toEqual(['4']);
+	});
+
+	it('ends a build stopped while its Proof run waits, keeping nothing of the Ticket it could not prove', async () => {
+		const world = makeWorld();
+		proving(world);
+		const held = baseHeld();
+		world.turns = held.on;
+		const stop = new AbortController();
+		const got = buildFeature(deps(world), setup(world, { tests: TESTS, signal: stop.signal }), '1');
+		await until(() => held.waits() === 1);
+		stop.abort();
+		expect(await got).toEqual({ kind: 'stopped' });
+		expect(world.proofRuns).toEqual([]);
+		expect(left(world)).toEqual([]);
+		expect(loggedOf(world, 'proof')).toEqual([]);
+		expect(loggedOf(world, 'ticketBuilt')).toEqual([]);
+	});
+
+	it('ends every Base run, Proof run and Verifier run that wants the one base worktree, with one Turn', async () => {
+		const world = makeWorld();
+		redBase(world);
+		proving(world);
+		verifying(world);
+		second(world);
+		world.turns = turns(1);
+		const d = deps(world);
+		const s = setup(world, { tests: TESTS, verifier: { enabled: true } });
+		const got = await Promise.all([buildFeature(d, s, '1'), buildFeature(d, s, '4')]);
+		expect(got).toMatchObject([{ kind: 'pull' }, { kind: 'pull' }]);
+		expect(world.baseChecks).toHaveLength(1);
+		const ran = world.proofRuns.map((r) => r.command).join('\n');
+		expect(ran).toContain('src/marks.spec.ts');
+		expect(ran).toContain('verify/two.spec.ts');
 	});
 });
 

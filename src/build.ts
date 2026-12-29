@@ -41,6 +41,7 @@ import {
 } from './fault.js';
 import {
 	allowanceOf,
+	askerOf,
 	byBase,
 	checkBase,
 	fixRoundEnd,
@@ -63,6 +64,7 @@ import {
 } from './tripwires.js';
 import type { BaseFailures, BaseRuns } from './base-run.js';
 import type { BaseTurns } from './base-turns.js';
+import { LeftLine, type Turns } from './turns.js';
 import {
 	flakeSection,
 	ownOnBaseText,
@@ -467,6 +469,8 @@ export interface Deps {
 	readonly baseRuns: BaseRuns;
 	// the turns in the repo's base worktree, which the Base runs take too: a Proof run takes one (src/proof.ts)
 	readonly baseTurns: BaseTurns;
+	// the run's Turns, which every repo it builds in shares (src/turns.ts): each command given to `runCheck` or `runProof` is run in one, and none given to `runQuick` or `runSetup`
+	readonly turns: Turns;
 	// writes the Verifier's specs into a folder of their own for a run; a folder under the machine's temp folder when left out (src/verifier.ts)
 	readonly stage?: StageFiles;
 	// whether the Feature's worktree already holds a file, which keeps a Verifier spec off that test's path; the disk when left out (src/verifier.ts)
@@ -2373,9 +2377,15 @@ class FeatureRun {
 			const failing = check.failing ?? [];
 			const changed = new Set(await tree.branchFiles());
 			const base = await tree.baseCommit();
-			const run = failing.some((test) => inChange(test, changed))
-				? (deps.baseRuns.recorded(base) ?? null)
-				: (await deps.baseRuns.of(base, () => checkBase(deps, setup, base))).run;
+			let run = deps.baseRuns.recorded(base) ?? null;
+			if (!failing.some((test) => inChange(test, changed))) {
+				const got = await deps.baseRuns.of(
+					base,
+					(by) => checkBase(deps, setup, base, by),
+					askerOf(setup)
+				);
+				run = got?.run ?? null;
+			}
 			if (setup.signal?.aborted === true) return { kind: 'aborted' };
 			const { red, own, ownRed } = byBase(failing, run, changed);
 			if (own.length === 0) {
@@ -3770,6 +3780,7 @@ class FeatureRun {
 	): Promise<{ readonly fixed: FixEnd; readonly after?: Halt }> {
 		const first = await this.proofRunOf(ticket.id, before);
 		if (first === null) return { fixed };
+		if (first === 'stopped') return { fixed: { ...fixed, halt: { kind: 'aborted' } } };
 		const notProven = first.results.filter((r) => r.verdict === 'not proven').map((r) => r.file);
 		const keepFirst = (spent: number, after?: Halt) => {
 			this.noteProof(ticket.id, first.commit, first.results);
@@ -3879,6 +3890,7 @@ class FeatureRun {
 			return keepFirst(checked.spent, checked.halt);
 		}
 		const again = await this.proofRunOf(ticket.id, before);
+		if (again === 'stopped') return { fixed: { ...withRound(checked), halt: { kind: 'aborted' } } };
 		// a second run that gave nothing leaves the first run's verdicts standing
 		this.noteProof(
 			ticket.id,
@@ -3933,7 +3945,8 @@ class FeatureRun {
 	// A Review round's Proof run (GLOSSARY.md): the test files it added or changed, on the base, before the next Review. No Proof round follows.
 	private async proveRound(round: number, before: string): Promise<void> {
 		const run = await this.proofRunOf(this.feature.id, before, true);
-		if (run === null) return;
+		// the round is committed, so a stop is for the Review after it to end on
+		if (run === null || run === 'stopped') return;
 		const results = roundResults(
 			run.results,
 			await this.proofsFor(this.builtTickets()),
@@ -3977,15 +3990,16 @@ class FeatureRun {
 	// The winning Take's Proof run, with no Proof round.
 	private async prove(ticket: Ticket, before: string): Promise<void> {
 		const run = await this.proofRunOf(ticket.id, before);
-		if (run !== null) this.noteProof(ticket.id, run.commit, run.results);
+		// the Take is committed, so a stop is for the build loop to end on
+		if (run !== null && run !== 'stopped') this.noteProof(ticket.id, run.commit, run.results);
 	}
 
-	// The Proof run (src/proof.ts) of the work since `before`, its results under `ticket`; null when there is nothing to prove. A Review round's (`round`) runs its test files though it changed nothing else.
+	// The Proof run (src/proof.ts) of the work since `before`, its results under `ticket`; null when there is nothing to prove, and `stopped` when a person stopped the work while it waited for the base worktree or a Turn. A Review round's (`round`) runs its test files though it changed nothing else.
 	private async proofRunOf(
 		ticket: ItemId,
 		before: string,
 		round = false
-	): Promise<(ProofRunEnd & { readonly commit: string }) | null> {
+	): Promise<(ProofRunEnd & { readonly commit: string }) | 'stopped' | null> {
 		const tests = this.setup.tests ?? [];
 		if (!this.proves()) return null;
 		let commit: string;
@@ -4001,31 +4015,48 @@ class FeatureRun {
 			);
 			return null;
 		}
-		const ran = await proofRun(
-			{
-				openBaseWorktree: this.deps.openBaseWorktree,
-				runSetup: this.deps.runSetup,
-				runCheck: this.deps.runProof,
-				turns: this.deps.baseTurns,
-				say: this.deps.say
-			},
-			{
-				ticket,
-				tests,
-				changed,
-				...(round ? { testsAlone: true as const } : {}),
-				featureFiles,
-				from: this.tree.at.folder,
-				commit,
-				root: this.setup.root,
-				worktrees: this.setup.worktrees,
-				gitEnv: this.setup.env,
-				runEnv: envOf(this.setup),
-				...(this.setup.setupCommand === undefined ? {} : { setupCommand: this.setup.setupCommand }),
-				...(this.setup.loadFailure === undefined ? {} : { loadFailure: this.setup.loadFailure })
-			}
-		);
+		let ran: ProofRunEnd;
+		try {
+			ran = await proofRun(
+				{ ...this.inBaseWorktree(), say: this.deps.say },
+				{
+					ticket,
+					tests,
+					changed,
+					...(round ? { testsAlone: true as const } : {}),
+					featureFiles,
+					from: this.tree.at.folder,
+					commit,
+					root: this.setup.root,
+					worktrees: this.setup.worktrees,
+					gitEnv: this.setup.env,
+					runEnv: envOf(this.setup),
+					...(this.setup.setupCommand === undefined
+						? {}
+						: { setupCommand: this.setup.setupCommand }),
+					...(this.setup.loadFailure === undefined ? {} : { loadFailure: this.setup.loadFailure })
+				}
+			);
+		} catch (fault) {
+			if (fault instanceof LeftLine) return 'stopped';
+			throw fault;
+		}
 		return ran.results.length === 0 ? null : { ...ran, commit };
+	}
+
+	// What a Proof run and the Verifier's specs run on: the base worktree in its turn and, with it held, a Turn of the run's for each `tests` command and none for `setup`. A stop ends a wait for either.
+	private inBaseWorktree() {
+		const { deps, setup } = this;
+		const { signal } = setup;
+		const runCheck: RunCheck = (command, cwd, env) =>
+			deps.turns.run({ kind: 'baseWorktree', signal }, () => deps.runProof(command, cwd, env));
+		return {
+			openBaseWorktree: deps.openBaseWorktree,
+			runSetup: deps.runSetup,
+			runCheck,
+			turns: deps.baseTurns,
+			signal
+		};
 	}
 
 	// The Proof results of the Tickets built on the branch: this run's, and an earlier run's from the Logbook for a Ticket this run did not prove, with a Review round's in place of the one for its file, each with the criteria its file shows read back from the branch's trailers, so a Take's winner and an earlier run's commit show it too.
@@ -5177,10 +5208,7 @@ class FeatureRun {
 		try {
 			results = await verifyRun(
 				{
-					openBaseWorktree: deps.openBaseWorktree,
-					runSetup: deps.runSetup,
-					runCheck: deps.runProof,
-					turns: deps.baseTurns,
+					...this.inBaseWorktree(),
 					holds: deps.holds ?? holdsFile,
 					stage: deps.stage ?? stageFiles,
 					say: deps.say
@@ -5201,6 +5229,8 @@ class FeatureRun {
 				}
 			);
 		} catch (fault) {
+			// the Review after it ends on the stop
+			if (fault instanceof LeftLine) return unverified('a person stopped the run first');
 			say(`Verifier: the run failed: ${why(fault)}`);
 			return unverified('the Verifier run failed');
 		}

@@ -34,6 +34,7 @@ You don't need the file, and every key in it is optional. If the file is not val
 | Key | Default | What it does |
 | --- | --- | --- |
 | `parallel` | `1` | How many Features to build at once, from `1` to `8`. Each one takes a [Slot](learn/watching.md#a-slot-one-feature-at-a-time). |
+| `parallelChecks` | `3` | How many checks to run at once, a whole number from `1` to `8`. See [Slots and Turns](#slots-and-turns). |
 | `pollSeconds` | `120` | How often [`--watch`](reference/cli.md#nightjar-build) looks for new work when it has none, in seconds. The least is `30`. |
 | `assignee` | the signed-in person | Whose Features to build, as a login on your Tracker. Nightjar leaves Features assigned to anyone else. You must set it if you use a [Nightjar App](nightjar-app.md). |
 | `app` | none | The [Nightjar App](nightjar-app.md) that Nightjar uses on GitHub instead of your `gh` login. [`nightjar app`](reference/cli.md#nightjar-app) writes this key for you. |
@@ -47,6 +48,18 @@ You don't need the file, and every key in it is optional. If the file is not val
 ```
 
 On a server you can give the App in two environment variables instead ([Set it up on a company server](nightjar-app.md#set-it-up-on-a-company-server)).
+
+### Slots and Turns
+
+`parallel` sets your Slots and `parallelChecks` your **Turns**. A Slot holds a build, which mostly waits for Claude and loads your machine little. A Turn runs one check, which can load the whole machine.
+
+When every Turn is taken, the next check waits in line. Sessions in the other Slots go on meanwhile. All the repos a run builds in share its Turns.
+
+- Raise `parallel` to build more Features at once.
+- Lower `parallelChecks` if your machine is slow while several builds check.
+- With one Slot, `parallelChecks` changes nothing.
+
+[`quickCheck`](reference/factory-json.md#quickcheck) and [`setup`](reference/factory-json.md#setup) never wait for a Turn. Checks of the base branch go to the front of the line, as one answer can help several builds.
 
 ### Your Claude login
 
@@ -87,7 +100,7 @@ A run that is going with [`--watch`](reference/cli.md#nightjar-build) picks up m
 | --- | --- |
 | `dailyUsd`, `usageReserve`, `useOverage` | uses the new value |
 | `parallel`, `pollSeconds`, `pauseMinutes`, `backoffSeconds` | uses the new value |
-| `assignee`, `profile`, `profiles`, `app` | keeps the old value until you [stop it and start it again](run.md#stop-and-restart-a-run), and says so |
+| `parallelChecks`, `assignee`, `profile`, `profiles`, `app` | keeps the old value until you [stop it and start it again](run.md#stop-and-restart-a-run), and says so |
 | `stuckMinutes`, `costlyShare` | nothing: the Fleet uses the new value at once |
 
 - **Work in progress finishes.** A Session keeps the settings it started with. If you lower `parallel`, no new Feature starts until enough of the running ones are done.

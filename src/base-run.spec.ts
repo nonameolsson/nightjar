@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { baseRuns, type BaseRun } from './base-run.js';
 import { baseTurns } from './base-turns.js';
+import type { Env } from './git.js';
+import { turns } from './turns.js';
 
 let dir: string;
 beforeEach(() => {
@@ -114,6 +116,107 @@ describe('the Base run store', () => {
 		const failing = store.of('ghi', () => Promise.reject(new Error('boom')));
 		await expect(failing).rejects.toThrow('boom');
 		expect(await store.of('jkl', () => Promise.resolve(RED))).toEqual({ run: RED, shared: false });
+	});
+
+	// A store whose Base run waits for the one Turn, which another command holds until `free`: each ask is a Feature's, with its own environment and stop.
+	const waiting = () => {
+		const store = baseRuns();
+		const one = turns(1);
+		let free: () => void = () => undefined;
+		void one.run({ kind: 'other' }, () => new Promise<void>((done) => (free = done)));
+		const ranIn: Env[] = [];
+		const ask = (name: string) => {
+			const stop = new AbortController();
+			const got = store.of(
+				'abc',
+				(by) =>
+					one.run({ kind: 'baseWorktree', signal: by.unasked }, () =>
+						by.as((env) => {
+							ranIn.push(env);
+							return Promise.resolve(RED);
+						})
+					),
+				{ env: { PORT: name }, signal: stop.signal }
+			);
+			return { got, stop: () => stop.abort() };
+		};
+		return { store, ranIn, ask, free: () => free() };
+	};
+	const settled = () => new Promise<void>((done) => setImmediate(done));
+
+	it('keeps a Base run in line when the work that asked first is stopped and another still waits, and runs it in the other’s environment', async () => {
+		const { store, ranIn, ask, free } = waiting();
+		const first = ask('first');
+		const second = ask('second');
+		await settled();
+		first.stop();
+		// at once, while the Turn is still taken
+		expect(await first.got).toBeNull();
+		expect(ranIn).toEqual([]);
+		free();
+		expect(await second.got).toEqual({ run: RED, shared: true });
+		expect(ranIn).toEqual([{ PORT: 'second' }]);
+		expect(store.recorded('abc')).toEqual(RED);
+	});
+
+	it('drops a Base run nobody waits for any more, records nothing, and runs it on the next ask', async () => {
+		const { store, ranIn, ask, free } = waiting();
+		const seen: BaseRun[] = [];
+		store.observe((run) => seen.push(run));
+		const first = ask('first');
+		const second = ask('second');
+		await settled();
+		first.stop();
+		second.stop();
+		expect(await Promise.all([first.got, second.got])).toEqual([null, null]);
+		// asked again before the Turn is free, it is a new Base run and not the dropped one
+		const third = ask('third');
+		free();
+		expect(await third.got).toEqual({ run: RED, shared: false });
+		expect(ranIn).toEqual([{ PORT: 'third' }]);
+		expect(seen).toEqual([RED]);
+	});
+
+	it('drops a Base run that waits for the base worktree the same way', async () => {
+		const inBase = baseTurns();
+		const store = baseRuns(undefined, inBase);
+		const other = held(RED);
+		const using = inBase.take(other.run);
+		const dropped = held(RED);
+		const stop = new AbortController();
+		const got = store.of('abc', dropped.run, { env: {}, signal: stop.signal });
+		stop.abort();
+		expect(await got).toBeNull();
+		other.release();
+		await using;
+		await settled();
+		expect(dropped.started()).toBe(0);
+		expect(store.recorded('abc')).toBeUndefined();
+	});
+
+	it('keeps stopped work until the command that runs in its environment has ended, as the ports are its own', async () => {
+		const store = baseRuns();
+		const command = held(RED);
+		const stop = new AbortController();
+		const first = store.of('abc', (by) => by.as(command.run), {
+			env: { PORT: 'first' },
+			signal: stop.signal
+		});
+		let ended = false;
+		void first.then(() => (ended = true));
+		await settled();
+		stop.abort();
+		await settled();
+		expect(ended).toBe(false);
+		command.release();
+		expect(await first).toBeNull();
+	});
+
+	it('answers work stopped before it asked with nothing, and starts no Base run', async () => {
+		const store = baseRuns();
+		const one = held(RED);
+		expect(await store.of('abc', one.run, { env: {}, signal: AbortSignal.abort() })).toBeNull();
+		expect(one.started()).toBe(0);
 	});
 
 	it('tells each observer every entry as it is recorded, once, until it stops observing', async () => {

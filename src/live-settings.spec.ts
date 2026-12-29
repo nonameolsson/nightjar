@@ -79,6 +79,7 @@ describe('liveSettings', () => {
 	it.each([
 		['assignee', { assignee: 'zed' }],
 		['profile', { profile: 'work' }],
+		['parallelChecks', { parallelChecks: 5 }],
 		['app', { app: { id: 2, keyFile: '/home/ann/other.pem' } }]
 	] as const)(
 		'changes nothing for a changed %s, and says once that it counts after a restart',
