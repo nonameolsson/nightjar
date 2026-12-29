@@ -75,7 +75,7 @@ export function findBrowser(
 }
 
 export const SHOT_MS = 30_000;
-const FIRST_TRY_MS = 10_000;
+export const FIRST_TRY_MS = 10_000;
 const TAIL = 500;
 
 // The two ways Chrome waits for a page to draw. The virtual time budget lets a page that draws itself after a
@@ -219,9 +219,7 @@ async function runOnce(target: Target, way: string, timeoutMs: number): Promise<
 	}
 }
 
-// Tries the first way, then the second in the time left when the first reaches its limit with no file written.
-// The virtual time budget has the short limit and the other way the rest, whichever goes first, so a page is not
-// lost to the pages before it. why is null when a PNG that is not empty was written; way is the one tried last.
+// Each way keeps its own limit whichever goes first, so a page is not lost to the pages before it.
 async function shoot(
 	target: Target,
 	[first, second]: Ways,
