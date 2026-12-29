@@ -198,6 +198,28 @@ describe('nightjar logbook FEATURE', () => {
 		]);
 	});
 
+	it('prints how the last Review’s issues came out, and what a Review also noticed, under its axis', async () => {
+		const old = { file: 'a.ts', problem: 'twice', fix: 'agent' as const };
+		decided(9, {
+			kind: 'review',
+			axis: 'spec',
+			verdict: 'approve',
+			summary: 'Fine.',
+			issues: [],
+			prior: [
+				{ ...old, outcome: 'fixed' },
+				{ ...old, problem: 'named', outcome: 'still there' }
+			],
+			advisory: [{ file: 'src/b.ts', line: 4, problem: 'a typo', fix: 'person' }],
+			session: 'spec'
+		});
+		expect(await runNightjar(['logbook', '1'], host(dir))).toBe(0);
+		const said = out.join('\n');
+		expect(said).toContain("      last Review's issues: 1 fixed, 1 still there");
+		// a person's too, with no mark that it is theirs to settle
+		expect(said).toMatch(/ {6}also noticed:\n {8}src\/b\.ts:4 a typo$/m);
+	});
+
 	it('prints a skipped axis as skipped, under a Review the other axis approved', async () => {
 		decided(8, { kind: 'reviewSkipped', axis: 'standards' });
 		record(

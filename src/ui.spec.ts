@@ -7929,6 +7929,21 @@ describe('nightjar ui Logbook page', () => {
 			expect(review).toContain('src/x.ts:3 two jobs');
 		});
 
+		it('folds what an axis also noticed apart from its issues, none marked as a person’s to settle', () => {
+			note(9, {
+				kind: 'review',
+				axis: 'spec',
+				verdict: 'approve',
+				summary: 'Fine.',
+				issues: [],
+				advisory: [{ file: 'src/x.ts', line: 7, problem: 'a typo', fix: 'person' }],
+				session: 'sess-spec'
+			});
+			expect(drawn()).toContain(
+				'<summary>Also noticed: 1 <small>1 line</small></summary><pre>src/x.ts:7 a typo</pre>'
+			);
+		});
+
 		it('shows a skipped axis as skipped, and the Review approved when the other approved', () => {
 			note(8, { kind: 'reviewSkipped', axis: 'standards' });
 			axisRan(9, 'spec', 'approve', 0.3);

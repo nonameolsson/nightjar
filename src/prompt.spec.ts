@@ -47,7 +47,11 @@ import {
 	standardsPrompt,
 	stepPrompt,
 	agentIssues,
+	unmetIssues,
 	type AxisReview,
+	type Declined,
+	type PriorAnswer,
+	type ReviewCriterion,
 	type ReviewIssue
 } from './prompt.js';
 import type { ProofResult } from './proof.js';
@@ -467,6 +471,89 @@ describe('the Proof round', () => {
 	});
 });
 
+describe('a Review scoped to a Review round', () => {
+	const old: ReviewIssue = { file: 'a.ts', line: 3, problem: 'Twice.', fix: 'agent' };
+	const turned: ReviewIssue = { file: 'b.ts', problem: 'Name.', fix: 'agent' };
+	const priors = [
+		{ issue: old, answer: 'fixed' as const },
+		{ issue: turned, answer: { declined: 'It is named.' } }
+	];
+	const since = {
+		issues: priors,
+		noticed: [],
+		from: 'aaa',
+		to: 'bbb',
+		diff: { text: '+once', truncated: false }
+	};
+
+	it('takes an issue it does not answer as still there, a declined one as fixed, and a new one as the round’s unless it says otherwise', () => {
+		const review = readReview(
+			{ summary: 'Read.', issues: [{ file: 'c.ts', problem: 'New.' }] },
+			priors
+		);
+		expect(review?.prior?.map((p) => p.outcome)).toEqual(['still there', 'fixed']);
+		expect(review?.issues.map((i) => i.problem)).toEqual(['Twice.', 'New.']);
+		expect(review).not.toHaveProperty('advisory');
+	});
+
+	it('moves a still there issue to the line it says, and lists it once', () => {
+		const review = readReview(
+			{
+				summary: 'Read.',
+				prior: [{ issue: 1, outcome: 'still there', line: 8 }],
+				issues: [{ file: 'a.ts', problem: 'Twice.', inRound: false }]
+			},
+			priors
+		);
+		expect(review?.issues).toEqual([{ ...old, line: 8 }]);
+		expect(review).not.toHaveProperty('advisory');
+	});
+
+	it('keeps why an issue is still there for the next round, in place of an earlier Review’s, and none for a fixed one', () => {
+		const judged = (issue: ReviewIssue, said: object) =>
+			readReview({ summary: 'Read.', prior: [{ issue: 1, ...said }], issues: [] }, [
+				{ issue, answer: { declined: 'It is meant.' } }
+			]);
+		const wrong = { outcome: 'still there', why: ' Nothing says it is meant. ' };
+		const [open] = judged(old, wrong)?.issues ?? [];
+		expect(open).toEqual({ ...old, why: 'Nothing says it is meant.' });
+
+		const again = { ...old, why: 'An older reason.' };
+		expect(judged(again, wrong)?.issues).toEqual([open]);
+		expect(judged(again, { outcome: 'still there', why: ' ' })?.issues).toEqual([old]);
+		expect(judged(again, { outcome: 'fixed', why: 'It holds.' })?.prior).toEqual([
+			{ ...old, outcome: 'fixed' }
+		]);
+	});
+
+	it('holds a new issue listed twice, once as the round’s, and does not note it too', () => {
+		const twice = { file: 'b.ts', problem: 'Twice.' };
+		const review = readReview(
+			{ summary: 'Read.', issues: [twice, { ...twice, inRound: false }] },
+			[]
+		);
+		expect(review?.issues).toMatchObject([twice]);
+		expect(review).not.toHaveProperty('advisory');
+	});
+
+	it('prompts either axis with the issues and the round’s diff, and without them as before', () => {
+		const feature = { id: '1', title: 'F', body: 'B' };
+		const axes = [
+			(s?: typeof since) => standardsPrompt('main', 'Rules.', [], [], s),
+			(s?: typeof since) => specPrompt(feature, 'main', [], [], undefined, [], [], undefined, s)
+		];
+		for (const prompt of axes) {
+			const scoped = prompt(since);
+			expect(scoped).toContain('1. `a.ts:3`: Twice.');
+			expect(scoped).toContain('The round declined it: It is named.');
+			expect(scoped).toContain('git diff aaa bbb');
+			expect(scoped.startsWith(prompt().split('list it as an issue too')[0] ?? '')).toBe(true);
+			expect(prompt()).not.toContain('This Review follows a Review round');
+			expect(prompt()).not.toContain('"prior"');
+		}
+	});
+});
+
 describe('readReview', () => {
 	it('keeps the issues that name a file and a problem, each with who fixes it', () => {
 		const review = readReview({
@@ -585,6 +672,83 @@ describe('readCriteria', () => {
 
 	it('reads an answer without criteria as an empty list', () => {
 		expect(readCriteria({ summary: 's', issues: [] })).toEqual([]);
+	});
+
+	describe('on a scoped Review', () => {
+		const unmet = { ...met, status: 'not met' };
+		const issue = { file: 'a.ts', problem: 'Which size?', fix: 'person' } as const;
+		const choices = [
+			{ label: 'Small', consequence: 'It fits.', recommended: true },
+			{ label: 'Large', consequence: 'It reads.', recommended: false }
+		];
+		const read = (c: object, prior: readonly PriorAnswer[] = []) =>
+			readCriteria({ criteria: [c] }, prior);
+
+		it('reads who fixes a not met one, a Session when it does not say, with a person’s Choices', () => {
+			expect(read(unmet)).toEqual([{ ...unmet, fix: 'agent' }]);
+			expect(unmetIssues(read({ ...unmet, fix: 'person', choices }))).toMatchObject([
+				{ file: '#1', fix: 'person', choices: [{ letter: 'A' }, { letter: 'B' }] }
+			]);
+			expect(read({ ...met, fix: 'person' })).toEqual([met]);
+		});
+
+		it('makes no issue of one that an issue still there is about, and one of its own once that is fixed', () => {
+			const about = { ...unmet, prior: 1 };
+			expect(unmetIssues(read(about, [{ ...issue, outcome: 'still there' }]))).toEqual([]);
+			expect(unmetIssues(read(about, [{ ...issue, outcome: 'fixed' }]))).toHaveLength(1);
+		});
+
+		it('leaves a person’s to them alone when the Verifier calls it not met too', () => {
+			const failed: VerifierResult = { ticket: '1', criterion: 'c', result: 'not met' };
+			const skipped = { kind: 'skipped' } as const;
+			const joined = (criteria: readonly ReviewCriterion[]) =>
+				joinAxes(
+					{
+						standards: skipped,
+						spec: {
+							kind: 'reviewed',
+							summary: 's',
+							issues: unmetIssues(criteria),
+							criteria
+						}
+					},
+					[],
+					[],
+					[failed]
+				)?.issues.map((i) => i.fix);
+			expect(joined(read({ ...unmet, fix: 'person' }))).toEqual(['person']);
+			expect(joined(read(unmet))).toEqual(['agent']);
+			expect(joined(read({ ...unmet, prior: 1 }, [{ ...issue, outcome: 'still there' }]))).toEqual(
+				[]
+			);
+		});
+
+		it('keeps its own issue of one the Verifier calls not met too, once a round declined the Verifier’s', () => {
+			const failed: VerifierResult = { ticket: '1', criterion: 'c', result: 'not met' };
+			const criteria = read(unmet);
+			const joined = (declined: readonly Declined[]) =>
+				joinAxes(
+					{
+						standards: { kind: 'skipped' },
+						spec: {
+							kind: 'reviewed',
+							summary: 's',
+							issues: unmetIssues(criteria),
+							criteria
+						}
+					},
+					[],
+					declined,
+					[failed]
+				)?.issues ?? [];
+			const [verifiers] = joined([]);
+			if (verifiers === undefined) throw new Error('no issue');
+
+			const left = joined([{ ...verifiers, reason: 'the spec is wrong' }]);
+
+			expect(left).toMatchObject([{ file: '#1', fix: 'agent' }]);
+			expect(left[0]?.problem).toContain('a.ts:1');
+		});
 	});
 });
 
@@ -1330,6 +1494,19 @@ describe('the Tickets a Review round and a Step are given', () => {
 				issues: [{ file: 'a.ts', problem: 'p', fix: 'agent' }],
 				declined: []
 			});
+
+		it('says under an issue still there why the last Review calls it so, and nothing under one it gave no reason for', () => {
+			const issue = { file: 'a.ts', problem: 'p', fix: 'agent' as const };
+			const prompt = reviewRoundPrompt({
+				...shared,
+				issues: [{ ...issue, why: 'One copy is left.' }, issue],
+				declined: []
+			});
+			expect(prompt).toContain(
+				'1. `a.ts`: p\n   A round answered it before, and the Review calls it still there: One copy is left.\n2. `a.ts`: p'
+			);
+			expect(prompt.endsWith('2. `a.ts`: p')).toBe(true);
+		});
 
 		it("holds each built Ticket's id, title and body as written, in the order given", () => {
 			const prompt = round([first, second]);
