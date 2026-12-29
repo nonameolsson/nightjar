@@ -28,7 +28,8 @@ On Azure DevOps Boards a Feature is a work item and its Tickets are its child wo
 4. For a model or effort of its own, add the same `**Model:**` and `**Effort:**` lines as [on GitHub](#on-github).
 5. Assign the Feature to yourself and add the Go tag. A tag appears the first time you use it, so there is nothing to create.
 
-**Before you remove a Ticket**, take the ready tag and its Predecessor links off it. Azure DevOps gives a **Removed** work item no Closed Date, so Nightjar still counts it as open: it builds one that is ready, and keeps what it blocks waiting.
+> [!WARNING]
+> **Before you remove a Ticket**, take the ready tag and its Predecessor links off it. Azure DevOps gives a **Removed** work item no Closed Date, so Nightjar still counts it as open: it builds one that is ready, and keeps what it blocks waiting.
 
 ## A lone issue
 

@@ -8,11 +8,14 @@ See your Fleet, and give the Go, from your phone.
 
 - Nightjar and your phone are both signed in to the same Tailscale network (a **tailnet**).
 - HTTPS is turned on for your tailnet (Tailscale admin console, DNS page).
-- The page has **no sign-in**, so keep it to your own devices. Anyone Tailscale lets through can:
-  - read the Fleet
-  - **give the Go**, which starts builds that spend money
-  - **reply** to Open issues on your pull requests as you
-  - **change your limits**, such as how much a run may spend a day
+
+> [!WARNING]
+> The page has **no sign-in**, so keep it to your own devices. Anyone Tailscale lets through can:
+>
+> - read the Fleet
+> - **give the Go**, which starts builds that spend money
+> - **reply** to Open issues on your pull requests as you
+> - **change your limits**, such as how much a run may spend a day
 
 ## Steps
 

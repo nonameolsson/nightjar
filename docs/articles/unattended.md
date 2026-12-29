@@ -8,21 +8,30 @@ Nightjar runs Claude Code as you, on your Claude login. A login can expire. When
 
 Run `claude auth login`, then start Nightjar again. With a Login pool, the work goes on with your other logins: see [When a login is signed out](#when-a-login-is-signed-out).
 
-For a run nobody watches, such as [`--watch`](reference/cli.md#nightjar-build) overnight, give Claude Code a long-lived token instead:
+For a run nobody watches, such as [`--watch`](reference/cli.md#nightjar-build) overnight, give Claude Code a long-lived token instead. First make one:
 
-1. Make one:
+```bash
+claude setup-token
+```
 
-   ```bash
-   claude setup-token
-   ```
+**On macOS**, keep it in your Keychain. This command asks for the token, so paste it there:
 
-2. On macOS, keep it in your Keychain. This asks for the token; paste it:
+```bash
+security add-generic-password -a "$USER" -s claude-code-oauth-token -w
+```
 
-   ```bash
-   security add-generic-password -a "$USER" -s claude-code-oauth-token -w
-   ```
+That is all. Nightjar reads the token from the Keychain itself, also when an app starts it without your `~/.zshrc`. If you set `CLAUDE_CODE_OAUTH_TOKEN` yourself, that token wins.
 
-That is all on macOS: when `CLAUDE_CODE_OAUTH_TOKEN` is not set, Nightjar reads the token from this Keychain item itself, so it reaches the Sessions in any shell, including one an app starts without your `~/.zshrc`. A token you set yourself wins. On Linux, set it for Nightjar alone, for example with a function in your shell's startup file: `nightjar() { CLAUDE_CODE_OAUTH_TOKEN="<the token>" command nightjar "$@"; }`, or read the token from your own secret store there. Do not export it for every shell: the token wins over the login of every `claude` you start, so a profile you sign in with `CLAUDE_CONFIG_DIR` no longer picks the account.
+**On Linux**, set the token for Nightjar alone. For example, add this function to your shell's startup file, or have it read the token from your own secret store:
+
+```sh
+nightjar() {
+	CLAUDE_CODE_OAUTH_TOKEN="<the token>" command nightjar "$@"
+}
+```
+
+> [!WARNING]
+> Do not export the token for every shell. It wins over the login of every `claude` you start, so a profile you sign in with `CLAUDE_CONFIG_DIR` no longer picks the account.
 
 Run [`nightjar doctor`](reference/cli.md#nightjar-doctor) to see that the Sessions use the token. Claude does not say whose token it is, so the `claude` line reads "a saved token, account not known". It ends with where the token came from: "token from the Keychain" or "token from CLAUDE_CODE_OAUTH_TOKEN".
 
