@@ -140,7 +140,7 @@ const LOCAL_ONLY = {
 // How many characters of a command's output Claude Code shows before it saves the output to a file under `~/.claude*`, which CREDENTIAL_PATHS keeps a Session from reading. Held by every Session that may run Bash; Claude Code 2.1.261 or later reads it, up to 128,000.
 export const SHOWN_OUTPUT = { bashOutputMaxChars: 100_000 };
 
-// The one place every sandboxed Session's settings come from; hooks run outside the sandbox, so none run.
+// The one place every Session's settings come from; hooks run outside the sandbox, so none run.
 const sessionSettings = (permissions: object, sandbox: typeof SANDBOX): object => ({
 	permissions,
 	sandbox,
@@ -186,19 +186,22 @@ const NOTE_DENY = 'Bash(git * --output*)';
 // read commands, as the repo's allowedCommands can write anywhere. dontAsk refuses every other write; the fixed deny rules stay, with NOTE_DENY beside them.
 export function noteSettings(): object {
 	return {
-		permissions: {
-			defaultMode: 'dontAsk',
-			allow: [
-				'Read',
-				'Glob',
-				'Grep',
-				'TodoWrite',
-				`Edit(${NOTES_FOLDER}/**)`,
-				`Write(${NOTES_FOLDER}/**)`,
-				...READ_GIT
-			],
-			deny: [...DENY, NOTE_DENY]
-		},
+		...sessionSettings(
+			{
+				defaultMode: 'dontAsk',
+				allow: [
+					'Read',
+					'Glob',
+					'Grep',
+					'TodoWrite',
+					`Edit(${NOTES_FOLDER}/**)`,
+					`Write(${NOTES_FOLDER}/**)`,
+					...READ_GIT
+				],
+				deny: [...DENY, NOTE_DENY]
+			},
+			SANDBOX
+		),
 		...SHOWN_OUTPUT
 	};
 }
