@@ -6245,7 +6245,7 @@ function logbookDecision(
 		line = html`${withCode(said.line.slice(0, at))}<a class="ext" href="${url}" ${EXTERNAL}>${url}</a>${withCode(said.line.slice(at + entry.url.length))}`;
 	}
 	const ticket =
-		entry.ticket === undefined ? html`` : html`Ticket ${idHtml(entry.ticket, links)}: `;
+		entry.ticket === undefined ? html`` : html`${idHtml(entry.ticket, links, 'Ticket')}: `;
 	let more: Html | '' = '';
 	if (said.more !== undefined) {
 		const lines = linesText(said.more.text.split('\n').length);

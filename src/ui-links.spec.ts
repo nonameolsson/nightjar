@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
-import { conflictFixes, endedInHtml, fileDiffHref, linksFor, NO_LINKS } from './ui-links.js';
+import {
+	conflictFixes,
+	endedInHtml,
+	fileDiffHref,
+	idHtml,
+	linksFor,
+	NO_LINKS
+} from './ui-links.js';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -42,6 +49,17 @@ describe('the conflicts a Conflict fix takes', () => {
 });
 
 describe('page links', () => {
+	it('names an id’s kind inside its link where asked, so the link is wide enough to press', () => {
+		const links = inRepo({
+			tracker: { type: 'github', repo: 'o/app' },
+			codeHost: { type: 'github', repo: 'o/app' },
+			check: 'npm test',
+			allowedCommands: ['npm test']
+		});
+		expect(idHtml('1', links, 'Ticket')).toMatch(/^<a class="ext" [^>]*>Ticket #1<\/a>$/);
+		expect(idHtml('1', undefined, 'Ticket')).toBe('Ticket #1');
+	});
+
 	it('points Tickets and pull requests at the GitHub repo factory.json names', () => {
 		const links = inRepo({
 			tracker: { type: 'github', repo: 'o/app' },
