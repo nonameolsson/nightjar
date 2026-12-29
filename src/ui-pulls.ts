@@ -71,7 +71,14 @@ const MergesSchema = z.discriminatedUnion('kind', [
 		kind: z.literal('merges'),
 		tips: z.object({ base: z.string(), branches: z.record(z.string(), z.string()) }),
 		pulls: z
-			.array(z.object({ number: z.number(), branch: z.string(), conflicts: FilesSchema }))
+			.array(
+				z.object({
+					number: z.number(),
+					branch: z.string(),
+					conflicts: FilesSchema,
+					unclean: z.boolean().optional()
+				})
+			)
 			.readonly(),
 		clashes: z
 			.array(z.object({ pulls: z.tuple([z.number(), z.number()]).readonly(), files: FilesSchema }))

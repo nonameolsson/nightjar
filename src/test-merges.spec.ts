@@ -1,5 +1,13 @@
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+	chmodSync,
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -113,6 +121,44 @@ describe('testMerges', () => {
 			branches: { one: sh(author, 'rev-parse', 'one'), two: sh(author, 'rev-parse', 'two') }
 		});
 		expect(got.unread).toEqual([]);
+	});
+
+	// A directory moved two ways while the other side adds a file to it: git says conflict and names no file.
+	function splitDirectory() {
+		mkdirSync(join(author, 'd'));
+		moveBase({ 'd/a': 'a\n'.repeat(9), 'd/b': 'b\n'.repeat(9) });
+		sh(author, 'checkout', '-q', '-B', 'split', 'main');
+		for (const [from, to] of [
+			['d/a', 'x'],
+			['d/b', 'y']
+		] as const) {
+			mkdirSync(join(author, to));
+			sh(author, 'mv', from, `${to}/`);
+		}
+		sh(author, 'commit', '-q', '-m', 'split');
+		sh(author, 'push', '-q', 'origin', 'split');
+		sh(author, 'checkout', '-q', 'main');
+	}
+
+	it('does not give a branch as clean when git conflicts and names no file', async () => {
+		splitDirectory();
+		mkdirSync(join(author, 'd'), { recursive: true });
+		moveBase({ 'd/c': 'c\n' });
+
+		const got = await ask([pull(1, 'split')]);
+
+		expect(got.pulls).toEqual([{ number: 1, branch: 'split', conflicts: [], unclean: true }]);
+	});
+
+	it('pairs two clean branches git cannot merge, though it names no file', async () => {
+		splitDirectory();
+		mkdirSync(join(author, 'd'), { recursive: true });
+		branch('adds', { 'd/c': 'c\n' });
+
+		const got = await ask([pull(1, 'split'), pull(2, 'adds')]);
+
+		expect(got.pulls.map((p) => p.unclean)).toEqual([undefined, undefined]);
+		expect(got.clashes).toEqual([{ pulls: [1, 2], files: [] }]);
 	});
 
 	it('pairs no branches that change different files, or lines far apart in one file', async () => {

@@ -30,9 +30,10 @@ export type Turn =
 
 function described(inLine: readonly InLine[], merges: TestMerges | undefined): Ordered[] {
 	const numbers = new Set(inLine.map((p) => p.number));
-	const tested = new Map(merges?.pulls.map((p) => [p.number, p.conflicts]));
+	const tested = new Map(merges?.pulls.map((p) => [p.number, p]));
 	return inLine.map(({ number, conflicting }) => {
-		const conflicts = tested.get(number);
+		const merged = tested.get(number);
+		const conflicts = merged?.conflicts;
 		const clashes = (merges?.clashes ?? [])
 			.flatMap(({ pulls: [a, b], files }): ClashWith[] => {
 				if (a !== number && b !== number) return [];
@@ -40,7 +41,7 @@ function described(inLine: readonly InLine[], merges: TestMerges | undefined): O
 				return numbers.has(other) ? [{ number: other, files }] : [];
 			})
 			.sort((a, b) => a.number - b.number);
-		const clean = !conflicting && (conflicts?.length ?? 0) === 0;
+		const clean = !conflicting && merged?.unclean !== true && (conflicts?.length ?? 0) === 0;
 		return {
 			number,
 			clean,

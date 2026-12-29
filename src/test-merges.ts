@@ -8,8 +8,10 @@ export interface PullBranch {
 }
 
 export interface TestedPull extends PullBranch {
-	// the files it conflicts with the base in; none when it is clean
+	// the files it conflicts with the base in; none when it is clean, and none where `unclean` is set
 	readonly conflicts: readonly string[];
+	// set where git could not merge it into the base and names no file, as when a directory was moved two ways
+	readonly unclean?: boolean | undefined;
 }
 
 export interface Clash {
@@ -128,6 +130,9 @@ function sameAs(
 	);
 }
 
+const mergedInBase = (...pulls: readonly TestedPull[]) =>
+	pulls.every((p) => p.conflicts.length === 0 && p.unclean !== true);
+
 async function compare(
 	git: Git,
 	baseBranch: string,
@@ -170,15 +175,20 @@ async function compare(
 					await must(git, ['commit-tree', merged.tree, '-p', base, '-p', tip, '-m', 'Test merge'])
 				).trim()
 			: tip;
-		tested.push({ number, branch, conflicts: merged.files, side });
+		// git's documentation: an empty list of files does not say the merge is clean, the exit code does
+		const unclean = !merged.clean && merged.files.length === 0 ? { unclean: true } : {};
+		tested.push({ number, branch, conflicts: merged.files, ...unclean, side });
 	}
 
 	const clashes: Clash[] = [];
 	for (const [i, a] of tested.entries()) {
 		for (const b of tested.slice(i + 1)) {
 			const known = new Set([...a.conflicts, ...b.conflicts]);
-			const files = (await mergeTree(git, a.side, b.side)).files.filter((f) => !known.has(f));
-			if (files.length > 0) clashes.push({ pulls: [a.number, b.number], files });
+			const merged = await mergeTree(git, a.side, b.side);
+			const files = merged.files.filter((f) => !known.has(f));
+			// a conflict that names no file is a clash only of two that merge into the base
+			const unnamed = !merged.clean && merged.files.length === 0 && mergedInBase(a, b);
+			if (files.length > 0 || unnamed) clashes.push({ pulls: [a.number, b.number], files });
 		}
 	}
 
@@ -188,7 +198,7 @@ async function compare(
 			base,
 			branches: Object.fromEntries(read.map((p) => [p.branch, p.tip]))
 		},
-		pulls: tested.map(({ number, branch, conflicts }) => ({ number, branch, conflicts })),
+		pulls: tested.map(({ side: _side, ...pull }) => pull),
 		clashes,
 		unread
 	};
