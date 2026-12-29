@@ -7,6 +7,8 @@ import { runInStandIn } from './fakes/browser.js';
 import { featureMarker } from './build.js';
 import type { Pull } from './code-host.js';
 import { FakeCodeHost } from './fakes/code-host.js';
+import { FakeTestMerges } from './fakes/test-merges.js';
+import { factChip } from './ui-pull-facts.js';
 import { statusFile } from './fakes/status.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { causeOf, causeWords } from './cause.js';
@@ -1693,6 +1695,186 @@ describe('a Feature handed back for a merge conflict', () => {
 		]) {
 			expect(rowOf6(html)?.[0]).toBe('conflict');
 			expect(html).toContain('data-cgo="6"');
+		}
+	});
+});
+
+describe('a conflicting pull request in the Merge order', () => {
+	const RED = {
+		pending: false,
+		failed: [{ check: 'CI', job: 'test', step: 'npm test', logTail: '' }]
+	};
+	const conflictMark = factChip('conflict');
+
+	// #1, #2, #6 and #7 open drafts, numbered in that order; `conflicting` names those the Code host says conflict
+	async function inLine(conflicting: readonly string[]) {
+		const t = tracker();
+		t.add({ id: '6', title: 'Digest', assignees: ['ann'] }).add({
+			id: '7',
+			title: 'Search',
+			assignees: ['ann']
+		});
+		const h = new FakeCodeHost();
+		const git = new FakeTestMerges();
+		const pulls: Record<string, Pull> = {};
+		for (const [feature, opened] of [
+			['1', 8],
+			['2', 7],
+			['6', 6],
+			['7', 5]
+		] as const) {
+			const pull = await drafted(h, feature, opened);
+			pulls[feature] = pull;
+			if (!conflicting.includes(feature)) continue;
+			h.setConflict(pull, 'yes');
+			git.conflicts.set(pull.id, ['src/a.ts']);
+		}
+		const of = (feature: string): Pull => {
+			const pull = pulls[feature];
+			if (pull === undefined) throw new Error(`no draft of #${feature}`);
+			return pull;
+		};
+		return { t, h, git, of };
+	}
+
+	// `untested`: no test merge is made, as before the page's first one
+	async function drawn({ t, h, git }: Awaited<ReturnType<typeof inLine>>, untested = false) {
+		const watch = watchPulls({
+			root,
+			codeHost: () => Promise.resolve(h),
+			onLists: () => new Set(['1', '2', '4', '6', '7']),
+			...(untested ? {} : { testMerges: git.of }),
+			changed: () => {},
+			every: () => () => {},
+			now: () => at
+		});
+		await watch.looking();
+		watch.stop();
+		const view = readFactory(root, { now: () => at, alive: () => true });
+		return renderPanels(
+			root,
+			view,
+			NO_LINKS,
+			await read(t),
+			false,
+			undefined,
+			pullsView(root, watch.known(), at),
+			{ repos: [], now: at, actions: true }
+		);
+	}
+
+	const rowsOf = (html: string) =>
+		groupsOf(bandOf(html, 'yours')).map((g) => [g.cause, [...g.ids].sort()]);
+	const header = (html: string) => /your move<\/span> <b data-moves="(\d+)"/.exec(html)?.[1];
+	const cardOf = (html: string, id: string) =>
+		html
+			.split('<section class="mat" data-state="pull"')[1]
+			?.split('</section>')[0]
+			?.split('<article')
+			.find((c) => c.includes(`data-id="${id}"`)) ?? '';
+	const alsoInPull = (html: string) =>
+		/\+(\d+) waiting on you, in Pull request<\/p>/.exec(html)?.[1];
+	const tableYours = (html: string) =>
+		[...html.matchAll(/<tr data-state="pull"[^>]* data-yours="true"[^>]* data-id="(\d+)"/g)]
+			.map((m) => m[1])
+			.sort();
+	const drawerOf = (html: string, id: string) =>
+		html.split(`<div data-drawer="${id}">`)[1]?.split('<div data-drawer=')[0] ?? '';
+	const waits = (first: Pull) =>
+		`Conflict waits its turn: merge pull request #${String(first.id)} first`;
+
+	it('asks nothing while it waits behind another, and its card keeps the conflict mark and says which to merge first', async () => {
+		const line = await inLine(['2']);
+		const html = await drawn(line);
+		// only #4, which needs info
+		expect(rowsOf(html)).toEqual([['unknown', ['4']]]);
+		expect(header(html)).toBe('1');
+		expect(alsoInPull(html)).toBeUndefined();
+		expect(tableYours(html)).toEqual([]);
+		const card = cardOf(html, '2');
+		expect(card).toContain(conflictMark);
+		expect(card).toContain(waits(line.of('1')));
+		expect(card).not.toContain('Resolve the conflict');
+		const drawer = drawerOf(html, '2');
+		expect(drawer).toContain('Waits its turn');
+		expect(drawer).toContain(waits(line.of('1')));
+		expect(drawer).not.toContain('class="move asks"');
+		expect(drawer).not.toContain('Ready for your review');
+		// the one ahead says nothing of waiting
+		expect(cardOf(html, '1')).not.toContain('waits its turn');
+	});
+
+	it('is still in Your move with its own Cause for changes requested or red Pull checks, and every count agrees', async () => {
+		const line = await inLine(['2', '6', '7']);
+		line.h.setChecks(line.of('2'), RED);
+		line.h.requestChanges(line.of('6'), { author: 'bob', trusted: true });
+		const html = await drawn(line);
+		expect(rowsOf(html)).toEqual([
+			['changes', ['6']],
+			['pullChecks', ['2']],
+			['unknown', ['4']]
+		]);
+		expect(header(html)).toBe('3');
+		// #4 in Waiting on you and two in Pull request
+		expect(alsoInPull(html)).toBe('2');
+		expect(tableYours(html)).toEqual(['2', '6']);
+		for (const id of ['2', '6']) {
+			expect(cardOf(html, id)).toContain(conflictMark);
+			expect(cardOf(html, id)).toContain(waits(line.of('1')));
+			// its conflict is no step of the person's yet
+			expect(drawerOf(html, id)).not.toContain('Merge the base branch in');
+		}
+		expect(cardOf(html, '2')).toContain('Pull checks red');
+		expect(cardOf(html, '6')).toContain('Changes requested');
+	});
+
+	it('stays in Your move for a Feature handed back with the Cause Merge conflict', async () => {
+		const line = await inLine(['2']);
+		await line.t.addSignal('2', 'human');
+		status().happened({
+			kind: 'needs-info',
+			feature: '2',
+			ticket: null,
+			why: 'Conflict fix 1 gave up: the Session is blocked',
+			cause: 'conflict'
+		});
+		const html = await drawn(line);
+		expect(rowsOf(html)).toEqual([
+			['conflict', ['2']],
+			['unknown', ['4']]
+		]);
+		expect(header(html)).toBe('2');
+		expect(tableYours(html)).toEqual(['2']);
+		expect(cardOf(html, '2')).not.toContain('waits its turn');
+	});
+
+	it('is in Your move for the first in the order while every one conflicts, and not for those behind it', async () => {
+		const line = await inLine(['1', '2', '6', '7']);
+		const html = await drawn(line);
+		expect(rowsOf(html)).toEqual([
+			['conflict', ['1']],
+			['unknown', ['4']]
+		]);
+		expect(header(html)).toBe('2');
+		expect(tableYours(html)).toEqual(['1']);
+		expect(cardOf(html, '1')).not.toContain('waits its turn');
+		expect(cardOf(html, '2')).toContain(waits(line.of('1')));
+	});
+
+	it('is in Your move as before while the Merge order is not known', async () => {
+		const line = await inLine(['2', '6']);
+		line.git.fault = 'git is not on the PATH.';
+		// git could not answer, and no test merge was made at all
+		const faulted = await drawn(line);
+		rmSync(join(root, '.factory', 'pulls.json'));
+		for (const html of [faulted, await drawn(line, true)]) {
+			expect(rowsOf(html)).toEqual([
+				['conflict', ['2', '6']],
+				['unknown', ['4']]
+			]);
+			expect(header(html)).toBe('3');
+			expect(tableYours(html)).toEqual(['2', '6']);
+			expect(html).not.toContain('waits its turn');
 		}
 	});
 });

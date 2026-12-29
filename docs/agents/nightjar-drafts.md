@@ -16,14 +16,14 @@ The Review posts its comments under the person's login, signed "Built by Nightja
 Check each of these on the pull request's head commit:
 
 1. CI is green.
-2. It has no merge conflict.
+2. It has no merge conflict. A draft that waits in the Merge order needs no fix by hand: its card in `nightjar ui` names the pull request to merge first, and a Conflict fix resolves it at its turn.
 3. Every "(a person's to settle)" item has an answer.
 
 To give the Go, take `needs-info` or `ready-for-human` off the Feature and add `factory-go` (`issue-tracker.md`). Only do it when the person asks. Expect a Review round within minutes, even on a build whose body says it is paused.
 
 ## A conflict
 
-A pull request with a merge conflict gets no CI at all: no check runs on its head. Merge `main` into the branch to start CI again. Never report a conflicting draft as "waiting on review".
+A pull request with a merge conflict gets no CI at all: no check runs on its head. Merge `main` into the branch to start CI again, unless the draft waits in the Merge order (above). Never report a conflicting draft as "waiting on review".
 
 ## A merge while the run goes on
 

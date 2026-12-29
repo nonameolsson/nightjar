@@ -129,6 +129,7 @@ import {
 import {
 	mergeOrderHtml,
 	mergeOrderShown,
+	waitsWords,
 	mergePlaceHtml,
 	type MergeOrderShown,
 	type PlacedPull,
@@ -2981,18 +2982,22 @@ function plainMove(
 			return { headline: nightjar, body: said('Nightjar is building it now.') };
 		case 'merged':
 			return { headline: 'Nothing left to do', body: said('Its pull request merged.') };
-		default:
-			return card.answer?.next === 'nightjar'
+		default: {
+			if (card.answer?.next === 'nightjar')
+				return {
+					headline: nightjar,
+					body: said(
+						'Nightjar still has work on it: its Pull checks, a request for changes or a Publish.'
+					)
+				};
+			const first = card.state === 'pull' ? card.inOrder?.waitsFor : undefined;
+			return first === undefined
 				? {
-						headline: nightjar,
-						body: said(
-							'Nightjar still has work on it: its Pull checks, a request for changes or a Publish.'
-						)
-					}
-				: {
 						headline: 'Ready for your review',
 						body: said('Review the pull request, then merge it.')
-					};
+					}
+				: { headline: 'Waits its turn', body: said(`${waitsWords(first)}.`) };
+		}
 	}
 }
 
@@ -3172,7 +3177,9 @@ function askedMove(
 				)
 			);
 	const read = card.state === 'pull' ? card.open : card.pullState?.open;
-	const conflicts = read?.conflict === true;
+	// a conflict that waits its turn in the Merge order is no step yet
+	const conflicts =
+		read?.conflict === true && (card.state !== 'pull' || card.inOrder?.waitsFor === undefined);
 	const unsaid = conflicts && !asked.some((s) => s.cause === 'conflict');
 	const builds = !asked.every((s) => endsWithoutGo(s.cause));
 	const taken =
@@ -3619,7 +3626,12 @@ function pullRequestCard(card: PullCard, links: Links, lead: Html | '' = '', don
 	const inline = done
 		? html`<p class="merged-pr">${pullLinkHtml(card.url, pullNumberHtml(card.url))}</p>`
 		: html``;
-	const now = html`<p class="label">${escape(STANDING_WORDS.pull)}</p>${inline}${pullStatusHtml(card)}`;
+	const first = card.inOrder?.waitsFor;
+	const turn =
+		first === undefined
+			? html``
+			: html`<p class="meta" data-waits-for="${first}">${escape(waitsWords(first))}</p>`;
+	const now = html`<p class="label">${escape(STANDING_WORDS.pull)}</p>${inline}${pullStatusHtml(card)}${turn}`;
 	// its link stands before the Go, which is last on every row
 	const at: ActsAt = done
 		? { opens: false }
@@ -4569,7 +4581,9 @@ function table(all: Features, lists: Lists, links: Links): Html {
 		});
 	}
 	for (const card of all.pull) {
-		const said = [pullSaid(card), ...notesOf(card)].filter((s) => s !== '').join(', ');
+		const first = card.inOrder?.waitsFor;
+		const turn = first === undefined ? '' : waitsWords(first);
+		const said = [pullSaid(card), turn, ...notesOf(card)].filter((s) => s !== '').join(', ');
 		const runs = card.runs === undefined ? html`` : html` <small>${runsText(card.runs)}</small>`;
 		// each fact by its mark, so a conflict or red Pull checks stand out from green ones without reading; what the page cannot tell stays words
 		const facts =
@@ -4594,7 +4608,7 @@ function table(all: Features, lists: Lists, links: Links): Html {
 			outcome: yours === undefined ? said : [yours.said, said].filter((x) => x !== '').join('; '),
 			outcomeText:
 				yours === undefined
-					? html`<span class="pfs">${facts}${notesText(card)}${runs}</span>`
+					? html`<span class="pfs">${facts}${turn === '' ? html`` : html` <small>${escape(turn)}</small>`}${notesText(card)}${runs}</span>`
 					: yours.html,
 			...(yours === undefined ? {} : { action: yours.action }),
 			link: pullCardLink(card),

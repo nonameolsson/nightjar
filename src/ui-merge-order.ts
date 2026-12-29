@@ -24,6 +24,8 @@ export interface PlacedPull extends PullInLine {
 	readonly ordered: Ordered;
 	// false for one whose branch git could not read, so nothing is known of its clashes
 	readonly tested: boolean;
+	// for one the Code host says conflicts and that is not the first in the order: the pull request to merge first. Its conflict asks nothing of the person before then.
+	readonly waitsFor?: number;
 }
 
 export type MergeOrderShown =
@@ -51,6 +53,12 @@ export function mergeOrderShown(
 		...(first === undefined ? [] : [first]),
 		...order.filter((p) => !p.anyOrder && p !== first)
 	];
+	// the one Merge next names; where every clean one can go in any order, the first of those
+	const mergeFirst = (first ?? sorted[0])?.number;
+	const waitsFor = (number: number) =>
+		byNumber.get(number)?.conflicting !== true || number === mergeFirst || mergeFirst === undefined
+			? {}
+			: { waitsFor: mergeFirst };
 	return {
 		kind: 'order',
 		pulls: sorted.flatMap((ordered, i): PlacedPull[] => {
@@ -64,12 +72,17 @@ export function mergeOrderShown(
 							at: i + 1,
 							of: sorted.length,
 							ordered,
-							tested: tested.has(ordered.number)
+							tested: tested.has(ordered.number),
+							...waitsFor(ordered.number)
 						}
 					];
 		})
 	};
 }
+
+// The one line a pull request whose conflict waits says, on its card, its row and in its drawer
+export const waitsWords = (first: number): string =>
+	`Conflict waits its turn: merge pull request #${String(first)} first`;
 
 // The files the Board names of one conflict or clash; the drawer names them all
 const FILES_SHOWN = 2;

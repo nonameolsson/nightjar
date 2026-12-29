@@ -96,11 +96,23 @@ Each row says what to do and why the build stopped. Click it to open the drawer,
 
 The outlined button is what to do first. After you give the Go, a line says where the Feature stands in the Queue.
 
-A pull request with a conflict, red Pull checks or a request for changes is listed here too. A Feature with an open pull request stands under Pull request on the Board, though its move is here ([ADR 0039](../adr/0039-a-feature-handed-back-with-an-open-pull-request-stands-in-pull-request.md)). The one exception is [a merge conflict that is gone](#when-a-merge-conflict-is-gone).
+A pull request with red Pull checks or a request for changes is listed here too. So is one with a conflict, [when it is its turn](#when-a-conflict-is-your-move). A Feature with an open pull request stands under Pull request on the Board, though its move is here ([ADR 0039](../adr/0039-a-feature-handed-back-with-an-open-pull-request-stands-in-pull-request.md)). A hand-back leaves the list once [its merge conflict is gone](#when-a-merge-conflict-is-gone).
 
 A Feature that waits for another one names it. The drawer says what a Go would do before that one merges ([Troubleshooting](troubleshooting.md#a-feature-that-waits-on-another-feature)).
 
 Last comes **Not building**: each open item that has the Go but that a run will not build, with the reason and the fix. [A Feature isn't being built](troubleshooting.md#a-feature-isnt-being-built) says more.
+
+### When a conflict is your move
+
+A conflict that waits behind another pull request is not your move yet. If a pull request conflicts and is not first in [the Merge order](#the-merge-order), no view counts its conflict. Its card keeps the conflict mark and says which to merge first, as in `Conflict waits its turn: merge pull request #12 first`.
+
+A conflicting pull request is still your move in these cases:
+
+- It is first in the Merge order.
+- No Merge order is known: only one pull request is in line, or git could not compare the branches.
+- It also has a request for changes or red Pull checks. It is listed under that Cause.
+- Its Feature was handed back to you, such as with the Cause Merge conflict.
+- Its last build failed.
 
 ### When a merge conflict is gone
 
@@ -189,6 +201,8 @@ The card leads with its Cause, what it stopped on and the Next step, then the bu
 
 The card shows the Feature, whether it is a draft, its worst fact from the Code host (see [the marks](#the-marks-of-a-pull-request)) and its age. The drawer has the rest.
 
+One whose [conflict waits its turn](#when-a-conflict-is-your-move) also names the pull request to merge first.
+
 ### The Merge order
 
 Each merge can give your other pull requests new conflicts. So when two or more could be merged, **Merge order** stands over the cards of Pull request and says which to merge first:
@@ -217,7 +231,7 @@ The Table ([`/#table`](reference/cli.md#table)) lists every Feature as one row, 
 
 - **Filter** by Standing, by Outcome, or both. The Outcomes are how the [Last Build](#last-build) ended: **Draft opened**, **Failed** or **Handed back**, whatever the Standing. **Clear filters** shows every row again. On a phone, press **Filters** first.
 - **Progress** counts the Tickets built, as in "2 of 4 Tickets", or names the stage a build is in. A time that starts with `~` is an estimate.
-- **Outcome** names the Cause and the move when a row waits on you.
+- **Outcome** names the Cause and the move when a row waits on you. A row whose [conflict waits its turn](#when-a-conflict-is-your-move), and that asks nothing else, is not one of those. It shows the conflict mark and the pull request to merge first.
 
 Point at a row for its pull request and Logbook links.
 
