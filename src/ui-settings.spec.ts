@@ -1013,7 +1013,7 @@ describe('the Settings page', () => {
 			'how-settings'
 		);
 		expect(doc.querySelector('#how-settings .how-more')?.getAttribute('href')).toBe(
-			'/docs/ui?from=%2Fsettings#settings'
+			'/docs/settings-page?from=%2Fsettings'
 		);
 	});
 });

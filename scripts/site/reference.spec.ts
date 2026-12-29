@@ -61,6 +61,25 @@ describe('the reference Articles', () => {
 		expect(body).toContain('The lowest Nightjar version this file needs');
 	});
 
+	it('opens factory-json.md with a table that links each key and the keys directly inside it', () => {
+		const body = text('factory-json');
+		const table = body.slice(body.indexOf('| Key |'), body.indexOf('\n## '));
+		const headings = [...body.matchAll(/^#{2,3} `(.+)`$/gm)].map((m) => m[1] ?? '');
+		const shown = headings.filter((h) => /^[$\w]+(?:(?:\[\]|\.<name>)?\.\w+)?$/.test(h));
+		expect(shown.length).toBeGreaterThan(80);
+		expect(shown.filter((h) => !table.includes(`(#${slug(`\`${h}\``)})`))).toEqual([]);
+		expect(table).toContain('[`files`](#testsfiles)');
+		expect(table).not.toContain('[]');
+	});
+
+	it("links a key inside another to its home only when that is not its parent's", () => {
+		const body = text('factory-json');
+		const entry = (key: string) =>
+			body.slice(body.indexOf(`### \`${key}\`\n`)).split('\n### ', 1)[0] ?? '';
+		expect(entry('tracker.repo')).not.toContain('More in');
+		expect(entry('tracker.reach')).toContain('More in [One run for every repo of an owner');
+	});
+
 	it('holds every *_USAGE constant of src/ and every view of the page in cli.md', () => {
 		const usages = new Set<string>();
 		for (const file of readdirSync('src', { recursive: true, encoding: 'utf8' })) {

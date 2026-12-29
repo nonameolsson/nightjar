@@ -114,10 +114,8 @@ const matOf = (html: string, state: string) =>
 		?.split('<section')[0] ?? '';
 const cardsOf = (mat: string) => mat.split('<article').slice(1);
 
-const REPO_NAMED = '<small class="listrepo" title="o/other">o/other</small>';
-
 describe('nightjar ui with tracker.reach "owner"', () => {
-	it('lists the Queue, Waiting on you and the Shelf across the owner, each Feature of another repo naming its repo after its title', async () => {
+	it('lists the Queue, Waiting on you and the Shelf across the owner, each Feature’s id naming its repo in one form', async () => {
 		const { github } = owner();
 		const url = await serve(github, 'owner');
 		await vi.waitFor(async () => expect(await text(`${url}/`)).toContain('Billing export'), {
@@ -128,21 +126,25 @@ describe('nightjar ui with tracker.reach "owner"', () => {
 		expect(queue).toHaveLength(2);
 		const home = queue.find((c) => c.includes('Saved filters')) ?? '';
 		const away = queue.find((c) => c.includes('Billing export')) ?? '';
-		// a Home repo line is as it was, and the other's names its repo, in the Tracker's own spelling
 		expect(home).toContain('data-feature="1"');
-		expect(home).not.toContain('listrepo');
+		expect(home).toContain('>app#1</a>');
 		expect(away).toContain('data-feature="o/other#1"');
-		expect(away).toContain(REPO_NAMED);
-		expect(away.indexOf('Billing export')).toBeLessThan(away.indexOf(REPO_NAMED));
+		expect(away).toContain('>other#1</a>');
 		const waiting = matOf(html, 'waiting');
 		expect(waiting).toContain('Audit trail');
-		expect(waiting).toContain(REPO_NAMED);
+		expect(waiting).toContain('>other#3</a>');
 		const shelf = matOf(html, 'shelf');
 		expect(shelf).toContain('Old idea');
-		expect(shelf).toContain(REPO_NAMED);
-		// the Overview and the Table name it as well
-		expect(html.split('<div class="overview">')[1]).toContain(REPO_NAMED);
-		expect(html.split('<div class="table">')[1]).toContain(REPO_NAMED);
+		expect(shelf).toContain('>other#4</a>');
+		// the Overview and the Table name them as well
+		for (const view of ['overview', 'table'])
+			expect(html.split(`<div class="${view}">`)[1], view).toMatch(
+				/>app#1<\/a>[\s\S]*>other#1<\/a>|>other#1<\/a>[\s\S]*>app#1<\/a>/
+			);
+		// and an open Feature's panel, whose Tickets say their number alone beside it
+		const panel = await text(`${url}/feature?id=${encodeURIComponent('o/other#1')}`);
+		expect(panel).toContain('>other#1</a>');
+		expect(panel).toContain('>#2</a>');
 		// the page only reads
 		expect(github.writes()).toEqual([]);
 	});
@@ -199,6 +201,6 @@ describe('nightjar ui with tracker.reach "owner"', () => {
 		});
 		const html = await text(`${url}/`);
 		expect(html).not.toContain('Billing export');
-		expect(html).not.toContain('<small class="listrepo"');
+		expect(html).not.toContain('app#1');
 	});
 });

@@ -35,6 +35,7 @@ import {
 	trailersOf,
 	takeBranch,
 	ticketCommitMessage,
+	reviewCommitMessage,
 	worktreesFor,
 	addedLinesOf,
 	rawDiffFiles,
@@ -171,6 +172,24 @@ describe('testsShownOf', () => {
 				'Answer the Review\n\nFactory-Review: 1\nFactory-Test: src/z.spec.ts :: z'
 			])
 		).toEqual([{ ticket: '2', file: 'src/a.spec.ts', criterion: 'a' }]);
+	});
+
+	it('reads a Review round’s trailers, each naming its Ticket', () => {
+		const shown = [
+			{ ticket: '2', file: 'src/a b.spec.ts', criterion: 'a' },
+			{ ticket: '3', file: 'src/c.spec.ts', criterion: 'c' }
+		];
+		expect(ticketTestsOf([reviewCommitMessage(1, 'Done.', 's', shown)])).toEqual(shown);
+	});
+
+	it('adds what a Review round names for a file, and replaces it with what a later commit of the Ticket names', () => {
+		const file = 'src/a.spec.ts';
+		const built = (criterion: string) =>
+			ticketCommitMessage('2', 'T', 'Done.', 's', undefined, [], [], [{ file, criterion }]);
+		const round = reviewCommitMessage(1, 'Done.', 's', [{ ticket: '2', file, criterion: 'b' }]);
+		const named = (criterion: string) => ({ ticket: '2', file, criterion });
+		expect(ticketTestsOf([built('a'), round])).toEqual([named('a'), named('b')]);
+		expect(ticketTestsOf([built('a'), round, built('c')])).toEqual([named('c')]);
 	});
 });
 

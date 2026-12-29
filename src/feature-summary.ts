@@ -8,6 +8,7 @@ import { readPick } from './review-threads.js';
 import { sessionEndOf } from './spend.js';
 import { isPicked, type Settled } from './step-state.js';
 import { STOPPED_BY, STOPPED_BY_A_PERSON } from './standing.js';
+import { noChangeClause } from './status-note.js';
 import type { Building, OpenIssue, WorkflowShown } from './status-shape.js';
 import type { ItemId } from './tracker.js';
 import { idText, ordinal } from './view-text.js';
@@ -976,7 +977,10 @@ class Telling {
 		this.add(
 			part,
 			'note',
-			this.now(`A Feedback round answered ${count(e.answered.length, 'comment')}`),
+			this.now(
+				`A Feedback round answered ${count(e.answered.length, 'comment')}`,
+				noChangeClause(e.answered.length, e.noChange?.length ?? 0)
+			),
 			0
 		);
 		const texts = (e.feedback ?? []).map((f) => f.text);

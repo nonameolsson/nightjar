@@ -45,7 +45,7 @@ See your Fleet, and give the Go, from your phone.
 
 ## Try the factory on your phone
 
-Answer everything that waits on you from one page. [The factory](ui.md#try-the-factory) is a new page of [`nightjar ui`](reference/cli.md#nightjar-ui) to try, beside [Today](reference/cli.md#today).
+Answer everything that waits on you from one page. [The factory](try-the-factory.md) is a new page of [`nightjar ui`](reference/cli.md#nightjar-ui) to try, beside [Today](reference/cli.md#today).
 
 1. Add `/factory` to the address. The wall comes first, then the list of what waits on you, which **Go to the list** at the top jumps to.
 2. Press a window or a title. Its Feature opens on a screen of its own.
@@ -60,7 +60,7 @@ You can turn your phone while you answer. The Feature stays open, and so does a 
 
 ## What your phone can change
 
-Open **Settings** to change your own limits and pace. Change a field, read what will change, and press **Save** ([Settings](ui.md#settings)). These keys have fields on your phone:
+Open **Settings** to change your own limits and pace. Change a field, read what will change, and press **Save** ([Settings](settings-page.md)). These keys have fields on your phone:
 
 - `dailyUsd`, the Daily limit, and `usageReserve`, the Usage reserve
 - `parallel`, how many Features are built at once
@@ -69,7 +69,7 @@ Open **Settings** to change your own limits and pace. Change a field, read what 
 
 Your other settings are read-only there. They decide who Nightjar acts as and what is billed past your plan, so change them on the machine Nightjar runs on. [Every key](settings.md#every-key) says what each one does.
 
-[Repo settings](ui.md#change-repo-settings) are read-only on your phone too, as they hold the commands Nightjar runs on your machine.
+[Repo settings](settings-page.md#change-repo-settings) are read-only on your phone too, as they hold the commands Nightjar runs on your machine.
 
 ## Keep it private
 

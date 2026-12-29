@@ -208,10 +208,11 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		shared: z.boolean(),
 		durationMs: z.number().optional()
 	}),
-	// the entry's Ticket's Proof run on the base commit `base`: how many of its test files were proven, not proven and not run, and each file's verdict, with why one was not run
+	// the entry's Ticket's Proof run on the base commit `base`: how many of its test files were proven, not proven and not run, and each file's verdict, with why one was not run. With `round` it is a Review round's run, whose entry holds that round's files alone, and names the Feature for a file no Ticket is named for
 	z.object({
 		kind: z.literal('proof'),
 		base: z.string(),
+		round: z.number().optional(),
 		proven: z.number(),
 		notProven: z.number(),
 		notRun: z.number(),
@@ -344,6 +345,8 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		// why the round was thrown away, paused or stopped
 		why: z.string().optional(),
 		answered: z.array(z.string()),
+		// the ids among `answered` whose piece the Session said needed no change; left out when none did
+		noChange: z.array(z.string()).optional(),
 		// what each answered piece said, so a person and the Retro can read it after the pull request is gone: its id, author and text cut to 500 characters; left out of an entry logged before it was kept, and of a round that answered nothing
 		feedback: z
 			.array(z.object({ id: z.string(), author: z.string(), text: z.string() }))

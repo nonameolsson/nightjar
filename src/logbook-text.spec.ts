@@ -309,6 +309,18 @@ describe('decisionText', () => {
 				'Proof run on abc1234: 0 proven, 0 not proven, 0 not run'
 			],
 			[
+				{
+					kind: 'proof',
+					round: 2,
+					base: 'abc1234def',
+					proven: 0,
+					notProven: 0,
+					notRun: 0,
+					files: []
+				},
+				'Proof run of Review round 2 on abc1234: 0 proven, 0 not proven, 0 not run'
+			],
+			[
 				{ kind: 'fixStopped', cause: 'money cap', rounds: 1, limit: 3, spent: 14, cap: 15 },
 				'The money cap ($14.00 of $15.00) was reached after 1 of 3 fix rounds'
 			],
@@ -555,6 +567,18 @@ describe('decisionText', () => {
 				},
 				'Feedback round answered in commit def5678: 1 answered, 1 left',
 				'Feedback: answered c-1\nleft c-2: out of scope'
+			],
+			[
+				{
+					kind: 'feedbackRound',
+					end: 'answered',
+					commit: 'def5678',
+					answered: ['c-1'],
+					noChange: ['c-1'],
+					left: []
+				},
+				'Feedback round answered in commit def5678: 1 answered, 0 left, no change needed',
+				'Feedback: answered c-1, no change needed'
 			],
 			[
 				{

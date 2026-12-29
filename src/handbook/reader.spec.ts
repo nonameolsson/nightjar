@@ -271,6 +271,16 @@ describe('readArticle', () => {
 		]);
 	});
 
+	it('reads an image of a listed drawing as that drawing, and fails a name the list lacks', () => {
+		const at = 'https://nonameolsson.github.io/nightjar/drawings/';
+		expect(readArticle('a.md', `# A\n\n![One build](${at}one-build.svg)\n`).blocks).toMatchObject([
+			{ kind: 'picture', src: `${at}one-build.svg`, picture: { drawing: 'one-build' } }
+		]);
+		expect(() => readArticle('a.md', `# A\n\n![x](${at}gone.svg)\n`)).toThrow(
+			/^a\.md:3: a drawing gone\.svg/
+		);
+	});
+
 	it('fails a picture name the list lacks, as an image or a link, with its file and line', () => {
 		const at = 'https://nonameolsson.github.io/nightjar/pictures/';
 		expect(() =>

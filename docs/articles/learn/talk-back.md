@@ -4,7 +4,7 @@ Review comments on a bot's pull request usually mean you finish it yourself.
 
 You leave three comments on the draft. But the bot that opened it has moved on, so you check out the branch and make the changes by hand. Meanwhile CI went red on a test the bot never ran. And `main` moved on, so the branch no longer merges.
 
-So Nightjar stays with its draft. You talk back on it as you would to a colleague, and Nightjar answers in a commit. While you have not stepped in, it keeps its own drafts green and mergeable. Once you merge, it tidies up the Feature.
+So Nightjar stays with its draft. You talk back on it as you would to a colleague, and Nightjar answers in a commit. While you have not stepped in, it keeps its own drafts green, and resolves their conflicts one draft at a time. Once you merge, it tidies up the Feature.
 
 ## Feedback: what you say on the draft
 
@@ -21,6 +21,10 @@ Only Feedback from [trusted people](signals-and-the-go.md#trusted-comments-whose
 Give the Feature the Go again, and the next Build runs a **Feedback round**. A Session reads all the Feedback no commit has answered yet, and changes the code to answer it. Your check runs, with its fix rounds, as for a Ticket.
 
 The round lands as one commit on the same branch. Nightjar replies to each comment with that commit, and you resolve the threads. It runs before the [Review](the-review.md), so the Review reads your changes too.
+
+Some Feedback needs no change. It asks for nothing, such as "thanks", or what it asks for is already on the branch. The reply then says that no change was needed, and why.
+
+A round where nothing needs to change still lands once your check passes, as a commit with no file in it. The Feature does not come back to you for it.
 
 A round that cannot answer is thrown away. That is a check that stays red, a Session that says it is blocked, or one that answers nothing. The Feature comes back to you with [needs info](signals-and-the-go.md#needs-info-and-needs-a-person-nightjar-hands-it-back), and a comment says what was left unanswered.
 
@@ -48,13 +52,20 @@ A code scanner such as CodeQL marks lines and writes no log. On GitHub, the Sess
 
 It fixes the alert in the code. It never dismisses or suppresses one: that is your decision. When it thinks an alert is wrong, it asks you.
 
-It leaves a draft alone when the latest commit is not Nightjar's, such as one you pushed. [`nightjar ui`](../reference/cli.md#nightjar-ui) then [names the failed checks](../ui.md#failed-pull-checks).
+It leaves a draft alone when the latest commit is not Nightjar's, such as one you pushed. [`nightjar ui`](../reference/cli.md#nightjar-ui) then [names the failed checks](../feature-page.md#failed-pull-checks).
 
 A draft gets only a few ([Limits](../limits.md#every-limit-its-default-and-its-key)). If they do not turn it green, the Feature comes back to you with [needs a person](signals-and-the-go.md#needs-info-and-needs-a-person-nightjar-hands-it-back) and the Cause Pull checks red ([Five families](the-cause.md#five-families-what-kind-of-move)).
 
 ## A Conflict fix: Nightjar merges your base in
 
-Your base branch moves on while a draft waits. Another pull request changes the same lines, and the draft no longer merges. With [`conflicts.enabled`](../reference/factory-json.md#conflictsenabled), [`--watch`](../reference/cli.md#nightjar-build) gives such a draft a **Conflict fix**, before any Pull-check fix.
+Your base branch moves on while a draft waits. Another pull request changes the same lines, and the draft no longer merges. With [`conflicts.enabled`](../reference/factory-json.md#conflictsenabled), [`--watch`](../reference/cli.md#nightjar-build) gives such a draft a **Conflict fix** when its turn comes, before any Pull-check fix.
+
+**One draft at a time.** Each merge can give your other drafts new conflicts, so a fix made too early is soon undone. Nightjar works out a **Merge order** for its open pull requests in the repo: which to merge first, so that few of them need a fix. Then:
+
+- While one of them merges cleanly, no Conflict fix starts, so merge that one first. The run names it once for each draft that waits.
+- When none merges cleanly, the first in the order gets its Conflict fix. The others wait until it is merged.
+
+So after a merge you may wait for one fix before the next draft is ready. A pull request you published or commented on counts in the order too. A Feature that waits on you, or that is being built, does not.
 
 Nightjar merges your base branch into the Feature's branch. A fresh Session resolves the conflicts the merge leaves, given the Feature's spec and the base's new commits. Your check runs, with its fix rounds, and Nightjar pushes one merge commit.
 
@@ -79,6 +90,32 @@ Its caps are in [Limits](../limits.md#every-limit-its-default-and-its-key).
 Why it was built this way: [ADR 0011](../../adr/0011-nightjar-merges-the-base-into-its-own-conflicting-draft.md).
 
 </details>
+
+<details>
+<summary>How the Merge order is worked out</summary>
+
+- Nightjar test-merges the pull requests into your base, and into each other, with git. That starts no Session, costs nothing and changes no branch.
+- Those that clash with no other come first. Then comes the one that clashes with the fewest others, again and again.
+- A draft the Conflict fix cannot take blocks none behind it. That is one you engaged with, or one a Conflict fix gave up on.
+- Each repo has its own order, and one Conflict fix at a time, however many Slots you run.
+- It needs git 2.38 or later. Without it, the run says so once, then goes by what your Code host says, the lowest number first.
+- [`nightjar doctor`](../reference/cli.md#nightjar-doctor) lists the draft whose turn it is, and what each other one waits for.
+
+Nightjar never merges a pull request itself. Why it goes one at a time: [ADR 0079](../../adr/0079-a-conflicting-draft-gets-its-conflict-fix-at-its-turn.md).
+
+</details>
+
+## Three kinds of round, side by side
+
+| | Feedback round | Pull-check fix | Conflict fix |
+| --- | --- | --- | --- |
+| **What starts it** | You give the Go again, or request changes | CI is red on the draft | The draft conflicts with its base, and its turn comes |
+| **What turns it on** | Nothing: always on | [`pullChecks.enabled`](../reference/factory-json.md#pullchecksenabled) | [`conflicts.enabled`](../reference/factory-json.md#conflictsenabled) |
+| **How many a pull request gets** | 5 without a Go, any number with one | 2 | 6 that worked |
+| **When it can't go on** | The Feature gets needs info | It gets needs a person | It gets needs a person |
+| **Once you engage with the draft** | Goes on: it is how Nightjar answers you | Stops for good | Stops for good |
+
+[Limits](../limits.md#every-limit-its-default-and-its-key) has the key that changes each number.
 
 ## What a fix's check passed on
 
@@ -130,6 +167,6 @@ With [`publish`](../reference/factory-json.md#publish) on too, the draft would s
 
 Your review comments are the work order. You talk back on the draft as to a colleague, and the answer lands on the same branch, with a reply to each comment.
 
-You never fix the bot's red CI or its conflicts by hand. Under [`--watch`](../reference/cli.md#nightjar-build), its drafts keep themselves green and mergeable, and stop the moment you step in. And a merge ends the Feature's wait, with nothing to hand back.
+You never fix the bot's red CI or its conflicts by hand. Under [`--watch`](../reference/cli.md#nightjar-build), its drafts keep themselves green, and the next one to merge is made mergeable. Both stop the moment you step in. And a merge ends the Feature's wait, with nothing to hand back.
 
 Next: [The Review](the-review.md)

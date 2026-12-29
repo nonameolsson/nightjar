@@ -40,7 +40,22 @@
 	"ui": {
 		"anchors": {
 			"running": "articles/ui.md#building",
-			"the-handbook": "articles/ui.md#the-docs-on-your-machine"
+			"the-handbook": "articles/ui.md#the-docs-on-your-machine",
+			"a-features-page-its-steps": "articles/feature-page.md#settle-its-steps",
+			"failed-pull-checks": "articles/feature-page.md#failed-pull-checks",
+			"conflict-work": "articles/feature-page.md#conflict-work",
+			"a-feature-with-more-than-one-step": "articles/feature-page.md#a-feature-with-more-than-one-step",
+			"try-the-factory": "articles/try-the-factory.md",
+			"settings": "articles/settings-page.md",
+			"change-repo-settings": "articles/settings-page.md#change-repo-settings",
+			"a-features-drawer": "articles/feature-page.md#the-drawer",
+			"what-the-drawer-leaves-to-nightjar": "articles/feature-page.md#what-nightjar-does-without-you",
+			"a-features-page-copy-case-file": "articles/feature-page.md#copy-the-case-file",
+			"the-wall": "articles/try-the-factory.md#the-wall",
+			"the-list": "articles/try-the-factory.md#the-list",
+			"the-open-feature": "articles/try-the-factory.md#the-open-feature",
+			"your-answers": "articles/try-the-factory.md#your-answers",
+			"leave-it-open": "articles/try-the-factory.md#leave-it-open"
 		}
 	},
 	"init": {
@@ -110,6 +125,24 @@
 	"ticket-contract": {
 		"anchors": {
 			"a-features-workflow": "ticket-contract.md#lines-on-a-feature"
+		}
+	},
+	"limits": {
+		"anchors": {
+			"a-session-that-fails-for-a-passing-reason": "articles/learn/spending-and-waiting.md#a-passing-fault-a-session-tries-again",
+			"when-the-run-pauses": "articles/learn/spending-and-waiting.md#a-pause-the-run-waits-and-loses-nothing",
+			"paid-overage-past-your-plan": "articles/learn/spending-and-waiting.md#paid-overage-past-your-plan",
+			"when-one-build-waits": "articles/learn/spending-and-waiting.md#a-retry-the-build-tries-again-later"
+		}
+	},
+	"settings": {
+		"anchors": {
+			"end-a-pause-early": "articles/learn/spending-and-waiting.md#a-pause-the-run-waits-and-loses-nothing"
+		}
+	},
+	"unattended": {
+		"anchors": {
+			"a-pause-on-the-usage-limit": "articles/learn/spending-and-waiting.md#the-usage-limit-what-your-claude-plan-allows"
 		}
 	}
 }

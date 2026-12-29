@@ -5,7 +5,8 @@ import { blocksHtml, codeHtml, inlineHtml, type Render } from './render.js';
 
 const render = (over: Partial<Render> = {}): Render => ({
 	resolve: (href) => `/to/${href}`,
-	picture: (b) => html`<p>picture ${escape(b.picture.name)}</p>`,
+	picture: (b) =>
+		html`<p>picture ${escape('name' in b.picture ? b.picture.name : b.picture.drawing)}</p>`,
 	...over
 });
 

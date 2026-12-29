@@ -5,6 +5,7 @@ import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { FakeCodeHost } from './fakes/code-host.js';
 import { holds } from './fakes/property.js';
+import type { TestMergeAnswer } from './test-merges.js';
 import { pullsPath, readPulls, watchPulls } from './ui-pulls.js';
 
 const BRANCH = 'factory/1-x';
@@ -55,6 +56,87 @@ const step = fc.record({
 	),
 	pending: fc.boolean(),
 	failed: fc.array(failedCheck, { maxLength: 4 })
+});
+
+const names = fc.array(text, { maxLength: 4 });
+const count = fc.integer({ min: 1, max: 9_999 });
+const branch = text.map((s) => `factory/${s}`);
+const oid = fc.stringMatching(/^[0-9a-f]{40}$/);
+const answers: fc.Arbitrary<TestMergeAnswer> = fc.oneof(
+	fc.record({ kind: fc.constant('fault' as const), reason: text }),
+	fc.record({
+		kind: fc.constant('merges' as const),
+		tips: fc.record({
+			base: oid,
+			branches: fc
+				.array(fc.tuple(branch, oid), { maxLength: 4 })
+				.map((all) => Object.fromEntries(all))
+		}),
+		pulls: fc.array(
+			fc.record(
+				{ number: count, branch, conflicts: names, unclean: fc.constant(true as const) },
+				{ requiredKeys: ['number', 'branch', 'conflicts'] }
+			),
+			{ maxLength: 4 }
+		),
+		clashes: fc.array(fc.record({ pulls: fc.tuple(count, count), files: names }), { maxLength: 4 }),
+		unread: fc.array(count, { maxLength: 4 })
+	})
+);
+
+// as git's answer is made: plain objects, where fast-check's may have no prototype
+const merges = answers.map((a) => structuredClone(a));
+
+describe('what the page keeps of the test merges', () => {
+	it('reads back what git answered, and hands it back at the next look', async () => {
+		await holds(
+			fc.property(merges, async (answer) => {
+				const root = mkdtempSync(join(tmpdir(), 'nightjar-pulls-property-'));
+				try {
+					const host = new FakeCodeHost();
+					for (const head of [BRANCH, 'factory/2-y']) {
+						await host.push('here', head);
+						await host.createDraft({ title: 'Reports', head, base: 'main', body: 'Built.' });
+					}
+					const given: (TestMergeAnswer | undefined)[] = [];
+					const watch = watchPulls({
+						root,
+						codeHost: () => Promise.resolve(host),
+						testMerges: (_, before) => {
+							given.push(before);
+							return Promise.resolve(answer);
+						},
+						now: () => new Date(0),
+						changed: () => {},
+						every: () => () => {}
+					});
+					await watch.looking();
+					const kept = readPulls(pullsPath(root))?.merges;
+					watch.stop();
+					const again = watchPulls({
+						root,
+						codeHost: () => Promise.resolve(host),
+						testMerges: (_, before) => {
+							given.push(before);
+							return Promise.resolve(answer);
+						},
+						changed: () => {},
+						every: () => () => {}
+					});
+					await again.looking();
+					again.stop();
+
+					const expected =
+						answer.kind === 'fault' ? { ...answer, at: new Date(0).toISOString() } : answer;
+					expect(kept).toStrictEqual(expected);
+					expect(given).toStrictEqual([undefined, expected]);
+				} finally {
+					rmSync(root, { recursive: true, force: true });
+				}
+			}),
+			500
+		);
+	});
 });
 
 describe('what the page keeps of red Pull checks', () => {

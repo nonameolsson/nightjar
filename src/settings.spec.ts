@@ -4,6 +4,7 @@ import {
 	NOTES_FOLDER,
 	buildSettings,
 	noteSettings,
+	preflightSettings,
 	reviewSettings,
 	staysDenied,
 	verifierSettings
@@ -50,15 +51,23 @@ const CREDENTIAL_PATHS = [
 	'~/.claude*'
 ];
 
-// each kind of Session, the one place its settings come from
-const everySession: [string, object][] = [
+// each kind of Session that runs git, the one place its settings come from
+const gitSessions: [string, object][] = [
 	['a build Session', buildSettings([])],
 	['a Step with a local network', buildSettings([], { localNetwork: true })],
 	[
 		'a Step with extras',
 		buildSettings(['make test'], { allowedCommands: ['npm install'], allowedTools: ['mcp__pw'] })
 	],
-	['the review', reviewSettings()]
+	['the review', reviewSettings()],
+	['a note Workflow Session', noteSettings()]
+];
+
+// and the ones that run no command at all
+const everySession: [string, object][] = [
+	...gitSessions,
+	['the Preflight', preflightSettings()],
+	['the Verifier', verifierSettings()]
 ];
 
 const Sandbox = z.object({
@@ -96,9 +105,7 @@ describe.each(everySession)('credential paths in %s', (_name, settings) => {
 	});
 });
 
-const withNote: [string, object][] = [...everySession, ['a note Workflow Session', noteSettings()]];
-
-describe.each(withNote)('the read-only git list in %s', (_name, settings) => {
+describe.each(gitSessions)('the read-only git list in %s', (_name, settings) => {
 	it('allows git ls-tree and not git grep, which can run a command with -O', () => {
 		const { allow } = permissions(settings);
 		expect(allow).toContain('Bash(git ls-tree *)');
@@ -110,6 +117,18 @@ describe.each(withNote)('the read-only git list in %s', (_name, settings) => {
 		expect(deny).toEqual(expect.arrayContaining(FIXED_DENY));
 		for (const rule of ['Bash(git push *)', 'Bash(gh *)', 'Bash(curl *)']) {
 			expect(allow).not.toContain(rule);
+		}
+	});
+});
+
+// the Sessions that run git are the ones that may run Bash
+describe.each(gitSessions)('the output shown in %s', (_name, settings) => {
+	it('is up to 100,000 characters, as the file a longer one is saved to cannot be read', () => {
+		expect(settings).toMatchObject({ bashOutputMaxChars: 100_000 });
+		for (const path of CREDENTIAL_PATHS) {
+			expect(permissions(settings).deny).toEqual(
+				expect.arrayContaining([`Read(${path})`, `Read(${path}/**)`])
+			);
 		}
 	});
 });
@@ -242,6 +261,30 @@ describe('noteSettings', () => {
 			expect.arrayContaining(permissions(buildSettings([])).deny)
 		);
 		expect(noteSettings()).toMatchObject({ permissions: { defaultMode: 'dontAsk' } });
+	});
+
+	it('sandboxes a note Session with no network and runs no hooks, as every Session', () => {
+		expect(noteSettings()).toMatchObject({ disableAllHooks: true, sandbox: SEALED });
+		const whole = z.object({ sandbox: z.unknown() });
+		expect(whole.parse(noteSettings())).toEqual(whole.parse(reviewSettings()));
+	});
+
+	it(`allows writes under ${NOTES_FOLDER}/, git's read commands and reading, and nothing more`, () => {
+		expect(permissions(noteSettings()).allow).toEqual([
+			'Read',
+			'Glob',
+			'Grep',
+			'TodoWrite',
+			`Edit(${NOTES_FOLDER}/**)`,
+			`Write(${NOTES_FOLDER}/**)`,
+			'Bash(git status)',
+			'Bash(git status *)',
+			'Bash(git diff)',
+			'Bash(git diff *)',
+			'Bash(git log *)',
+			'Bash(git show *)',
+			'Bash(git ls-tree *)'
+		]);
 	});
 });
 

@@ -107,6 +107,8 @@ When the repo has [`tests`](../reference/factory-json.md#tests), each Ticket's S
 
 A criterion with a proven test, or with no test that names it, adds no issue.
 
+[A Review round's tests](../proof.md#a-review-rounds-tests) are Proof-run too, so the next Review can see whether the issue is settled.
+
 ## A Tripwire: the branch changed what judges it
 
 The check judges the branch. But the branch can change the check: loosen a lint rule, skip a failing test, or edit the CI workflow. Then green means nothing, and no Session or Review would tell you so.

@@ -16,7 +16,7 @@ The box on top says how the Feature stands, why, and what your next move is. It 
 
 The box calls a draft ready only once the page has read the pull request from the Code host. Until then it says the state is not read yet. A pull request closed without merging says so, and there is nothing to review.
 
-When the Pull checks on the open draft are red, [the failed ones](ui.md#failed-pull-checks) are listed under the box.
+When the Pull checks on the open draft are red, [the failed ones](feature-page.md#failed-pull-checks) are listed under the box.
 
 Then come the tabs:
 
@@ -34,7 +34,7 @@ Then come the tabs:
 
 The address names the open tab, such as `#entries`, so a reload or a link you send opens the same one. A link to a Build, a part or a round opens the tab that holds it. With the keyboard, Tab to the row, then use the arrow keys, Home and End.
 
-When a Conflict fix ran on the Feature's pull request, a line under the title says its [Conflict work](ui.md#conflict-work).
+When a Conflict fix ran on the Feature's pull request, a line under the title says its [Conflict work](feature-page.md#conflict-work).
 
 ## What the Summary says
 
@@ -163,7 +163,7 @@ Ticket #43: Moved from the login work to the login default: the login work is pa
 
 The reason is one of these:
 
-- a limit the login is paused on: Claude's usage limit, your [Usage reserve](learn/spending-and-waiting.md#the-usage-reserve-room-you-keep-for-yourself) or [paid overage](limits.md#paid-overage-past-your-plan);
+- a limit the login is paused on: Claude's usage limit, your [Usage reserve](learn/spending-and-waiting.md#the-usage-reserve-room-you-keep-for-yourself) or [paid overage](learn/spending-and-waiting.md#paid-overage-past-your-plan);
 - the login is signed out: it was when the run started, or it failed to authenticate since;
 - a login earlier in your list is free again.
 
@@ -221,6 +221,8 @@ Click a Session in the Logbook to open its page, `/sessions/<id>`. It shows the 
 - **Context**, above the timeline, shows the prompt the Session was given and the tools it was allowed. Read it to tell a bad instruction from a bad tool call.
 - **Results**, under the timeline, shows what the check said of the Session's work.
 
+  Lines that look like errors are marked, and stack frames and passed tests are dimmed. The marks are a guess, so read the lines around them too.
+
 Click a line, or press Enter on it, to read it whole in the pane: an edit as its diff, a command with its output. **Copy as text** copies it for an issue. Known secrets are hidden on the page and in the copy.
 
 ### The timeline and the pane
@@ -267,7 +269,7 @@ When a build hands the Feature back, the box on top of the Logbook says what to 
 
   When you have questions to answer too, **To settle** lists the conflict after them.
 
-With [`conflicts.enabled`](reference/factory-json.md#conflictsenabled), a conflict can wait. If the next build leaves nothing for you, a [Conflict fix](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in) resolves it. Nightjar still leaves it to you [once a person has engaged with the pull request](learn/talk-back.md#until-you-step-in).
+With [`conflicts.enabled`](reference/factory-json.md#conflictsenabled), a conflict can wait. If the next build leaves nothing for you, a [Conflict fix](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in) resolves it at its turn. Nightjar still leaves it to you [once a person has engaged with the pull request](learn/talk-back.md#until-you-step-in).
 
 When the repo's check still failed, press **See what failed** to read its last recorded output. The box names the branch that holds the work, with a button to copy it. Fix the check, then give the Go.
 
@@ -279,7 +281,7 @@ An answer you have not sent stays when you reload the page. If you press **Give 
 
 Two folds at the end of the box hold the rest. One lists the issues a Session can fix. **Other ways to finish it** has **Fix it by hand** and **Accept**.
 
-When the build left you more than one move, such as a Review question and a Tripwire, **To settle** lists them as numbered steps, with the Go last ([A Feature's page: its steps](ui.md#a-features-page-its-steps)).
+When the build left you more than one move, such as a Review question and a Tripwire, **To settle** lists them as numbered steps, with the Go last ([A Feature's page: its steps](feature-page.md#settle-its-steps)).
 
 Once the pull request merges, the Logbook leads with **Merged** and asks nothing of you. An earlier hand-back is history, told in the **Summary**.
 

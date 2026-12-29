@@ -76,11 +76,13 @@ import {
 	revisitExit,
 	queue,
 	wakeSource,
+	type ConflictsPass,
 	type DraftsPass,
 	type FeedbackPass,
 	type FollowedSettings,
 	type PortEnv,
 	type PublishPass,
+	type PullChecksPass,
 	type QueueDeps,
 	type Say,
 	type WorkPlace
@@ -126,6 +128,7 @@ import {
 } from './status.js';
 import { pidAlive } from './status-reader.js';
 import { FLEET_STOP, watchStops } from './stop-request.js';
+import { testMerges } from './test-merges.js';
 import type { ItemId } from './tracker.js';
 import {
 	branchPrefixesOf,
@@ -846,11 +849,10 @@ async function runBuild(
 	};
 	// the repo of each draft a revisit pass over many repos listed, whose block of ports its fix claims; a draft of no such pass is the Home repo's
 	const draftRepos = new WeakMap<NightjarDraft, RepoWork>();
-	// A revisit pass over every repo the run builds in, each draft fixed in its own repo; with one repo, that repo's pass alone.
-	const revisitPass = <O>(
-		passOf: (work: RepoWork) => DraftsPass<O> | null
-	): DraftsPass<O> | null => {
-		if (!spans) return passOf(repos.home);
+	// The drafts of a revisit pass over every repo the run builds in, and the pass of the repo a listed draft is in, which fixes it there.
+	const revisitAcross = <P extends DraftsPass<unknown>>(
+		passOf: (work: RepoWork) => P | null
+	): { readonly drafts: P['drafts']; readonly owner: (draft: NightjarDraft) => P } => {
 		const across = acrossRepos(repos, passOf);
 		return {
 			drafts: async () => {
@@ -858,27 +860,49 @@ async function runBuild(
 				for (const draft of listed) draftRepos.set(draft, across.repo(draft));
 				return listed;
 			},
-			fix: (taken, say, portEnv) => across.owner(taken.draft).fix(taken, say, portEnv)
+			owner: across.owner
 		};
 	};
-	const pullChecks = revisitPass((work) =>
+	const pullChecksOf = (work: RepoWork) =>
 		pullChecksPass(work.config.pullChecks, work.codeHost, (red, say, portEnv) => {
 			status.place(red.feature, work.root);
 			return inSlot(red.feature, (signal) => {
 				const slot = slotWork(work, red.feature, say, portEnv, signal);
 				return fixPullChecks(slot.deps, slot.setup, red);
 			});
-		})
-	);
-	const conflicts = revisitPass((work) =>
-		conflictsPass(work.config.conflicts, work.codeHost, (conflicting, say, portEnv) => {
-			status.place(conflicting.feature, work.root);
-			return inSlot(conflicting.feature, (signal) => {
-				const slot = slotWork(work, conflicting.feature, say, portEnv, signal);
-				return fixConflicts(slot.deps, slot.setup, conflicting);
-			});
-		})
-	);
+		});
+	const pullChecksAcross = revisitAcross(pullChecksOf);
+	const pullChecks: PullChecksPass | null = spans
+		? {
+				drafts: pullChecksAcross.drafts,
+				fix: (red, say, portEnv) => pullChecksAcross.owner(red.draft).fix(red, say, portEnv)
+			}
+		: pullChecksOf(repos.home);
+	const conflictsOf = (work: RepoWork) =>
+		conflictsPass(
+			work.config.conflicts,
+			work.codeHost,
+			(conflicting, say, portEnv) => {
+				status.place(conflicting.feature, work.root);
+				return inSlot(conflicting.feature, (signal) => {
+					const slot = slotWork(work, conflicting.feature, say, portEnv, signal);
+					return fixConflicts(slot.deps, slot.setup, conflicting);
+				});
+			},
+			{
+				name: work.name,
+				testMerges: (pulls, before) => testMerges(work.root, work.baseBranch, pulls, env, before)
+			}
+		);
+	const conflictsAcross = revisitAcross(conflictsOf);
+	const conflicts: ConflictsPass | null = spans
+		? {
+				drafts: conflictsAcross.drafts,
+				fix: (taken, say, portEnv) => conflictsAcross.owner(taken.draft).fix(taken, say, portEnv),
+				// each repo has a Merge order of its own
+				line: (draft) => conflictsAcross.owner(draft).line(draft)
+			}
+		: conflictsOf(repos.home);
 	const publishOf = (work: RepoWork) =>
 		publishPass(work.config.publish, work.codeHost, work.config.conflicts, adapters.tracker.owner);
 	const publishAcross = acrossRepos(repos, publishOf, (pass, draft) =>

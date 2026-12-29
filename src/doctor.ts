@@ -3,8 +3,9 @@ import { reachOf, type Adapters } from './adapters.js';
 import { handBackWhy } from './claim.js';
 import { CONFIG_FILE } from './config.js';
 import { checkMachine, type CheckOptions, type Line, type Ready } from './checks.js';
-import { conflictsPass, dryRun, publishPass } from './queue.js';
+import { conflictsPass, dryRun, publishPass, type TestMergesOf } from './queue.js';
 import { say, why } from './say.js';
+import { testMerges } from './test-merges.js';
 
 const MARKS = { ok: 'ok  ', fail: 'FAIL', skip: 'skip', warn: 'warn' } as const;
 
@@ -20,16 +21,23 @@ export function printLines(lines: readonly Line[]): void {
 
 export const failures = (lines: readonly Line[]) => lines.filter((l) => l.status === 'fail').length;
 
-// What it would build, answer feedback on, resolve conflicts on and publish, over the Adapters the checks made ready.
-export async function dryRunReady(ready: Pick<Ready, 'adapters' | 'assignee' | 'config'>) {
+// What it would build, answer feedback on, resolve conflicts on and publish, over the Adapters the checks made ready; `merges` gives the test merges, git's own when left out.
+export async function dryRunReady(
+	ready: Pick<Ready, 'root' | 'baseBranch' | 'env' | 'adapters' | 'assignee' | 'config'>,
+	merges: TestMergesOf = (pulls, before) =>
+		testMerges(ready.root, ready.baseBranch, pulls, ready.env, before)
+) {
 	const { adapters, assignee, config } = ready;
 	const { tracker, codeHost } = adapters;
 	const reach = reachOf(adapters);
 	const workflows = Object.keys(config.workflows ?? {});
 	const publish = publishPass(config.publish, adapters.codeHost, config.conflicts);
 	// the pass's own fix never runs in a dry run; only its drafts are listed
-	const conflicts = conflictsPass(config.conflicts, adapters.codeHost, () =>
-		Promise.reject(new Error('a dry run resolves nothing'))
+	const conflicts = conflictsPass(
+		config.conflicts,
+		adapters.codeHost,
+		() => Promise.reject(new Error('a dry run resolves nothing')),
+		{ name: adapters.repoName ?? adapters.repo, testMerges: merges }
 	);
 	await dryRun({
 		tracker,

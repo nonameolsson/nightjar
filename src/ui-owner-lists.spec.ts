@@ -12,15 +12,13 @@ import { repoOfItem } from './repo-line.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import { readFactory } from './status-reader.js';
 import { logbookSection, renderPanels } from './ui.js';
-import { linksFor } from './ui-links.js';
-import { STYLE } from './ui-style.js';
+import { linksFor, type Links } from './ui-links.js';
 import { readFeature, readUpcoming } from './ui-tracker.js';
 
 // the machine's own Claude login and its Pause never reach a page
 ownLogin();
 const at = new Date(Date.UTC(2026, 9, 30, 9, 0));
 const CRITERIA = '### Acceptance criteria\n\n- [ ] it works\n';
-const REPO_NAMED = '<small class="listrepo" title="o/other">o/other</small>';
 
 // A Feature of ann's in the repo `on` is, with one Ticket; gives its number.
 function feature(on: FakeGitHub, title: string, labels: string[], body = ''): number {
@@ -73,8 +71,21 @@ describe('the page over the owner’s repos', () => {
 	afterEach(() => {
 		rmSync(root, { recursive: true, force: true });
 	});
-	const panels = (last: Awaited<ReturnType<typeof readUpcoming>>) =>
-		renderPanels(root, readFactory(root, { now: () => at, alive: () => true }), undefined, {
+	// the page's links, from a factory.json whose run is for the owner
+	const ownerLinks = () => {
+		writeFileSync(
+			join(root, 'factory.json'),
+			JSON.stringify({
+				tracker: { type: 'github', repo: 'o/app', reach: 'owner' },
+				codeHost: { type: 'github', repo: 'o/app' },
+				check: 'npm test',
+				allowedCommands: ['npm test']
+			})
+		);
+		return linksFor(root, null);
+	};
+	const panels = (last: Awaited<ReturnType<typeof readUpcoming>>, links?: Links) =>
+		renderPanels(root, readFactory(root, { now: () => at, alive: () => true }), links, {
 			last,
 			fault: null
 		});
@@ -99,43 +110,29 @@ describe('the page over the owner’s repos', () => {
 		expect(github.writes()).toEqual([]);
 	});
 
-	it('names the repo of a Feature that lives outside the Home repo in Muted after its title, on every list', async () => {
-		const github = owner();
+	it('names the repo in every Feature’s id in one short form, the Home repo’s too, on every list', async () => {
 		const html = panels(
-			await readUpcoming({ tracker: trackerOf(github, 'owner'), person: 'ann' }, () => at)
+			await readUpcoming({ tracker: trackerOf(owner(), 'owner'), person: 'ann' }, () => at),
+			ownerLinks()
 		);
 		const queue = cardsOf(mat(html, 'queue'));
 		expect(queue).toHaveLength(2);
 		const home = queue.find((c) => c.includes('Saved filters')) ?? '';
 		const away = queue.find((c) => c.includes('Billing export')) ?? '';
-		// a Home repo line is as it was
-		expect(home).not.toContain('listrepo');
-		expect(away).toContain(REPO_NAMED);
-		expect(away.indexOf('Billing export')).toBeLessThan(away.indexOf(REPO_NAMED));
-		expect(mat(html, 'waiting')).toContain('Audit trail');
-		expect(mat(html, 'waiting')).toContain(REPO_NAMED);
-		expect(mat(html, 'shelf')).toContain('Old idea');
-		expect(mat(html, 'shelf')).toContain(REPO_NAMED);
-		expect(html.split('<div class="overview">')[1]).toContain(REPO_NAMED);
-		expect(html.split('<div class="table">')[1]).toContain(REPO_NAMED);
+		expect(home).toContain('>app#1</a>');
+		expect(away).toContain('>other#1</a>');
+		expect(mat(html, 'waiting')).toContain('>other#3</a>');
+		expect(mat(html, 'shelf')).toContain('>other#4</a>');
+		for (const view of ['overview', 'table']) {
+			const shown = html.split(`<div class="${view}">`)[1] ?? '';
+			for (const id of ['app#1', 'other#1', 'other#3', 'other#4'])
+				expect(shown, view).toContain(`>${id}</a>`);
+		}
+		// no id is left in another form, and no title is followed by its repo
+		expect(html).not.toMatch(/>(#1|o\/other#\d+)<\/a>/);
+		expect(html).not.toContain('>o/other</small>');
 		// its title still opens the drawer for the Feature by its id in the Tracker
 		expect(away).toContain('data-feature="o/other#1"');
-	});
-
-	it('cuts a long repo name with an ellipsis and holds it whole in its title', async () => {
-		const github = new FakeGitHub('o/app', 'ann');
-		const long = 'a-very-long-repository-name-for-a-service-of-the-billing-team';
-		feature(github.other(`o/${long}`), 'Billing export', ['factory-go']);
-		const html = panels(
-			await readUpcoming({ tracker: trackerOf(github, 'owner'), person: 'ann' }, () => at)
-		);
-		expect(mat(html, 'queue')).toContain(
-			`<small class="listrepo" title="o/${long}">o/${long}</small>`
-		);
-		// the cut is the stylesheet's: one line, ended by an ellipsis
-		expect(STYLE).toMatch(
-			/\.listrepo \{[^}]*overflow: hidden;[^}]*text-overflow: ellipsis;[^}]*white-space: nowrap/
-		);
 	});
 
 	it('shows the page as before without reach "owner": the Home repo’s Features alone, naming no repo', async () => {
@@ -145,7 +142,7 @@ describe('the page over the owner’s repos', () => {
 		);
 		expect(mat(html, 'queue')).toContain('Saved filters');
 		expect(html).not.toContain('Billing export');
-		expect(html).not.toContain('<small class="listrepo"');
+		expect(html).not.toContain('app#1');
 	});
 
 	it('places a Feature of another repo on that repo, as a `**Repo:**` line would', async () => {

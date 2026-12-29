@@ -219,8 +219,11 @@ function entryKey(e: LogbookEntry, current: string | null): string | null {
 		case 'checkRed':
 		case 'flaky':
 		case 'baseRun':
-		case 'proof':
 		case 'fixStopped':
+			return e.ticket === undefined ? null : `ticket:${e.ticket}`;
+		// a Review round's Proof run is part of the Review, and may name the Feature, which is no part
+		case 'proof':
+			if (e.round !== undefined) return 'review';
 			return e.ticket === undefined ? null : `ticket:${e.ticket}`;
 		// a check stays with the work it ran on: a Step's after a Ticket names that Ticket, which the build did not go back to
 		case 'check':

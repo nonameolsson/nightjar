@@ -2,6 +2,8 @@
 
 ADR 0007 left one step open: merging the base into a draft that no person has engaged with. A draft that conflicts with its base can't be merged, and on GitHub it often gets no Pull checks at all, so Nightjar's promise to fix its own drafts until a person engages stopped short of the one fault a person always has to fix by hand. When a repo turns on `conflicts` in `factory.json`, the `--watch` revisit pass now takes a draft the Code host says conflicts, before any red draft, and runs a Conflict fix: Nightjar merges the base into the Feature's branch, and a new Session resolves the conflicts it leaves, with the Feature's spec and the base's commits since the branch forked. The repo's check and the usual fix rounds run, and Nightjar pushes one merge commit with a `Factory-Conflicts` trailer, within the block's own rounds and spend limits. A round that stays red is kept on an `-attempt-conflicts` side branch, and the Feature gets needs a person. No Review runs after it, as none runs after a Pull-check fix: the repo's check gates the result, and the Pull checks on the merge commit go to the Pull-check fix as usual. As in ADR 0004, it stops for good once a person engages. A branch that is only behind its base gets no Conflict fix.
 
+ADR 0079 amends when it runs: a repo's conflicting drafts get their Conflict fix one at a time, each at its turn in the Merge order, and none while a clean pull request can be merged.
+
 ## Considered Options
 
 - **Rebase onto the base.** Rejected: it rewrites the branch's commits and drops their `Factory-` trailers, which are the only record of Tickets built, Feedback answered and rounds counted, and it rewrites what a reviewer may already have read.

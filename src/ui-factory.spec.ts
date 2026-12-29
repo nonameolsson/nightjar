@@ -23,7 +23,7 @@ import type { HandBackStep, OpenIssue } from './status-shape.js';
 import { recordSent, sentReplies } from './ui-reply.js';
 import { drawFactory, logbookMain, renderPanels, startUi } from './ui.js';
 import { factoryMain } from './ui-factory.js';
-import { NO_LINKS, type Links } from './ui-links.js';
+import { namedIn, NO_LINKS, type Links } from './ui-links.js';
 import { pullsView, watchPulls, type PullsView } from './ui-pulls.js';
 import { clock } from './ui-reads.js';
 import { SHELF_MAX } from './tracker.js';
@@ -193,6 +193,11 @@ describe('the factory', () => {
 	it('links back to today’s page in one press, and to every page it does not replace yet', async () => {
 		const doc = documentOf(factory(await read(tracker())).page());
 		expect(doc.querySelector('.fy-bar > a.fy-back')?.getAttribute('href')).toBe('/');
+		expect(
+			[...doc.querySelectorAll('a')]
+				.find((a) => a.textContent === 'How this works')
+				?.getAttribute('href')
+		).toBe('/docs/try-the-factory?from=%2Ffactory');
 		expect(
 			[...doc.querySelectorAll('nav[aria-label="Pages"] a')].map((a) => [
 				a.textContent,
@@ -625,6 +630,30 @@ describe('the list of the factory', () => {
 		}
 	});
 
+	it('names the repo in every id in one form where the page spans repos, and says the repo again only where a Feature builds elsewhere', async () => {
+		const t = new FakeTracker('ann', () => at)
+			.add({ id: '12', title: 'Here', assignees: ['ann'] })
+			.add({ id: 'o/other#12', title: 'There', assignees: ['ann'] })
+			.add({ id: '13', title: 'Sent', body: repoLine('o/other'), assignees: ['ann'] });
+		const page = drawFactory(
+			root,
+			seen(),
+			{ ...links, named: namedIn('o/app') },
+			await read(t),
+			true,
+			undefined,
+			{ repos: [], now: at },
+			factoryAsk(new URLSearchParams('group=shelf&feature=o/other%2312'))
+		).page();
+		const doc = documentOf(page);
+		expect(listOf(doc)[0]?.rows.sort()).toEqual([
+			'Here app#12 Shelf, no Go yet',
+			'Sent app#13 Shelf, no Go yet o/other',
+			'There other#12 Shelf, no Go yet'
+		]);
+		expect(doc.getElementById('open')?.getAttribute('data-name')).toBe('There other#12');
+	});
+
 	it('names the repo a `**Repo:**` line gives a Feature, on the Shelf, in the Queue and in Your move alike', async () => {
 		const body = repoLine('o/other');
 		const t = new FakeTracker('ann', () => at)
@@ -884,8 +913,10 @@ describe('the open Feature of the factory', () => {
 		const why = ['The check is still red after 3 fix rounds.', ...lines].join('\n');
 		status().happened({ kind: 'needs-info', feature: '1', ticket: null, why, cause: 'check' });
 		const [here, drawer] = boxesOf('1', await read(tracker()));
+		// each line of the log is marked, in words for a screen reader too
+		const marked = why.replaceAll('\n FAIL', '\nlooks like an error:  FAIL');
 		const reason = here?.querySelector('.cause');
-		expect(reason?.textContent).toBe(why);
+		expect(reason?.textContent).toBe(marked);
 		expect(reason?.closest('details')).toBeNull();
 		expect(wordsOf(here)).not.toContain('Full reason');
 		expect(['tabindex', 'role', 'aria-label'].map((name) => reason?.getAttribute(name))).toEqual([
@@ -896,7 +927,7 @@ describe('the open Feature of the factory', () => {
 		expect(drawer?.querySelector('.cause')?.textContent).toBe(why.split('\n')[0]);
 		const fold = drawer?.querySelector('details.raw');
 		expect(fold?.hasAttribute('open')).toBe(false);
-		expect([...(fold?.children ?? [])].map((c) => c.textContent)).toEqual(['Full reason', why]);
+		expect([...(fold?.children ?? [])].map((c) => c.textContent)).toEqual(['Full reason', marked]);
 	});
 
 	// every control of Give the Go and Take it back in a box, whole: what it is, what it says and what it carries

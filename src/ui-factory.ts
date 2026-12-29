@@ -8,7 +8,8 @@ import { FEATURE_PATH } from './ui-feature.js';
 import { FLEET_POST_SCRIPT } from './ui-fleet.js';
 import { tabIcon, tabTitle } from './ui-glance.js';
 import { withFrom } from './ui-handbook.js';
-import { EXTERNAL, featureHref, safeUrl, UNTITLED, type Links } from './ui-links.js';
+import { EXTERNAL, featureHref, safeUrl, UNTITLED, namedId, type Links } from './ui-links.js';
+import { repoOfItem } from './repo-line.js';
 import { clock, codeFirstFault, pullsRead, trackerFirstFault, trackerRead } from './ui-reads.js';
 import type { PullsView } from './ui-pulls.js';
 import { SETTINGS_PATH } from './ui-settings.js';
@@ -31,14 +32,14 @@ import {
 	type WallWindow
 } from './ui-wall.js';
 import { WORKFLOWS_PATH } from './ui-workflows.js';
-import { ago, elapsed, idText, two, type RunState } from './view-text.js';
+import { ago, elapsed, two, type RunState } from './view-text.js';
 
 export const FACTORY_PATH = '/factory';
 // the page's own event stream, which carries what stands in its <main>
 export const FACTORY_EVENTS = '/factory/events';
 
 // the Handbook's words on this page, its way back leading here
-const HOW_HREF = withFrom(handbookHref('ui', 'try-the-factory'), FACTORY_PATH);
+const HOW_HREF = withFrom(handbookHref('try-the-factory'), FACTORY_PATH);
 
 // What the open Feature shows, drawn from the drawer's own parts (`openedFeature` in src/ui.ts)
 export interface OpenFeature {
@@ -121,9 +122,9 @@ function runWords(run: RunState, building: number): string {
 const titleHtml = (w: WallWindow): Html =>
 	w.title === null ? html`<span class="untitled">${UNTITLED}</span>` : escape(w.title);
 // a Feature in plain words: its title and number, or its number and that its title is not read
-function namedOf({ id, title }: WallWindow): string {
+function namedOf({ id, title }: WallWindow, links: Links): string {
 	if (id === '') return title ?? UNTITLED;
-	return title === null ? `${idText(id)} (${UNTITLED})` : `${title} ${idText(id)}`;
+	return title === null ? `${namedId(id, links)} (${UNTITLED})` : `${title} ${namedId(id, links)}`;
 }
 // the number under a window: another repo's Feature (`o/other#12`) keeps its number there, and its whole id in the window's words
 const numberOf = (id: string) => /\d+$/.exec(id)?.[0] ?? id;
@@ -133,7 +134,7 @@ const placeHref = (ask: Partial<FactoryAsk>): Html => escape(`${FACTORY_PATH}${a
 const current = (on: boolean) => (on ? html` aria-current="true"` : html``);
 
 // One Feature's window, a link that opens it under the wall. What is drawn (its pane, the shape that says its state, its number) is hidden from a screen reader, which hears the words (`.fy-cap`); they show under the window while the pointer or the keyboard is on it.
-function windowHtml(w: WallWindow, key: WallGroupKey, open: string | null): Html {
+function windowHtml(w: WallWindow, key: WallGroupKey, open: string | null, links: Links): Html {
 	const fill =
 		w.built === undefined || w.built.total === 0
 			? html``
@@ -147,7 +148,7 @@ function windowHtml(w: WallWindow, key: WallGroupKey, open: string | null): Html
 		w.repo === undefined
 			? html``
 			: html`<span class="fy-short" aria-hidden="true">${escape(w.repo.slice(w.repo.lastIndexOf('/') + 1))}</span>`;
-	const body = html`<span class="fy-pane" aria-hidden="true">${fill}<i class="fy-mark"></i></span><span class="fy-no" aria-hidden="true">${escape(w.id === '' ? '?' : numberOf(w.id))}</span>${short}${figure}<span class="fy-cap">${escape(`${namedOf(w)}. ${w.state}${w.repo === undefined ? '' : `, in ${w.repo}`}`)}</span>`;
+	const body = html`<span class="fy-pane" aria-hidden="true">${fill}<i class="fy-mark"></i></span><span class="fy-no" aria-hidden="true">${escape(w.id === '' ? '?' : numberOf(w.id))}</span>${short}${figure}<span class="fy-cap">${escape(`${namedOf(w, links)}. ${w.state}${w.repo === undefined ? '' : `, in ${w.repo}`}`)}</span>`;
 	return w.id === ''
 		? html`<li><span class="fy-win" data-window="${key}">${body}</span></li>`
 		: html`<li><a class="fy-win" data-window="${key}" id="win-${escape(w.id)}" data-go href="${placeHref({ group: key, feature: w.id })}"${current(w.id === open)}>${body}</a></li>`;
@@ -174,7 +175,9 @@ function groupHtml(group: WallGroup, place: FactoryPlace, shown: FactoryShown): 
 	const { key, count } = group;
 	const open = place.feature;
 	const more = (count ?? 0) - group.shown;
-	const windows = group.windows.slice(0, group.shown).map((w) => windowHtml(w, key, open));
+	const windows = group.windows
+		.slice(0, group.shown)
+		.map((w) => windowHtml(w, key, open, shown.links));
 	const holds = group.windows.slice(group.shown).some((w) => w.id !== '' && w.id === open);
 	const href = placeHref({ group: key, feature: open });
 	// a search looks in every group, so none is the one listed
@@ -182,21 +185,24 @@ function groupHtml(group: WallGroup, place: FactoryPlace, shown: FactoryShown): 
 	return html`<div class="fy-group" role="group" aria-labelledby="group-${key}" data-group="${key}"${group.quiet ? html` data-quiet` : ''}><h2 id="group-${key}"><a id="name-${key}" data-go href="${href}"${current(listed)}>${escape(group.name)}${count === null ? html`` : html` <b>${count}</b>`}</a></h2>${count === null ? html`<p class="fy-note">${escape(missingWords(group, shown))}</p>` : html``}${windows.length === 0 ? html`` : html`<ul class="fy-windows">${joinHtml(windows)}</ul>`}${more > 0 ? html`<a class="fy-more" id="more-${key}" data-go href="${href}"${holds ? html` data-holds` : html``}>and ${more} more<span class="sr"> in ${escape(group.name)}${holds ? ', the open Feature among them' : ''}</span></a>` : html``}</div>`;
 }
 
-const idSpan = (id: string): Html =>
-	id === '' ? html`` : html`<span class="fy-id">${escape(idText(id))}</span>`;
-const repoSpan = (w: WallWindow): Html =>
-	w.repo === undefined ? html`` : html` <span class="fy-in">${escape(w.repo)}</span>`;
+const idSpan = (id: string, links: Links): Html =>
+	id === '' ? html`` : html`<span class="fy-id">${escape(namedId(id, links))}</span>`;
+// the repo it builds in, unless its id names that one already
+const repoSpan = (w: WallWindow, links: Links): Html =>
+	w.repo === undefined || (links.named !== undefined && repoOfItem(w.id) === w.repo)
+		? html``
+		: html` <span class="fy-in">${escape(w.repo)}</span>`;
 
 // One row of the list: the Feature's title, its number, its Cause or where it stands, and its repo where that is not the one the page started in
-function rowHtml(w: WallWindow, place: FactoryPlace): Html {
-	const body = html`<span class="fy-title">${titleHtml(w)}</span> <span class="fy-of">${idSpan(w.id)} <span class="fy-state">${escape(w.cause ?? w.state)}</span>${repoSpan(w)}</span>${w.why === undefined ? html`` : html` <span class="fy-why">${escape(w.why)}</span>`}`;
+function rowHtml(w: WallWindow, place: FactoryPlace, links: Links): Html {
+	const body = html`<span class="fy-title">${titleHtml(w)}</span> <span class="fy-of">${idSpan(w.id, links)} <span class="fy-state">${escape(w.cause ?? w.state)}</span>${repoSpan(w, links)}</span>${w.why === undefined ? html`` : html` <span class="fy-why">${escape(w.why)}</span>`}`;
 	return w.id === ''
 		? html`<li><div class="fy-row">${body}</div></li>`
 		: html`<li><a class="fy-row" id="row-${escape(w.id)}" data-go href="${placeHref({ group: place.group.key, feature: w.id, find: place.find })}"${current(w.id === place.feature)}>${body}</a></li>`;
 }
 
-function partHtml(part: ListPart, i: number, place: FactoryPlace): Html {
-	const rows = html`<ul class="fy-rows">${joinHtml(part.rows.map((w) => rowHtml(w, place)))}</ul>`;
+function partHtml(part: ListPart, i: number, place: FactoryPlace, links: Links): Html {
+	const rows = html`<ul class="fy-rows">${joinHtml(part.rows.map((w) => rowHtml(w, place, links)))}</ul>`;
 	return part.name === null
 		? rows
 		: html`<div class="fy-part" role="group" aria-labelledby="part-${i}"><h3 id="part-${i}" data-count="${part.rows.length}">${escape(part.name)}</h3>${rows}</div>`;
@@ -272,7 +278,7 @@ function sideHtml(shown: FactoryShown, place: FactoryPlace): Html {
 		(find !== null || group.key === 'yours') && wall.gap !== null
 			? html`<p class="fy-empty">${escape(wall.gap)}</p>`
 			: html``;
-	const rows = joinHtml(parts.map((p, i) => partHtml(p, i, place)));
+	const rows = joinHtml(parts.map((p, i) => partHtml(p, i, place, links)));
 	const body =
 		words === null
 			? html`${rows}${gap}`
@@ -316,7 +322,7 @@ const paneHtml = (
 	html`<section class="fy-open" id="open" tabindex="-1" aria-labelledby="open-name" data-open="${escape(id ?? '')}" data-says="${escape(said)}"${marks}><a class="fy-tolist" href="#list">Back to the list</a><div class="fy-did" id="fy-did" hidden></div><h2 id="open-name" tabindex="-1">${heading}</h2>${body}</section>`;
 
 // With nothing left in Your move: that it is so, or what the page could not tell of it, what is building and which pull requests are ready to read. `rest`: a Feature just settled is still in Your move, as the Tracker was last read. `listed`: the list beside it names the same things.
-function doneHtml(wall: Wall, rest: boolean, listed: boolean): Html {
+function doneHtml(wall: Wall, rest: boolean, listed: boolean, links: Links): Html {
 	const { gap } = wall;
 	const nothing = rest ? 'Nothing else' : 'Nothing';
 	const words = `${nothing} ${gap === null ? 'waits on you' : 'is known to wait on you'}`;
@@ -325,8 +331,8 @@ function doneHtml(wall: Wall, rest: boolean, listed: boolean): Html {
 	const parts = meanwhile(wall);
 	const link = (w: WallWindow) =>
 		w.id === ''
-			? escape(namedOf(w))
-			: html`<a data-go href="${placeHref({ feature: w.id })}">${escape(namedOf(w))}</a>`;
+			? escape(namedOf(w, links))
+			: html`<a data-go href="${placeHref({ feature: w.id })}">${escape(namedOf(w, links))}</a>`;
 	const body =
 		parts.length === 0
 			? html`<p>Nothing is building, and no pull request is ready to read.${gap === null ? ' You can close this page.' : ''}</p>`
@@ -345,7 +351,7 @@ function openHtml(shown: FactoryShown, place: FactoryPlace): Html {
 	const { wall } = shown;
 	if (feature === null) {
 		if (place.group.key === 'yours' && wall.moves !== undefined)
-			return doneHtml(wall, wall.moves > 0, wall.moves === 0 && place.find === null);
+			return doneHtml(wall, wall.moves > 0, wall.moves === 0 && place.find === null, shown.links);
 		// the listed group's own host first, else the Tracker, which most of the wall comes from
 		for (const key of [place.group.key, 'yours'] as const) {
 			const why = firstFault(key, shown);
@@ -366,7 +372,7 @@ function openHtml(shown: FactoryShown, place: FactoryPlace): Html {
 		);
 	}
 	if (window === undefined) {
-		const name = `The page does not know Feature ${idText(feature)}`;
+		const name = `The page does not know Feature ${namedId(feature, shown.links)}`;
 		const unread = wall.groups.some((g) => g.missing === 'unread');
 		const fault = trackerFirstFault(shown.tracker);
 		const why =
@@ -390,14 +396,14 @@ function openHtml(shown: FactoryShown, place: FactoryPlace): Html {
 	const actsHtml =
 		acts === ''
 			? html``
-			: html`<div class="fy-acts" role="group" aria-label="More for ${escape(idText(feature))}">${acts}</div>`;
+			: html`<div class="fy-acts" role="group" aria-label="More for ${escape(namedId(feature, shown.links))}">${acts}</div>`;
 	const yours = wall.groups.some(
 		(g) => g.key === 'yours' && g.windows.some((w) => w.id === feature)
 	);
 	const at = joinHtml(
 		[
 			...(asked === null ? [] : [html`<b>${titleHtml(window)}</b>`]),
-			html`${idSpan(feature)} <span class="fy-state">${escape(window.state)}</span>${repoSpan(window)}`
+			html`${idSpan(feature, shown.links)} <span class="fy-state">${escape(window.state)}</span>${repoSpan(window, shown.links)}`
 		],
 		html` `
 	);
@@ -408,9 +414,9 @@ function openHtml(shown: FactoryShown, place: FactoryPlace): Html {
 	return paneHtml(
 		feature,
 		asked ?? titleHtml(window),
-		`${namedOf(window)} is open.`,
+		`${namedOf(window, shown.links)} is open.`,
 		html`<p class="fy-at">${at}</p>${linksHtml(feature, shown.links, parts?.pull)}${body}`,
-		html` data-name="${escape(namedOf(window))}" data-state="${escape(window.state)}" data-next="${escape(opensAfter(wall, feature).join(' '))}"${yours ? ' data-yours' : ''}`
+		html` data-name="${escape(namedOf(window, shown.links))}" data-state="${escape(window.state)}" data-next="${escape(opensAfter(wall, feature).join(' '))}"${yours ? ' data-yours' : ''}`
 	);
 }
 

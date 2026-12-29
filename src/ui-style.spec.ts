@@ -297,12 +297,6 @@ describe('the page stylesheet', () => {
 		for (const file of files) expect(lookAnswer(file), file).not.toBeNull();
 	});
 
-	it('cuts the repo named after a title with an ellipsis, in one line', () => {
-		expect(STYLE).toMatch(
-			/\.listrepo \{[^}]*overflow: hidden;[^}]*text-overflow: ellipsis;[^}]*white-space: nowrap/
-		);
-	});
-
 	it("sets a Helper's Moves apart with a tint, not a side stripe", () => {
 		expect(STYLE).toMatch(/^\.tx-helper \{[^}]*background: color-mix/m);
 		expect(STYLE).toMatch(/^\.log \.call > \.helper \{[^}]*background: color-mix/m);
@@ -775,6 +769,16 @@ describe('the page stylesheet', () => {
 		);
 		expect(touch).toMatch(/\.days > summary, button\.why \{ min-height: 44px; \}/);
 		expect(STYLE).toMatch(/^\.days > summary \{[^}]*min-height: 28px;/m);
+	});
+
+	it('breaks a long name inside the Merge order, marks the one to act on by weight, and gives an item 44px to a finger', () => {
+		const touch = STYLE.split('@media (pointer: coarse) {')[1]?.split('\n}')[0] ?? '';
+		expect(STYLE).toMatch(/^\.morder \{[^}]*overflow-wrap: anywhere;/m);
+		expect(STYLE).toMatch(/^\.dorder \{[^}]*overflow-wrap: anywhere;/m);
+		expect(STYLE).toContain(
+			'li:is([data-place-in-order="next"], [data-place-in-order="resolve"]) .mo-title { font-weight: 600; }'
+		);
+		expect(touch).toContain('.mo-list > li { min-height: 44px; }');
 	});
 
 	it('draws a change picked in the Measures’ Since switch in the period’s place, the switch 44px tall to a finger', () => {

@@ -19,6 +19,7 @@ import {
 	VERIFIER_SCHEMA,
 	RETRO_SCHEMA,
 	REVIEW_ROUND_SCHEMA,
+	REVIEW_ROUND_TESTS_SCHEMA,
 	REVIEW_SCHEMA,
 	SPEC_REVIEW_SCHEMA,
 	STEP_SCHEMA,
@@ -68,6 +69,7 @@ import {
 	type RetroFindings,
 	type SurveyCandidate,
 	type TestNamed,
+	type RoundTestNamed,
 	type Question,
 	type Declined,
 	type Settled,
@@ -291,6 +293,8 @@ export interface ReviewRoundRequest extends Work {
 	readonly diff: { readonly text: string; readonly truncated: boolean };
 	// "note": the Feature's Workflow writes a note, so the round may revise only the note
 	readonly output?: 'note';
+	// factory.json has `tests`: the Session is asked to name each test file it writes with the Ticket and the criterion it shows (`tests` of its answer)
+	readonly tests?: true;
 	// the most minutes the Session may run, what is left of the round's own minutes; left out, a Ticket's minutes
 	readonly minutes?: number;
 }
@@ -505,7 +509,13 @@ export type FeedbackOutcome = Outcome<
 
 export type ReviewRoundOutcome = Outcome<
 	// `declined`: the issues it declined, each with its reason
-	| { readonly kind: 'fixed'; readonly summary: string; readonly declined: readonly Declined[] }
+	// `tests`: the test files it says show an acceptance criterion, each with it and its Ticket, when it was asked and named any
+	| {
+			readonly kind: 'fixed';
+			readonly summary: string;
+			readonly declined: readonly Declined[];
+			readonly tests?: readonly RoundTestNamed[];
+	  }
 	| { readonly kind: 'blocked'; readonly blocker: string }
 >;
 
@@ -1016,11 +1026,12 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 					allowed: req.output === 'note' ? [] : setup.allowedCommands,
 					check: setup.check,
 					...(setup.rules === undefined ? {} : { rules: setup.rules }),
-					...(req.output === undefined ? {} : { output: req.output })
+					...(req.output === undefined ? {} : { output: req.output }),
+					...(req.tests === true ? { tests: true as const } : {})
 				}),
 				...noting(req.output),
 				sessionId: req.sessionId,
-				schema: REVIEW_ROUND_SCHEMA,
+				schema: req.tests === true ? REVIEW_ROUND_TESTS_SCHEMA : REVIEW_ROUND_SCHEMA,
 				...(req.minutes === undefined ? {} : { minutes: req.minutes }),
 				...pick(setup.review)
 			}),
@@ -1034,7 +1045,13 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 					const found = req.issues[issue - 1];
 					return found === undefined ? [] : [{ ...found, reason }];
 				});
-				return { kind: 'fixed' as const, summary: answer.summary, declined };
+				return {
+					kind: 'fixed' as const,
+					summary: answer.summary,
+					declined,
+					// only a Session that was asked names its tests
+					...(req.tests !== true || answer.tests === undefined ? {} : { tests: answer.tests })
+				};
 			}
 		);
 
