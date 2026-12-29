@@ -155,6 +155,17 @@ function reviewLines(pass: ReviewPass): string[] {
 			const label = `${String(issues.length)} issue${issues.length === 1 ? '' : 's'}`;
 			lines.push(`      ${label}:`, indent(issuesText(issues), '        '));
 		}
+		const prior = run.entry?.prior ?? [];
+		if (prior.length > 0) {
+			const still = prior.filter((p) => p.outcome === 'still there').length;
+			lines.push(
+				`      last Review's issues: ${String(prior.length - still)} fixed, ${String(still)} still there`
+			);
+		}
+		const noticed = run.entry?.advisory ?? [];
+		if (noticed.length > 0) {
+			lines.push('      also noticed:', indent(issuesText(noticed), '        '));
+		}
 		for (const s of run.sessions) {
 			lines.push(
 				`      Session ${s.id}: ${endFacts(s).join(', ')}`,

@@ -373,12 +373,16 @@ One of the 2 to 4 ways a **Review** offers to settle a person's issue, lettered,
 _Avoid_: option, answer, vote, pick (as a noun)
 
 **Review round**:
-A **Session** that answers the issues of a **Review** that a Session should fix, before the draft pull request opens, after which the Review runs again. It is never given a person's issues, and may decline one with a reason. The first one of a build from the **Go** is given the **Open issues** the last build left a Session (ADR 0077).
+A **Session** that answers the issues of a **Review** that a Session should fix, before the draft pull request opens, after which the Review runs again and checks what the round did. It is never given a person's issues, and may decline one with a reason. The first one of a build from the **Go** is given the **Open issues** the last build left a Session (ADR 0077).
 _Avoid_: review fix, self-fix, second pass
 
 **Open issue**:
 An issue the last **Review** of a build raised that no **Review round** or **Feedback round** answered. A **Feature** handed back because its Review still asks for changes waits on these.
 _Avoid_: finding, leftover, remaining issue, still-open item
+
+**Advisory issue**:
+A new issue a **Review** after a **Review round** raised on lines the round did not change. It is shown as **Also noticed**, holds no verdict back, is given to no round, and is no **Open issue** (ADR 0078).
+_Avoid_: nit, note, non-blocking finding
 
 **Tripwire**:
 A change to a guarded file or pattern that no **Ticket** or **Feature** asked for, found by Nightjar's code and never by a **Session**. It stops no build, but the Feature needs a person and is not **Published** while one holds (ADR 0050).

@@ -464,6 +464,62 @@ describe('the Proof round', () => {
 	});
 });
 
+describe('a Review scoped to a Review round', () => {
+	const old: ReviewIssue = { file: 'a.ts', line: 3, problem: 'Twice.', fix: 'agent' };
+	const turned: ReviewIssue = { file: 'b.ts', problem: 'Name.', fix: 'agent' };
+	const priors = [
+		{ issue: old, answer: 'fixed' as const },
+		{ issue: turned, answer: { declined: 'It is named.' } }
+	];
+	const since = {
+		issues: priors,
+		noticed: [],
+		from: 'aaa',
+		to: 'bbb',
+		diff: { text: '+once', truncated: false }
+	};
+
+	it('takes an issue it does not answer as still there, a declined one as fixed, and a new one as the round’s unless it says otherwise', () => {
+		const review = readReview(
+			{ summary: 'Read.', issues: [{ file: 'c.ts', problem: 'New.' }] },
+			priors
+		);
+		expect(review?.prior?.map((p) => p.outcome)).toEqual(['still there', 'fixed']);
+		expect(review?.issues.map((i) => i.problem)).toEqual(['Twice.', 'New.']);
+		expect(review).not.toHaveProperty('advisory');
+	});
+
+	it('moves a still there issue to the line it says, and lists it once', () => {
+		const review = readReview(
+			{
+				summary: 'Read.',
+				prior: [{ issue: 1, outcome: 'still there', line: 8 }],
+				issues: [{ file: 'a.ts', problem: 'Twice.', inRound: false }]
+			},
+			priors
+		);
+		expect(review?.issues).toEqual([{ ...old, line: 8 }]);
+		expect(review).not.toHaveProperty('advisory');
+	});
+
+	it('prompts either axis with the issues and the round’s diff, and without them as before', () => {
+		const feature = { id: '1', title: 'F', body: 'B' };
+		const axes = [
+			(s?: typeof since) => standardsPrompt('main', 'Rules.', [], [], s),
+			(s?: typeof since) => specPrompt(feature, 'main', [], [], undefined, [], [], undefined, s)
+		];
+		for (const prompt of axes) {
+			const scoped = prompt(since);
+			expect(scoped).toContain('1. `a.ts:3`: Twice.');
+			expect(scoped).toContain('The round declined it: It is named.');
+			expect(scoped).toContain('git diff aaa bbb');
+			expect(scoped.startsWith(prompt().split('list it as an issue too')[0] ?? '')).toBe(true);
+			expect(prompt()).not.toContain('This Review follows a Review round');
+			expect(prompt()).not.toContain('"prior"');
+		}
+	});
+});
+
 describe('readReview', () => {
 	it('keeps the issues that name a file and a problem, each with who fixes it', () => {
 		const review = readReview({

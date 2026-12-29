@@ -4,7 +4,8 @@ import type { LoggedSession, LogbookItem, ReviewAxisRun } from './logbook-reader
 import type { Decision, Place } from './logbook.js';
 import type { ReviewAxis } from './prompt.js';
 import type { Building } from './status-shape.js';
-import { reviewOf } from './ui-logbook-review.js';
+import { alsoNoticedHtml } from './ui-logbook-review-open.js';
+import { noticedOf, reviewOf } from './ui-logbook-review.js';
 
 let minute = 0;
 const at = () => new Date(Date.UTC(2026, 0, 1, 9, (minute += 1))).toISOString();
@@ -59,6 +60,45 @@ const pass = (standards: ReturnType<typeof issue>[], spec: ReturnType<typeof iss
 		kind: 'review',
 		review: { at: at(), axes: [axis('standards', standards), axis('spec', spec)] }
 	}) satisfies LogbookItem;
+
+describe('what a Review also noticed', () => {
+	const noted = (problems: string[]) => {
+		const run = axis('spec', []);
+		return {
+			kind: 'review',
+			review: {
+				at: at(),
+				axes: [
+					{
+						...run,
+						entry: fromPartial<NonNullable<ReviewAxisRun['entry']>>({
+							...run.entry,
+							advisory: problems.map((p) => issue(p))
+						})
+					}
+				]
+			}
+		} satisfies LogbookItem;
+	};
+
+	it('stands apart from the open issues, each once, and leaves the Review approved', () => {
+		const model = reviewOf([noted(['A typo.']), noted(['A typo.', 'A name.'])], {
+			handed: null,
+			live: null
+		});
+		expect(noticedOf(model).map((i) => i.problem)).toEqual(['A typo.', 'A name.']);
+		expect(model.end).toEqual({ kind: 'approved' });
+		const panel = alsoNoticedHtml(model);
+		expect(panel).toContain('Also noticed');
+		expect(panel).toContain('A name.');
+	});
+
+	it('is nothing in a Review logged before it', () => {
+		const model = reviewOf([pass([], [issue('Twice.')])], { handed: null, live: null });
+		expect(noticedOf(model)).toEqual([]);
+		expect(alsoNoticedHtml(model)).toBe('');
+	});
+});
 
 describe('reviewOf', () => {
 	it('reads each pass as a round and each Review round between them as a fix, approved when the last round approves', () => {

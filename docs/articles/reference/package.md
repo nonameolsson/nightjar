@@ -1569,7 +1569,12 @@ interface Review {
 	readonly verdict: 'approve' | 'changes';
 	// one per axis, each on a paragraph of its own, for a Review on its axes
 	readonly summary: string;
+	// the issues that hold the Review back
 	readonly issues: ReviewIssue[];
+	// Advisory issues (GLOSSARY.md): shown to a person, given to no round, and no part of the verdict; on the build's Reviews, those the ones before noticed too
+	readonly advisory?: readonly ReviewIssue[];
+	// on one axis's answer alone: the last Review's issues, each fixed or still there
+	readonly prior?: readonly PriorAnswer[];
 	// what each axis came to; left out of a Review that ran on no axes, which shows as one
 	readonly axes?: Readonly<Record<ReviewAxis, AxisReview>>;
 	// the Spec axis's answer to each acceptance criterion, in the Tickets' order; left out of a Review that gave none

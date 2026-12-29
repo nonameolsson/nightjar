@@ -21,6 +21,9 @@ import {
 	REVIEW_ROUND_SCHEMA,
 	REVIEW_SCHEMA,
 	SPEC_REVIEW_SCHEMA,
+	SCOPED_REVIEW_SCHEMA,
+	SCOPED_SPEC_REVIEW_SCHEMA,
+	type RoundScope,
 	STEP_SCHEMA,
 	SURVEY_SCHEMA,
 	TESTS_SCHEMA,
@@ -326,6 +329,8 @@ export interface ReviewRequest extends Work {
 	readonly check?: GreenCheck;
 	// the Spec axis only, on the build's first Review: the screenshots the capture took, and the pages it did not; never on the Standards axis or after a Review round
 	readonly evidence?: ReviewEvidence;
+	// on a Review that follows a Review round: the last Review's issues on this axis and the round's diff; left out of a Review of the whole branch
+	readonly since?: RoundScope;
 }
 
 // The judge (docs/adr/0027): one reading Session that picks among two or more green Takes of a Ticket, in the worktree at the commit the Takes started from. It sees each Take only as its diff.
@@ -1227,12 +1232,16 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 		survey,
 		explore,
 		review: async (req) => {
+			const schemas =
+				req.since === undefined
+					? { standards: REVIEW_SCHEMA, spec: SPEC_REVIEW_SCHEMA }
+					: { standards: SCOPED_REVIEW_SCHEMA, spec: SCOPED_SPEC_REVIEW_SCHEMA };
 			const ask = (prompt: string, spec = false) =>
 				outcomeOf(
 					request(req, {
 						prompt,
 						sessionId: req.sessionId,
-						schema: spec ? SPEC_REVIEW_SCHEMA : REVIEW_SCHEMA,
+						schema: spec ? schemas.spec : schemas.standards,
 						tools: REVIEW_TOOLS,
 						settings: reviewSettings(),
 						minutes: req.minutes ?? setup.limits.reviewMinutes,
@@ -1241,7 +1250,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 						...pick(setup.review)
 					}),
 					(output) => {
-						const review = readReview(output);
+						const review = readReview(output, req.since?.issues);
 						if (review === null) return null;
 						// only the Spec axis answers the acceptance criteria
 						const criteria = spec ? readCriteria(output) : [];
@@ -1262,7 +1271,8 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 						req.evidence,
 						req.proofs,
 						req.settled,
-						req.check
+						req.check,
+						req.since
 					),
 					true
 				);
@@ -1287,7 +1297,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 				};
 			}
 			if (rules === null) return { kind: 'skipped', sessionId: req.sessionId, costUsd: 0 };
-			return ask(standardsPrompt(req.at.base, rules, req.declined, req.settled));
+			return ask(standardsPrompt(req.at.base, rules, req.declined, req.settled, req.since));
 		}
 	};
 }

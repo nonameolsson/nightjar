@@ -34,7 +34,10 @@ const CutSchema = z.object({
 		.object({
 			round: z.number(),
 			issues: z.array(Issue),
-			declined: z.array(Issue.extend({ reason: z.string() }))
+			declined: z.array(Issue.extend({ reason: z.string() })),
+			// the Advisory issues noticed so far, and the axes the Review after the round reads whole; each left out when there are none
+			advisory: z.array(Issue).optional(),
+			whole: z.array(z.enum(REVIEW_AXES)).optional()
 		})
 		.optional()
 });

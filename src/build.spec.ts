@@ -115,8 +115,10 @@ import { tripwireCallEntry } from './ui-tripwire.js';
 import {
 	QUESTIONS_MARK,
 	SKIPPED_TEXT,
+	readReview,
 	type PreflightAnswer,
 	type Review,
+	type ReviewCriterion,
 	type ReviewIssue,
 	type Settled
 } from './prompt.js';
@@ -11797,6 +11799,148 @@ describe('a Review round', () => {
 		expect(world.host.pushes).toHaveLength(1);
 		expect(world.host.pulls).toHaveLength(1);
 		expect(left(world)).toEqual([]);
+	});
+
+	describe('the Review after a round', () => {
+		const NEW: ReviewIssue = { ...ISSUE, line: 40, problem: 'It lost a space.' };
+		const found = (issue: ReviewIssue, inRound: boolean) => ({ ...issue, inRound });
+		const answered = (issue: number, outcome: 'fixed' | 'still there') => ({ issue, outcome });
+
+		// the Spec axis answers its `n`th Session with what `answers(n)` holds, read as a real Session's answer is
+		const answering = (
+			world: World,
+			answers: (n: number) => {
+				readonly issues?: readonly unknown[];
+				readonly prior?: readonly unknown[];
+				readonly criteria?: readonly ReviewCriterion[];
+			}
+		) => {
+			let n = 0;
+			world.reviewAgent = (req) => {
+				const { criteria, ...answer } = answers((n += 1));
+				const review = readReview({ summary: 'Read.', issues: [], ...answer }, req.since?.issues);
+				if (review === null) throw new Error('the answer does not read');
+				return {
+					...reviewed(req, 'approve'),
+					review: criteria === undefined ? review : { ...review, criteria }
+				};
+			};
+		};
+		const specs = (world: World) => askedOf(world, 'review').filter((r) => r.axis === 'spec');
+		const given = (world: World) =>
+			askedOf(world, 'reviewRound').map((r) => r.issues.map((i) => i.problem));
+
+		it('approves where every new issue is away from the lines the round changed, and lists each as also noticed', async () => {
+			const world = makeWorld();
+			answering(world, (n) =>
+				n === 1
+					? { issues: [ISSUE] }
+					: { prior: [answered(1, 'fixed')], issues: [found(NEW, false)] }
+			);
+
+			await buildFeature(deps(world), setup(world), '1');
+
+			expect(kinds(world)).toEqual(['build', 'build', 'review', 'reviewRound', 'review']);
+			expect(world.tracker.signalsOf('1')).not.toContain('human');
+			expect(publishMarkOf(body(world))).toMatchObject({ approved: true });
+			expect(body(world)).toMatch(/### Also noticed\n\n.*\n\n- Spec: .*It lost a space\./);
+			expect(body(world)).not.toContain('### Still open');
+			expect(loggedOf(world, 'review').filter((e) => e.axis === 'spec')[1]).toMatchObject({
+				verdict: 'approve',
+				issues: [],
+				prior: [{ problem: ISSUE.problem, outcome: 'fixed' }],
+				advisory: [{ problem: NEW.problem }]
+			});
+		});
+
+		it('holds a new issue on lines the round changed, gives it to the next round, and keeps what it noticed', async () => {
+			const world = makeWorld();
+			const AWAY: ReviewIssue = { ...ISSUE, line: 90, problem: 'An old typo.' };
+			answering(world, (n) =>
+				n === 1
+					? { issues: [ISSUE] }
+					: n === 2
+						? { prior: [answered(1, 'fixed')], issues: [found(NEW, true), found(AWAY, false)] }
+						: { prior: [answered(1, 'fixed')] }
+			);
+
+			await buildFeature(deps(world), setup(world), '1');
+
+			expect(given(world)).toEqual([[ISSUE.problem], [NEW.problem]]);
+			expect(specs(world)[2]?.since?.noticed.map((i) => i.problem)).toEqual([AWAY.problem]);
+			expect(body(world)).toContain(AWAY.problem);
+			expect(publishMarkOf(body(world))).toMatchObject({ approved: true });
+		});
+
+		it('holds an issue of the last Review it says is still there', async () => {
+			const world = makeWorld();
+			answering(world, (n) =>
+				n === 1 ? { issues: [ISSUE] } : { prior: [answered(1, 'still there')] }
+			);
+
+			await buildFeature(deps(world), setup(world, roundOf({ fixRounds: 2 })), '1');
+
+			expect(given(world)).toEqual([[ISSUE.problem], [ISSUE.problem]]);
+			expect(world.tracker.signalsOf('1')).toContain('human');
+		});
+
+		it('holds a criterion it calls not met, wherever it sits, though it lists no issue of it', async () => {
+			const world = makeWorld();
+			const unmet: ReviewCriterion = {
+				ticket: 2,
+				criterion: 'marks are escaped once',
+				status: 'not met',
+				evidence: 'src/old.ts:1'
+			};
+			answering(world, (n) =>
+				n === 1 ? { issues: [ISSUE] } : { prior: [answered(1, 'fixed')], criteria: [unmet] }
+			);
+
+			await buildFeature(deps(world), setup(world, roundOf({ fixRounds: 2 })), '1');
+
+			expect(given(world)[1]).toEqual([expect.stringContaining('is not met')]);
+			expect(world.tracker.signalsOf('1')).toContain('human');
+		});
+
+		it("is given the last Review's issues, how the round answered each and what it changed; the first is given none", async () => {
+			const world = makeWorld();
+			const OTHER: ReviewIssue = { ...ISSUE, line: 9, problem: 'It drops the last mark.' };
+			answering(world, (n) => (n === 1 ? { issues: [ISSUE, OTHER, CALL] } : {}));
+			world.reviewRoundAgent = (req) => ({
+				kind: 'fixed',
+				summary: 'Nothing to change.',
+				declined: req.issues.slice(1).map((i) => ({ ...i, reason: 'It is meant.' })),
+				sessionId: req.sessionId,
+				costUsd: 0.1
+			});
+
+			await buildFeature(deps(world), setup(world, roundOf({ fixRounds: 1 })), '1');
+
+			const [first, second] = specs(world);
+			expect(first).not.toHaveProperty('since');
+			expect(second?.since?.issues.map((p) => p.answer)).toEqual([
+				'fixed',
+				{ declined: 'It is meant.' },
+				'left'
+			]);
+			expect(second?.since?.diff.text).not.toContain('ticket-2.txt');
+		});
+
+		it('reads the whole branch after a round on the issues an earlier build handed over (docs/adr/0077)', async () => {
+			const world = makeWorld();
+			changesFor(world, 2);
+			const d = deps(world);
+			await buildFeature(d, setup(world, roundOf({ fixRounds: 1 })), '1');
+			world.asked.length = 0;
+			changesFor(world, 1, [NEW]);
+
+			await buildFeature(d, setup(world), '1');
+
+			expect(kinds(world)).toEqual(['reviewRound', 'review', 'reviewRound', 'review']);
+			const [afterCarried, afterOwn] = specs(world);
+			expect(afterCarried).not.toHaveProperty('since');
+			expect(afterOwn?.since?.issues.map((p) => p.issue.problem)).toEqual([NEW.problem]);
+		});
 	});
 
 	it('runs the quick command after a round, and a red one starts a Quick round in its Session before the check', async () => {

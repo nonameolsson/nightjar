@@ -6177,6 +6177,15 @@ function logbookReview(
 							html`${issues.length === 1 ? html`1 issue` : html`${issues.length} issues`} <small>${linesText(issues.length)}</small>`,
 							html`<pre>${escape(issuesText(issues))}</pre>`
 						);
+			const noticed = run.entry?.advisory ?? [];
+			const noticedFold =
+				noticed.length === 0
+					? html``
+					: fold(
+							`${own}-noticed`,
+							html`Also noticed: ${noticed.length} <small>${linesText(noticed.length)}</small>`,
+							html`<pre>${escape(issuesText(noticed))}</pre>`
+						);
 			const sessions = joinHtml(
 				run.sessions.map((s, i) =>
 					logbookSession(s, `${own}-${String(i)}`, links, summaryOf === null ? null : summaryOf(s))
@@ -6189,6 +6198,7 @@ function logbookReview(
 					? html``
 					: html`<p class="axis-summary">${escape(said)}</p>`,
 				issueFold,
+				noticedFold,
 				sessions === '' ? html`` : html`<ol class="axis-sessions">${sessions}</ol>`,
 				html`</li>`
 			]);

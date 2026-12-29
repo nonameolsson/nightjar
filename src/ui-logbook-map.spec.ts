@@ -1352,6 +1352,39 @@ describe('the Review as one part with its rounds', () => {
 	});
 });
 
+describe('what the Review also noticed, on the Review part', () => {
+	it('stands in the part’s panel, with nothing that waits on the person', () => {
+		const noted: LogbookItem = {
+			kind: 'review',
+			review: {
+				at: '2026-01-01T09:00:00.000Z',
+				axes: [
+					{
+						axis: 'spec',
+						sessions: [],
+						skipped: false,
+						entry: {
+							at: '2026-01-01T09:00:00.000Z',
+							feature: '9',
+							kind: 'review',
+							axis: 'spec',
+							verdict: 'approve',
+							summary: null,
+							issues: [],
+							advisory: [{ file: 'src/a.ts', problem: 'A typo.', fix: 'agent' }]
+						}
+					}
+				]
+			}
+		};
+		const view: LogbookView = { feature: '9', recorded: true, items: [noted] };
+		const card = runCard(partsOf(view, null), () => html``);
+		expect(card).toContain('<section class="lb-axis" aria-label="Also noticed">');
+		expect(card).toContain('None of these holds the Review back');
+		expect(card).not.toContain('your move');
+	});
+});
+
 describe('the run card', () => {
 	const entries = (items: readonly { at: number }[], key: string) =>
 		joinHtml(items.map((i) => html`<li data-key="${escape(key)}-${i.at}"></li>`));

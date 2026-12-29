@@ -6,7 +6,7 @@ import { CAUSES } from './cause.js';
 import { STOP_CAUSES } from './fix-stop.js';
 import { handedBlockedShape, handedReviewShape, handedStepsShape } from './handed-review.js';
 import { MOVE_REASONS } from './login-moves.js';
-import { ISSUE_FIXERS, PREFLIGHT_ANSWERS, REVIEW_AXES } from './prompt.js';
+import { ISSUE_FIXERS, PREFLIGHT_ANSWERS, PRIOR_OUTCOMES, REVIEW_AXES } from './prompt.js';
 import { PROOF_VERDICTS } from './proof.js';
 import { SIGNALS } from './signals.js';
 import type { NoteState } from './status-note.js';
@@ -276,7 +276,10 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		axis: z.enum(REVIEW_AXES).optional(),
 		verdict: z.enum(['approve', 'changes']).nullable(),
 		summary: z.string().nullable(),
-		issues: z.array(Issue)
+		issues: z.array(Issue),
+		// on a Review after a Review round: the last Review's issues, each fixed or still there, and its Advisory issues; left out of a Review of the whole branch, and of older entries
+		prior: z.array(Issue.extend({ outcome: z.enum(PRIOR_OUTCOMES) })).optional(),
+		advisory: z.array(Issue).optional()
 	}),
 	// a Review round `round` of the build, in the Session of the entry: how it ended, `why` for one thrown away, paused or stopped, and the issues it `declined`, each with the round's reason (empty when it declined none, or ended before it said). The issues it fixed are not listed: one missing from the next Review was fixed.
 	z.object({

@@ -13,7 +13,7 @@ import { reviewOutcome } from './logbook-text.js';
 import type { LogbookEntry } from './logbook.js';
 import { escape, html, joinHtml, withCode, type Html } from './html.js';
 import { fixLastOf, reviewOf, type ReviewModel } from './ui-logbook-review.js';
-import { reviewPanels, reviewStack } from './ui-logbook-review-open.js';
+import { alsoNoticedHtml, reviewPanels, reviewStack } from './ui-logbook-review-open.js';
 import { liveMark, reviewDrawing, type ReviewIds } from './ui-logbook-review-map.js';
 import { stepOf, type StepModel } from './ui-logbook-step.js';
 import { stepDrawing, stepSaid, stepStack } from './ui-logbook-step-map.js';
@@ -1138,6 +1138,7 @@ function partPanel(part: Part, at: number, entries: EntriesHtml): Html {
 					field(html`Rounds`, escape(rounds ?? '1'))
 				]),
 		html`</dl>`,
+		part.review === undefined ? html`` : alsoNoticedHtml(part.review),
 		list,
 		html`</section>`
 	]);

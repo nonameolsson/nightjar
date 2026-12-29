@@ -27,6 +27,8 @@ export interface RoundAxis {
 	readonly verdict: 'approve' | 'changes' | null;
 	readonly summary: string | null;
 	readonly issues: readonly RoundIssue[];
+	// the Advisory issues it noticed, which hold nothing back
+	readonly noticed: readonly RoundIssue[];
 	readonly sessions: readonly LoggedSession[];
 }
 
@@ -157,6 +159,7 @@ const noAxis = (axis: ReviewAxis): RoundAxis => ({
 	verdict: null,
 	summary: null,
 	issues: [],
+	noticed: [],
 	sessions: []
 });
 
@@ -171,8 +174,21 @@ function axisOfRun(run: ReviewAxisRun): RoundAxis {
 		verdict,
 		summary: run.entry?.summary ?? null,
 		issues: (run.entry?.issues ?? []).map((i) => issueOf(i, run.axis)),
+		noticed: (run.entry?.advisory ?? []).map((i) => issueOf(i, run.axis)),
 		sessions: run.sessions
 	};
+}
+
+// The Advisory issues of a Review, each once, in the order first noticed; one a later round held against the branch is none.
+export function noticedOf(model: ReviewModel): RoundIssue[] {
+	const noticed = new Map<string, RoundIssue>();
+	const key = (i: RoundIssue) => `${i.file}\n${i.problem}`;
+	for (const round of model.rounds) {
+		const axes = REVIEW_AXES.map((a) => round.axes[a]);
+		for (const i of axes.flatMap((a) => a.noticed)) noticed.set(key(i), i);
+		for (const i of axes.flatMap((a) => a.issues)) noticed.delete(key(i));
+	}
+	return [...noticed.values()];
 }
 
 // A round's verdict from its axes, as Nightjar decides the Review's (`reviewOutcome`), and null while one reads.
@@ -287,6 +303,7 @@ export function reviewOf(items: readonly LogbookItem[], inputs: ReviewInputs): R
 					verdict: e.verdict,
 					summary: e.summary,
 					issues: e.issues.map((i) => issueOf(i, axis)),
+					noticed: (e.advisory ?? []).map((i) => issueOf(i, axis)),
 					sessions: older
 				};
 				older = [];

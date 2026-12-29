@@ -24,6 +24,22 @@ describe('the note of a cut Session', () => {
 		expect(readCut(cutText(cut))).toEqual(cut);
 	});
 
+	it('keeps a Review round’s Advisory issues and the axes the Review after it reads whole', () => {
+		const round: Cut = {
+			...cut,
+			work: 'reviewRound',
+			ticket: null,
+			review: {
+				round: 2,
+				issues: [],
+				declined: [],
+				advisory: [{ file: 'a.ts', problem: 'A typo.', fix: 'agent', axis: 'spec' }],
+				whole: ['standards']
+			}
+		};
+		expect(readCut(cutText(round))).toEqual(round);
+	});
+
 	it('reads as none when there is none, or it is not a cut', () => {
 		expect(readCut(null)).toBeNull();
 		expect(readCut('not json')).toBeNull();
