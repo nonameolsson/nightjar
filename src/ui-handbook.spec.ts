@@ -188,7 +188,7 @@ describe('a page of the Handbook', () => {
 			'<p class="hb-group" id="hb-g-get-started">Get started</p><ul aria-labelledby="hb-g-get-started">'
 		);
 		expect(side).toContain(
-			'<a href="/docs/ui?from=%2F%23board" title="The page, its Fleet and its Measures" aria-describedby="hb-w-ui" aria-current="page"><span><code>nightjar ui</code></span></a><span class="hb-when" id="hb-w-ui">The page, its Fleet and its Measures</span><ul class="hb-sections" id="hb-on-page" aria-label="On this page">'
+			'<a href="/docs/ui?from=%2F%23board" title="The page and its views, such as Today and the Board" aria-describedby="hb-w-ui" aria-current="page"><span><code>nightjar ui</code></span></a><span class="hb-when" id="hb-w-ui">The page and its views, such as Today and the Board</span><ul class="hb-sections" id="hb-on-page" aria-label="On this page">'
 		);
 		expect(side).toContain('<li><a href="#the-board"><span>The Board</span></a></li>');
 		expect(handbookPage(book, 'run', '/features/42').side).toContain(

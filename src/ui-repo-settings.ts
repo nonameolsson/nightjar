@@ -511,7 +511,7 @@ function repoPart(root: string, state: RepoState, saved: JustSaved | null = null
 	else if (!saves && !away) change = html` To change one, edit it and commit.`;
 	const scope = scopeFacts(
 		html`<code>factory.json</code> ${from}.${change} ${docsLink('repo-settings', 'factory-json', '', html`See every key`)}`,
-		html`${toPull(merged) ? html`After the two steps below.` : html`Once it is merged, pull, and restart a running Nightjar.`} ${docsLink('repo-settings', 'ui', 'change-repo-settings', html`See each step`)}`
+		html`${toPull(merged) ? html`After the two steps below.` : html`Once it is merged, pull, and restart a running Nightjar.`} ${docsLink('repo-settings', 'settings-page', 'change-repo-settings', html`See each step`)}`
 	);
 	return html`<h2 class="sr" data-note="${escape(repoNote(state))}">Repo settings</h2>${scope}${waiting}${locked}${body}`;
 }

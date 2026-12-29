@@ -26,6 +26,10 @@ export const PICTURES: readonly Picture[] = [
 	{ name: 'today', scenario: 'building', route: '/#today' },
 	{ name: 'board', scenario: 'building', route: '/#board' },
 	{ name: 'drawer', scenario: 'building', route: '/#board', drawer: '272' },
+	{ name: 'table', scenario: 'causes', route: '/#table' },
+	{ name: 'to-settle', scenario: 'steps', route: '/features/264#settle' },
+	{ name: 'factory', scenario: 'wall', route: '/factory' },
+	{ name: 'settings', scenario: 'building', route: '/settings' },
 	{ name: 'summary', scenario: 'many-builds', route: '/features/294' },
 	{
 		name: 'summary-phone',

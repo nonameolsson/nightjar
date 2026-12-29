@@ -69,6 +69,10 @@ describe('the pictures list', () => {
 			'today',
 			'board',
 			'drawer',
+			'table',
+			'to-settle',
+			'factory',
+			'settings',
 			'summary',
 			'summary-phone',
 			'review-round',
@@ -82,7 +86,7 @@ describe('the pictures list', () => {
 		expect(scenarios).toContain('building');
 		for (const p of PICTURES) {
 			expect(scenarios).toContain(p.scenario);
-			expect(p.route).toMatch(/^\/(#[a-z]+|features\/\d+(#[a-z]+)?)$/);
+			expect(p.route).toMatch(/^\/(#[a-z]+|factory|settings|features\/\d+(#[a-z]+)?)$/);
 			expect(p.name).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
 			expect(p.name.endsWith('-dark')).toBe(false);
 		}
@@ -206,12 +210,20 @@ describe('the pictures list', () => {
 		const groups = byScenario();
 		expect([...groups.keys()]).toEqual([
 			'building',
+			'causes',
+			'steps',
+			'wall',
 			'many-builds',
 			'review-round',
 			'conflict-fix',
 			'fleet'
 		]);
-		expect(groups.get('building')?.map((p) => p.name)).toEqual(['today', 'board', 'drawer']);
+		expect(groups.get('building')?.map((p) => p.name)).toEqual([
+			'today',
+			'board',
+			'drawer',
+			'settings'
+		]);
 	});
 
 	it('writes a light and a dark file for each', () => {

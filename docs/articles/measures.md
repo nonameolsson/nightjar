@@ -88,7 +88,7 @@ Open the **Conflict fixes** row. Under its Features are two lists:
 - **Costliest pull requests** of the period, each with its Conflict work, such as `3 Conflict fixes, $4.20, 1 gave up`. The costliest is first.
 - **Most conflicted files** of the period, each with how many Conflict fixes it was in. The one in most fixes is first.
 
-Each list shows up to 8. A pull request's Conflict work counts all its Conflict fixes, those from before the period too, so it matches [the drawer](ui.md#conflict-work). The files count only the period's fixes. A [Base merge](run.md#when-the-base-has-moved-on) costs nothing and is in neither list.
+Each list shows up to 8. A pull request's Conflict work counts all its Conflict fixes, those from before the period too, so it matches [the drawer](feature-page.md#conflict-work). The files count only the period's fixes. A [Base merge](run.md#when-the-base-has-moved-on) costs nothing and is in neither list.
 
 A Conflict fix that gave up counts its dollars in the first row, with the Builds that did not land. Its pull request and files are still listed here.
 

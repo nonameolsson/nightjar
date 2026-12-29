@@ -611,6 +611,32 @@ describe('the Changelog', () => {
 		).toThrow('CHANGELOG.md:9: a link to docs/articles/install.md#nope');
 	});
 
+	it('leads a shipped entry to where a heading it names went, and still fails an Article that names it', () => {
+		const files = {
+			...docs(run),
+			'docs/redirects.json': JSON.stringify({
+				run: {
+					anchors: { old: 'articles/install.md#node', older: 'articles/run.md#the-page' }
+				}
+			})
+		};
+		const links = ' See [Old](docs/articles/run.md#old) and [Older](docs/articles/run.md#older).';
+		const page = pageAt(
+			buildSite(
+				repo({
+					...files,
+					'CHANGELOG.md': log(entry('2026-12-11', 'Added', 'The page', '0.11.0', links))
+				})
+			),
+			'changelog/index.html'
+		);
+		expect(page).toContain('<a href="../install/#node">Old</a>');
+		expect(page).toContain('<a href="../run/#the-page">Older</a>');
+		expect(() =>
+			buildSite(repo({ ...files, 'docs/articles/run.md': `${run}\nSee [Old](run.md#old).\n` }))
+		).toThrow('a link to run.md#old, a heading docs/articles/run.md does not have');
+	});
+
 	it('fails an entry out of form with its line, and a repo with no CHANGELOG.md', () => {
 		expect(() => build(log('## Added — The Changelog\n\nA lead.\n\nOne more.\n'))).toThrow(
 			"CHANGELOG.md:5: an entry's heading is"

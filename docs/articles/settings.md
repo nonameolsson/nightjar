@@ -6,7 +6,7 @@ These settings are not in the repo, so they never change anything for your colle
 
 ## Change a setting
 
-Open [the Settings page of `nightjar ui`](ui.md#settings) and change it there. On your phone the page has fewer fields ([What your phone can change](phone.md#what-your-phone-can-change)).
+Open [the Settings page of `nightjar ui`](settings-page.md) and change it there. On your phone the page has fewer fields ([What your phone can change](phone.md#what-your-phone-can-change)).
 
 You can also edit the file by hand. It is `~/.config/nightjar/config.json`, or `nightjar/config.json` under `$XDG_CONFIG_HOME` if you set that:
 

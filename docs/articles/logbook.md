@@ -16,7 +16,7 @@ The box on top says how the Feature stands, why, and what your next move is. It 
 
 The box calls a draft ready only once the page has read the pull request from the Code host. Until then it says the state is not read yet. A pull request closed without merging says so, and there is nothing to review.
 
-When the Pull checks on the open draft are red, [the failed ones](ui.md#failed-pull-checks) are listed under the box.
+When the Pull checks on the open draft are red, [the failed ones](feature-page.md#failed-pull-checks) are listed under the box.
 
 Then come the tabs:
 
@@ -34,7 +34,7 @@ Then come the tabs:
 
 The address names the open tab, such as `#entries`, so a reload or a link you send opens the same one. A link to a Build, a part or a round opens the tab that holds it. With the keyboard, Tab to the row, then use the arrow keys, Home and End.
 
-When a Conflict fix ran on the Feature's pull request, a line under the title says its [Conflict work](ui.md#conflict-work).
+When a Conflict fix ran on the Feature's pull request, a line under the title says its [Conflict work](feature-page.md#conflict-work).
 
 ## What the Summary says
 
@@ -279,7 +279,7 @@ An answer you have not sent stays when you reload the page. If you press **Give 
 
 Two folds at the end of the box hold the rest. One lists the issues a Session can fix. **Other ways to finish it** has **Fix it by hand** and **Accept**.
 
-When the build left you more than one move, such as a Review question and a Tripwire, **To settle** lists them as numbered steps, with the Go last ([A Feature's page: its steps](ui.md#a-features-page-its-steps)).
+When the build left you more than one move, such as a Review question and a Tripwire, **To settle** lists them as numbered steps, with the Go last ([A Feature's page: its steps](feature-page.md#settle-its-steps)).
 
 Once the pull request merges, the Logbook leads with **Merged** and asks nothing of you. An earlier hand-back is history, told in the **Summary**.
 

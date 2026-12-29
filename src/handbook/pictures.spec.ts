@@ -36,6 +36,7 @@ describe('PICTURES', () => {
 		expect(route('summary')).toBe('/features/294');
 		expect(route('review-round')).toBe('/features/272#map');
 		expect(route('conflict-fix')).toBe('/features/272#map');
+		expect(route('to-settle')).toBe('/features/264#settle');
 	});
 
 	it('shoots the Summary at a desktop’s width and at a phone’s, of the same Feature', () => {

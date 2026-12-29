@@ -194,6 +194,11 @@ describe('the factory', () => {
 		const doc = documentOf(factory(await read(tracker())).page());
 		expect(doc.querySelector('.fy-bar > a.fy-back')?.getAttribute('href')).toBe('/');
 		expect(
+			[...doc.querySelectorAll('a')]
+				.find((a) => a.textContent === 'How this works')
+				?.getAttribute('href')
+		).toBe('/docs/try-the-factory?from=%2Ffactory');
+		expect(
 			[...doc.querySelectorAll('nav[aria-label="Pages"] a')].map((a) => [
 				a.textContent,
 				a.getAttribute('href')

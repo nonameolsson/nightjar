@@ -48,7 +48,9 @@ Nightjar builds your repo's Features while nobody is at the keyboard, and opens 
 
 ## Watch the builds
 
-- [`nightjar ui`](ui.md): the page, its Fleet and its Measures
+- [`nightjar ui`](ui.md): the page and its views, such as Today and the Board
+- [A Feature's drawer and page](feature-page.md): what one Feature asks of you, and where you answer
+- [Try the factory](try-the-factory.md): every Feature on one page, and the ones that need you in a row
 - [The Fleet](fleet.md): Stop, Give the Go again or Take over a Build
 - [Measures](measures.md): how well the factory has worked, and what to change first
 - [The Logbook](logbook.md): what a build did, Session by Session
@@ -68,6 +70,7 @@ Nightjar builds your repo's Features while nobody is at the keyboard, and opens 
 - [Change `factory.json`](configure.md): change what the repo's `factory.json` says, or look up one of its keys
 - [`nightjar init` in full](init.md): what the setup asks and writes, and how to script it
 - [Your own settings](settings.md): your daily limit, how many Features build at once, and whose Features to build
+- [The Settings page](settings-page.md): change your settings and the repo's in [`nightjar ui`](reference/cli.md#nightjar-ui)
 - [The Nightjar App](nightjar-app.md): Nightjar's comments and drafts on GitHub from an App, not from your own login
 - [Workflows](workflows.md): extra Steps in a build, or a prompt of your own on every Ticket
 - [Ready-made Workflows](shipped-workflows.md): a bug repro, new tests, a security scan or a changelog entry, without writing the Workflow
