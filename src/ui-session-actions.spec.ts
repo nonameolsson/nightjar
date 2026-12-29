@@ -545,16 +545,24 @@ describe('the Session page’s script on a press', () => {
 		const pressed: Record<string, string> = { saction: action, starget: '3' };
 		const button = {
 			dataset: pressed,
-			disabled: false,
 			textContent: '',
+			attributes: new Map<string, string>(),
+			setAttribute: (name: string, value: string) => button.attributes.set(name, value),
 			closest: (sel: string) => (sel === 'button[data-saction]' ? button : null)
 		};
 		let drawn: (() => void) | null = null;
 		const posted: string[] = [];
+		const asked = { textContent: '' };
+		const all: Record<string, object[]> = {
+			'button[data-saction]': [button],
+			'[data-sresult]': [out],
+			'[data-sasked]': [asked]
+		};
 		const context = createContext({
 			document: {
-				querySelectorAll: (sel: string) =>
-					sel === 'button[data-saction]' ? [button] : sel === '[data-sresult]' ? [out] : [],
+				activeElement: button,
+				querySelectorAll: (sel: string) => all[sel] ?? [],
+				querySelector: (sel: string) => all[sel]?.[0] ?? null,
 				addEventListener: () => undefined,
 				getElementById: (id: string) =>
 					id === 'panels'
@@ -571,15 +579,18 @@ describe('the Session page’s script on a press', () => {
 			}
 		});
 		runInContext(SESSION_ACTIONS_SCRIPT.source, context);
-		const once = async () => {
+		// a press by the keyboard unless the click has a count and a time, as a pointer's has
+		const once = async (click = { detail: 0, timeStamp: 0 }) => {
 			context['pressed'] = button;
-			expect(runInContext('sactClick(pressed)', context)).toBe(true);
+			context['click'] = click;
+			expect(runInContext('sactClick(pressed, click)', context)).toBe(true);
 			await new Promise((done) => setImmediate(done));
 			await new Promise((done) => setImmediate(done));
 		};
 		const elsewhere = () => {
 			context['pressed'] = { closest: () => null };
-			expect(runInContext('sactClick(pressed)', context)).toBe(false);
+			context['click'] = { detail: 1, timeStamp: 0 };
+			expect(runInContext('sactClick(pressed, click)', context)).toBe(false);
 		};
 		// a push draws the head again: the button is new, with the words the server gave it
 		const push = () => {
@@ -587,7 +598,7 @@ describe('the Session page’s script on a press', () => {
 			button.dataset['armed'] = 'false';
 			drawn?.();
 		};
-		return { out, button, posted, once, elsewhere, push };
+		return { out, button, asked, posted, once, elsewhere, push };
 	}
 	const ok = () =>
 		Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ ok: true }) });
@@ -607,8 +618,30 @@ describe('the Session page’s script on a press', () => {
 			expect(s.out.hidden).toBe(false);
 			expect(s.out.textContent).toBe(done);
 			expect(s.out.dataset['ok']).toBe('true');
-			expect(s.button.disabled).toBe(false);
+			expect(s.button.attributes.get('aria-disabled')).toBe('false');
 		}
+	});
+
+	it('takes a double-click as one press, and a second click once it has settled', async () => {
+		const s = stage(ok);
+		await s.once({ detail: 1, timeStamp: 1000 });
+		await s.once({ detail: 2, timeStamp: 1120 });
+		// a second click too soon, which the browser did not count as a double one
+		await s.once({ detail: 1, timeStamp: 1400 });
+		expect(s.posted).toEqual([]);
+		expect(s.button.dataset['armed']).toBe('true');
+		await s.once({ detail: 1, timeStamp: 1600 });
+		expect(s.posted).toEqual(['POST /fleet/giveGo?feature=3']);
+	});
+
+	it('names the button by the words it shows, and tells a screen reader that a second press is still to come', async () => {
+		const s = stage(ok);
+		await s.once();
+		expect(s.button.attributes.get('aria-label')).toBe('Give the Go? #3');
+		expect(s.asked.textContent).toBe('Press again to give the Go, Escape to leave it');
+		s.elsewhere();
+		expect(s.button.attributes.get('aria-label')).toBe('Give the Go #3');
+		expect(s.asked.textContent).toBe('');
 	});
 
 	it('takes over on the second press, as the Fleet does: the first asks', async () => {
@@ -652,7 +685,7 @@ describe('the Session page’s script on a press', () => {
 		await gone.once();
 		await gone.once();
 		expect(gone.out.textContent).toBe(`Could not take over: ${unansweredWhy(0)}`);
-		expect(gone.button.disabled).toBe(false);
+		expect(gone.button.attributes.get('aria-disabled')).toBe('false');
 	});
 });
 

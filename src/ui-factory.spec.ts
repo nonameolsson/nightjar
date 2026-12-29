@@ -1557,6 +1557,8 @@ describe('the script of the factory', () => {
 			expect(page.opened()).toBe('1');
 			expect(page.address()).toBe('?group=yours&feature=1');
 			expect(page.told()).toEqual(['Sent B, it fits.', 'true']);
+			// and does not ask for a pick beside what was sent
+			expect(hidden()).toBe(true);
 			expect(wordsOf(page.one('.lb-list > li .lb-st'))).toBe('Sent: B');
 			expect(page.open()).toEqual(['lb-yours-2']);
 			expect(page.doc.activeElement.hasAttribute('data-send-all')).toBe(true);
