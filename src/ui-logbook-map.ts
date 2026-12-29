@@ -38,8 +38,10 @@ import { WORKFLOWS_PATH } from './ui-workflows.js';
 import type { SentReply } from './ui-reply.js';
 import { goWaitsFor, heldGoHtml, stepFiles, stepIssues, stepName } from './ui-feature.js';
 import {
+	answerKey,
 	atFeedbackLimit,
 	hasChoices,
+	isPicked,
 	picksAreEnough,
 	stepStands,
 	type CallMade,
@@ -1386,14 +1388,16 @@ function questionsHtml(
 ): Html {
 	const person = open.filter((i) => i.fix === 'person');
 	const forms = go.post === undefined ? [] : person.filter(postable);
-	const sent = forms.filter((i) => go.sent?.has(i.question) === true).length;
+	const answered = person.filter((i) => isPicked(i, pickedOf(go))).length;
 	const note =
 		forms.length === 0
 			? html``
 			: html`<p class="lb-note">${escape(
 					[
-						`Send posts ${forms.length === 1 ? 'it' : 'every pick at once'} as your reply, through the account Nightjar signs in with.`,
-						forms.length > 1 && sent > 0 ? `${String(sent)} of ${String(forms.length)} sent.` : ''
+						`Send posts ${forms.length === 1 ? 'it' : 'every answer at once'} as your reply, through the account Nightjar signs in with.`,
+						person.length > 1 && answered > 0
+							? `${String(answered)} of ${String(person.length)} answered.`
+							: ''
 					]
 						.filter((line) => line !== '')
 						.join(' ')
@@ -1509,22 +1513,16 @@ export function yoursHtml(
 	go: GoAction
 ): Html {
 	const { post } = go;
-	const formed = (i: OpenIssue): i is OpenIssue & { readonly question: string } =>
-		post !== undefined && postable(i);
-	// picked on the Code host rather than here
-	const readBack = (i: OpenIssue) =>
-		i.question !== undefined && go.picked?.has(i.question) === true;
+	const formed = (i: OpenIssue) => post !== undefined && postable(i);
+	const sentOn = (i: OpenIssue) => (formed(i) ? go.sent?.get(answerKey(i)) : undefined);
 	const stateOf = (i: OpenIssue) =>
-		(formed(i) && go.sent?.has(i.question) === true) || readBack(i)
-			? 'sent'
-			: hasChoices(i)
-				? 'todo'
-				: 'words';
+		// sent from here, or picked on the Code host
+		sentOn(i) !== undefined || isPicked(i, go.picked) ? 'sent' : hasChoices(i) ? 'todo' : 'words';
 	const first =
 		person.find((i) => stateOf(i) === 'todo') ?? person.find((i) => stateOf(i) === 'words');
 	const row = (issue: OpenIssue, n: number) => {
 		const state = stateOf(issue);
-		const sent = formed(issue) ? go.sent?.get(issue.question) : undefined;
+		const sent = sentOn(issue);
 		const where =
 			issue.path === undefined
 				? ''
@@ -1534,9 +1532,13 @@ export function yoursHtml(
 			state === 'sent'
 				? sent === undefined
 					? 'Picked on the pull request'
-					: `Sent: ${sent.said}`
+					: hasChoices(issue)
+						? `Sent: ${sent.said}`
+						: 'Sent'
 				: state === 'words'
-					? 'Reply in its thread'
+					? formed(issue)
+						? 'To answer'
+						: 'Reply in its thread'
 					: formed(issue)
 						? 'To pick'
 						: `Reply with ${(issue.choices ?? []).map((c) => c.letter).join(' or ')}`;
@@ -1546,10 +1548,13 @@ export function yoursHtml(
 		return html`<li data-state="${state}"><details name="lb-yours" data-key="${escape(`lb-yours-${String(n)}`)}"${issue === first ? html` open` : html``}><summary><span class="lb-ix" aria-hidden="true"><span>${escape(String(n))}</span>${CHECK_SVG}</span><span class="lb-q">${axis}${escape(issue.text)}</span><span class="lb-st" data-st>${escape(standing)}</span></summary><div class="lb-row">${where}${body}</div></details></li>`;
 	};
 	const forms = person.filter(formed);
+	const toPick = forms.filter((i) => stateOf(i) === 'todo');
+	// from two up: on one question a press here is no shorter than the pick itself
+	const quick = toPick.filter((i) => i.choices?.some((c) => c.recommended) === true).length > 1;
 	const sendAll =
 		forms.length === 0
 			? ''
-			: html`<div class="lb-sendall"><button type="button" class="fact go" data-send-all disabled>${forms.length === 1 ? 'Send reply' : 'Send replies'}</button> <span class="lb-hint" data-pick-first${forms.some((i) => stateOf(i) === 'todo') ? html`` : html` hidden`}>Pick a Choice first.</span> <span class="lb-said" role="status" data-said></span></div>`;
+			: html`<div class="lb-sendall"><button type="button" class="fact go" data-send-all disabled>${forms.length === 1 ? 'Send reply' : 'Send replies'}</button>${quick ? html` <button type="button" class="act" data-pick-recommended>Pick the recommended ones</button>` : ''} <span class="lb-hint" data-pick-first${forms.some((i) => stateOf(i) !== 'sent') ? html`` : html` hidden`}>${toPick.length > 0 ? 'Pick a Choice first.' : 'Write your answer first.'}</span> <span class="lb-said" role="status" data-said></span></div>`;
 	return html`<ol class="lb-list" aria-label="${escape(label)}">${joinHtml(person.map((i, at) => row(i, at + 1)))}</ol>${sendAll}`;
 }
 
@@ -1564,21 +1569,29 @@ function choicesOf(choices: readonly OpenChoice[] | undefined): Html | '' {
 	return html`<ol class="lb-picks" aria-label="Choices">${joinHtml(choices.map(item))}</ol>`;
 }
 
-// A person's issue the page can post a pick on: it has Choices, and the hand-back recorded the question the Code host names it by
-const postable = (issue: OpenIssue): issue is OpenIssue & { readonly question: string } =>
-	issue.fix === 'person' && hasChoices(issue) && issue.question !== undefined;
+// A person's issue the page can post an answer to: a pick where it has Choices and the hand-back recorded the question the Code host names it by, and words where it has none
+const postable = (issue: OpenIssue): boolean =>
+	issue.fix === 'person' && (!hasChoices(issue) || issue.question !== undefined);
 
-// A person's issue's Choices as a form the page posts (src/browser/reply.ts): one radio for each Choice, none picked, so the pick is the person's, or the one sent checked; a note, if they want one; and the link to write it on the Code host. The checklist's one Send button posts every form whose pick is not yet sent (`yoursHtml`).
+// A person's issue's Choices as a form the page posts (src/browser/reply.ts): one radio for each Choice, none picked, so the pick is the person's, or the one sent checked; a note, if they want one; and the link to write it on the Code host. The checklist's one Send button posts every form whose pick is not yet sent (`yoursHtml`). An issue with no Choices is a box for the answer alone.
 function answerForm(
-	issue: OpenIssue & { readonly question: string },
+	issue: OpenIssue,
 	pullUrl: string | null,
 	post: string,
 	// the reply the page posted on it already: its pick is checked, its note filled in, and the form says it was sent
 	sent?: SentReply
 ): Html {
 	const item = (c: OpenChoice) =>
-		html`<li><label><input type="radio" name="pick" value="${escape(c.letter)}"${sent?.letter === c.letter ? html` checked data-was` : html``}> <b>${escape(c.letter)}</b><span class="sr">:</span> ${escape(c.label.replace(/[\s.]+$/, ''))}${c.recommended ? html` <small class="lb-rec">recommended</small>` : html``}<span class="sr">.</span> <span>${escape(c.consequence)}</span></label></li>`;
-	return html`<form class="lb-answer" data-reply="${escape(`${post}?question=${encodeURIComponent(issue.question)}`)}"${sent === undefined ? html`` : html` data-sent="true"`}><fieldset><legend class="sr">Your Choice</legend><ol class="lb-picks">${joinHtml((issue.choices ?? []).map(item))}</ol></fieldset><label class="lb-note-field"><span>Note, if you want one</span><textarea name="note" rows="2" maxlength="2000" placeholder="Why, or what the next build should know"${sent === undefined ? html`` : html` data-was="${escape(sent.note)}"`}>${escape(sent?.note ?? '')}</textarea></label><p class="lb-via">${replyLine(issue, pullUrl, true)}</p></form>`;
+		html`<li><label><input type="radio" name="pick" value="${escape(c.letter)}"${sent?.letter === c.letter ? html` checked data-was` : html``}${c.recommended ? html` data-rec` : html``}> <b>${escape(c.letter)}</b><span class="sr">:</span> ${escape(c.label.replace(/[\s.]+$/, ''))}${c.recommended ? html` <small class="lb-rec">recommended</small>` : html``}<span class="sr">.</span> <span>${escape(c.consequence)}</span></label></li>`;
+	const words = !hasChoices(issue);
+	const picks = words
+		? ''
+		: html`<fieldset><legend class="sr">Your Choice</legend><ol class="lb-picks">${joinHtml((issue.choices ?? []).map(item))}</ol></fieldset>`;
+	const label = words ? 'Your answer' : 'Note, if you want one';
+	const hint = words
+		? 'What the next build should do about it'
+		: 'Why, or what the next build should know';
+	return html`<form class="lb-answer" data-reply="${escape(`${post}?question=${encodeURIComponent(answerKey(issue))}`)}"${words ? html` data-words` : html``}${sent === undefined ? html`` : html` data-sent="true"`}>${picks}<label class="lb-note-field"><span>${escape(label)}</span><textarea name="note" rows="${words ? 3 : 2}" maxlength="2000" placeholder="${escape(hint)}"${sent === undefined ? html`` : html` data-was="${escape(sent.note)}"`}>${escape(sent?.note ?? '')}</textarea></label><p class="lb-via">${replyLine(issue, pullUrl, true)}</p></form>`;
 }
 
 // Where and how a person replies to one of their Open issues: a Decision (an issue with no line) by commenting its number and a Choice's letter on the pull request, with the recommended pick to copy; one in a Review thread by replying there with the letter; one with no Choices in its own words. The link goes to its thread or Decision comment where the hand-back recorded it, else to the pull request.
@@ -1598,7 +1611,7 @@ function replyLine(issue: OpenIssue, pullUrl: string | null, inline = false): Ht
 			: html`<a class="ext" href="${escape(url)}" target="_blank" rel="noopener noreferrer" data-place="pull">${escape(words)}<span class="sr"> (opens in a new tab)</span></a>`;
 	// under the page's own form: only where to write it by hand
 	if (inline)
-		return html`<span>Or ${to(issue.decision === undefined ? 'reply in its thread' : 'comment on the pull request')} yourself.</span>`;
+		return html`<span>Or ${to(issue.decision !== undefined || (choices.length === 0 && issue.replyUrl === undefined) ? 'comment on the pull request' : 'reply in its thread')} yourself.</span>`;
 	if (issue.decision !== undefined && choices.length > 0) {
 		const n = String(issue.decision);
 		const pick = `${n}${(choices.find((c) => c.recommended) ?? choices[0])?.letter ?? 'A'}`;

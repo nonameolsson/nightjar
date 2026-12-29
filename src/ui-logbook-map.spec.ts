@@ -1,3 +1,4 @@
+import { answerKey } from './step-state.js';
 import { describe, expect, it } from 'vitest';
 import type { FoldedBuild, LatestBuild } from './builds.js';
 import type { LoggedSession, LogbookItem, LogbookView, ReviewAxisRun } from './logbook-reader.js';
@@ -1951,9 +1952,11 @@ describe('the run card', () => {
 			it('draws each Choice as a radio, none picked, with a note and one Send for them all, posting to the issue’s question', () => {
 				const line = drawn(choosing({ question: 'comment:12' }));
 				expect(line).toContain(
-					'<form class="lb-answer" data-reply="/features/9/reply?question=comment%3A12"><fieldset><legend class="sr">Your Choice</legend><ol class="lb-picks"><li><label><input type="radio" name="pick" value="A"> <b>A</b>'
+					'<form class="lb-answer" data-reply="/features/9/reply?question=comment%3A12"><fieldset><legend class="sr">Your Choice</legend><ol class="lb-picks"><li><label><input type="radio" name="pick" value="A" data-rec> <b>A</b>'
 				);
 				expect(line).not.toContain('checked');
+				// one question alone gets no shortcut to its recommended Choice
+				expect(line).not.toContain('data-pick-recommended');
 				expect(line).toContain(
 					'<textarea name="note" rows="2" maxlength="2000" placeholder="Why, or what the next build should know"></textarea>'
 				);
@@ -2009,13 +2012,14 @@ describe('the run card', () => {
 					open: [issue(1, 'comment:1'), issue(2, 'comment:2'), issue(3, 'comment:3')]
 				};
 				const shown = drawn(three);
-				expect(shown).toContain('Send posts every pick at once as your reply');
+				expect(shown).toContain('Send posts every answer at once as your reply');
 				expect(shown).not.toContain('data-key="lb-later"');
+				expect(shown).toContain('data-pick-recommended>Pick the recommended ones</button>');
 				const some = settle(three, {
 					post,
 					sent: sent('comment:2')
 				});
-				expect(some).toContain('1 of 3 sent.');
+				expect(some).toContain('1 of 3 answered.');
 				// the first one still to pick is the open one, the sent one is not
 				expect(some).toContain('data-key="lb-yours-1" open>');
 				expect(some).toContain(
@@ -2034,11 +2038,29 @@ describe('the run card', () => {
 				expect(allSent).toContain(
 					'<li data-state="words"><details name="lb-yours" data-key="lb-yours-2" open>'
 				);
+				expect(allSent).toContain('1 of 2 answered.');
+				expect(allSent).toContain('data-pick-first>Write your answer first.');
 				const mixed: HandedReview = { open: [issue(1, 'comment:1'), issue(2)] };
 				const both = drawn(mixed);
 				expect(both).toContain('<span class="lb-st" data-st>To pick</span>');
 				expect(both).toContain('<span class="lb-st" data-st>Reply with A or B</span>');
 				expect(both).toContain('Send posts it as your reply');
+			});
+
+			it('draws a box for the answer to an issue with no Choices, and its words once sent', () => {
+				const issue: OpenIssue = { text: 'Say why.', fix: 'person' };
+				const line = drawn({ open: [issue] });
+				expect(line).toContain(' data-words><label class="lb-note-field"><span>Your answer</span>');
+				expect(line).not.toContain('<fieldset>');
+				expect(line).toContain('<span class="lb-st" data-st>To answer</span>');
+				const at = '2026-01-01T00:00:00Z';
+				const reply = { said: 'It is the law.', letter: '', note: 'It is the law.', at };
+				const after = settle(
+					{ open: [issue] },
+					{ post, sent: new Map([[answerKey(issue), reply]]) }
+				);
+				expect(after).toContain('<span class="lb-st" data-st>Sent</span>');
+				expect(after).toContain('data-was="It is the law.">It is the law.</textarea>');
 			});
 
 			it('links a Decision’s reply to the pull request, to write it there by hand', () => {
@@ -2047,9 +2069,9 @@ describe('the run card', () => {
 				);
 			});
 
-			it('draws no form for an issue with no Choices or no recorded question, nor on a page that posts none', () => {
+			it('draws no form for Choices with no recorded question, nor on a page that posts none', () => {
 				expect(drawn(choosing())).not.toContain('<form');
-				expect(drawn(handed)).not.toContain('<form');
+				expect(settle(handed)).not.toContain('<form');
 				expect(settle(choosing({ question: 'comment:12' }))).not.toContain('<form');
 			});
 		});

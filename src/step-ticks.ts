@@ -4,6 +4,7 @@ import type { LogbookEntry } from './logbook.js';
 import { tickedNote, type NoteStep } from './status-note.js';
 import type { HandBackStep, OpenIssue } from './status-shape.js';
 import type { ChangedFile } from './tripwires.js';
+import { isPicked } from './step-state.js';
 import { personsOf, stepFiles, stepIssues, stepName, stepWhy } from './step-words.js';
 import { statusNoteOf, type ItemId, type Tracker } from './tracker.js';
 import { fileDiffHref } from './ui-links.js';
@@ -147,7 +148,7 @@ export interface Ticking {
 	readonly feature: ItemId;
 	// the Feature's Logbook, oldest first
 	readonly entries: readonly LogbookEntry[];
-	// the ids of the questions a person has picked a Choice on, as the Code host or the page knows them; asked only when a Review step waits
+	// the questions a person has answered (`isPicked`), as the Code host or the page knows them; asked only when a Review step waits
 	readonly picked: () => Promise<ReadonlySet<string>>;
 	// the steps the caller has learned are done some other way, such as by a change of their file (`settledSteps`)
 	readonly learned?: ReadonlySet<Cause>;
@@ -167,8 +168,7 @@ async function tick(t: Ticking): Promise<boolean> {
 			const persons = personsOf(step, handed.open);
 			if (persons.length === 0) continue;
 			const picked = await t.picked();
-			if (persons.every((i) => i.question !== undefined && picked.has(i.question)))
-				done.add(step.cause);
+			if (persons.every((i) => isPicked(i, picked))) done.add(step.cause);
 		}
 	}
 	if (done.size === 0) return false;

@@ -70,7 +70,7 @@ The page changes something only when you press a button that says so:
 
 Press Escape or click elsewhere to call it off. If your Tracker refuses, its reason shows by the button. When the page cannot write to your Tracker, the button is a link there instead.
 
-**Gave it too soon?** Press **Take it back**, on the line that takes the row's place on Today, in the drawer or in the factory. It is there while the Feature waits in the Queue, for a Go you gave from this page. Once a build has started, end it with [Stop](fleet.md#stop-give-the-go-take-over).
+**Gave it too soon?** Press **Take it back**, on the line that takes the row's place on Today, in the drawer, on the Feature's page or in the factory. It is there while the Feature waits in the Queue, for a Go you gave from this page. Once a build has started, end it with [Stop](fleet.md#stop-give-the-go-take-over).
 
 When several Features stopped for the same machine Cause, fix it once. Then press the one button in their heading, such as **Give the Go to all 2: Machine problem**.
 

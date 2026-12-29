@@ -12,6 +12,7 @@ import { FakeTracker } from './fakes/tracker.js';
 import { fileSpend, ledgerPath, record } from './ledger.js';
 import { fileLogbook, type Decision } from './logbook.js';
 import { readSession } from './logbook-reader.js';
+import { answerKey } from './step-state.js';
 import type { SessionWhere } from './session-where.js';
 import type { Entry } from './spend.js';
 import { StatusFile, type Building } from './status.js';
@@ -539,7 +540,7 @@ describe('the actions on one Build', () => {
 
 // the page script's half: a press posts to the Fleet's write, and the header says how it went
 describe('the Session page’s script on a press', () => {
-	function stage(answer: () => Promise<unknown>, action = 'giveGo') {
+	function stage(answer: () => Promise<unknown>, action = 'giveGo', unsent = 0) {
 		const said: Record<string, string> = {};
 		const out = { hidden: true, textContent: '', dataset: said };
 		const pressed: Record<string, string> = { saction: action, starget: '3' };
@@ -556,7 +557,8 @@ describe('the Session page’s script on a press', () => {
 		const all: Record<string, object[]> = {
 			'button[data-saction]': [button],
 			'[data-sresult]': [out],
-			'[data-sasked]': [asked]
+			'[data-sasked]': [asked],
+			'li[data-state][data-pending="true"]': Array.from({ length: unsent }, () => button)
 		};
 		const context = createContext({
 			document: {
@@ -620,6 +622,19 @@ describe('the Session page’s script on a press', () => {
 			expect(s.out.dataset['ok']).toBe('true');
 			expect(s.button.attributes.get('aria-disabled')).toBe('false');
 		}
+	});
+
+	it('asks before a Go that leaves out replies not sent, and takes a Go back on one press', async () => {
+		const s = stage(ok, 'giveGo', 2);
+		await s.once();
+		expect(s.button.textContent).toBe('2 replies not sent. Press again to go without');
+		expect(s.asked.textContent).toBe('2 replies not sent. Press again to go without');
+		await s.once();
+		expect(s.posted).toEqual(['POST /fleet/giveGo?feature=3']);
+		const back = stage(ok, 'takeBack');
+		await back.once();
+		expect(back.posted).toEqual(['POST /fleet/takeBack?feature=3']);
+		expect(back.out.textContent).toBe('Go taken back');
 	});
 
 	it('takes a double-click as one press, and a second click once it has settled', async () => {
@@ -755,7 +770,16 @@ describe('the Feature page’s Give the Go', () => {
 		expect(box).toContain('data-saction="giveGo" data-starget="77"');
 		expect((await send('POST', '/fleet/giveGo?feature=77')).status).toBe(200);
 		await vi.waitFor(async () => {
-			expect(boxOf(await get('/features/77'))).toContain('In the Queue</h2>');
+			const queued = boxOf(await get('/features/77'));
+			expect(queued).toContain('In the Queue</h2>');
+			// a Go this page gave can come off again while no run has taken it
+			expect(queued).toContain('data-saction="takeBack" data-starget="77"');
+		});
+		expect((await send('POST', '/fleet/takeBack?feature=77')).status).toBe(200);
+		await vi.waitFor(async () => {
+			const back = boxOf(await get('/features/77'));
+			expect(back).toContain('data-saction="giveGo"');
+			expect(back).not.toContain('data-saction="takeBack"');
 		});
 	});
 
@@ -833,6 +857,10 @@ describe('the Feature page’s Send reply', () => {
 			answer: (pull: { id: number }, question: string, body: string) => {
 				posted.push({ pull: pull.id, question, body });
 				return Promise.resolve();
+			},
+			comment: (pull: { id: number }, body: string) => {
+				posted.push({ pull: pull.id, question: '', body });
+				return Promise.resolve();
 			}
 		});
 	const press = (body: string, headers: Record<string, string> = {}) =>
@@ -863,6 +891,39 @@ describe('the Feature page’s Send reply', () => {
 		expect(settleOf(again)).toBe('');
 		expect(boxOf(again)).toContain('Nothing waits on you.');
 		expect(boxOf(again)).not.toContain('<button');
+	});
+
+	it('takes an answer in words to an issue with no Choices, posts it on the pull request, and then asks for the Go', async () => {
+		posted.length = 0;
+		const issue = { text: 'Say why it is 30 days.', fix: 'person' } as const;
+		const mine = handedWithQuestion();
+		log('8', 6, {
+			kind: 'handed',
+			to: 'human',
+			why: 'its Review still asks for changes',
+			open: [issue]
+		});
+		await open(mine, undefined, { replies });
+		const path = `/features/8/reply?question=${encodeURIComponent(answerKey(issue))}`;
+		const before = settleOf(await get('/features/8'));
+		expect(before).toContain(`data-reply="${path}" data-words>`);
+		expect(before).toContain('<span class="lb-st" data-st>To answer</span>');
+		const answer = await send(
+			'POST',
+			path,
+			{ 'content-type': 'application/json' },
+			'{"letter":"","note":"The law asks for it."}'
+		);
+		expect(answer.status).toBe(200);
+		expect(posted).toEqual([
+			{ pull: 31, question: '', body: '> Say why it is 30 days.\n\nThe law asks for it.' }
+		]);
+		// no Feedback round starts from words by itself, so the box asks for the Go
+		await vi.waitFor(async () => {
+			const box = boxOf(await get('/features/8'));
+			expect(box).toContain('Your answer is in.');
+			expect(box).toContain('data-saction="giveGo"');
+		});
 	});
 
 	it('posts nothing for a press from another site, or a letter that is no Choice', async () => {
