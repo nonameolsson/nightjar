@@ -17,7 +17,14 @@ import {
 	type ReviewPass,
 	type SessionView
 } from './logbook-reader.js';
-import { axisText, decisionText, issuesText, REVIEW_TEXT, reviewOutcome } from './logbook-text.js';
+import {
+	axisText,
+	decisionText,
+	issuesText,
+	noticedText,
+	REVIEW_TEXT,
+	reviewOutcome
+} from './logbook-text.js';
 import { endedInText } from './ended-in.js';
 import type { LogbookEntry } from './logbook.js';
 import { AXIS_NAMES } from './prompt.js';
@@ -164,7 +171,7 @@ function reviewLines(pass: ReviewPass): string[] {
 		}
 		const noticed = run.entry?.advisory ?? [];
 		if (noticed.length > 0) {
-			lines.push('      also noticed:', indent(issuesText(noticed), '        '));
+			lines.push('      also noticed:', indent(noticedText(noticed), '        '));
 		}
 		for (const s of run.sessions) {
 			lines.push(

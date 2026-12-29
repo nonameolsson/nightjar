@@ -1253,7 +1253,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 						const review = readReview(output, req.since?.issues);
 						if (review === null) return null;
 						// only the Spec axis answers the acceptance criteria
-						const criteria = spec ? readCriteria(output) : [];
+						const criteria = spec ? readCriteria(output, review.prior) : [];
 						return {
 							kind: 'reviewed' as const,
 							review: criteria.length === 0 ? review : { ...review, criteria }

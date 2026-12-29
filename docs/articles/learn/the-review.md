@@ -91,6 +91,8 @@ It answers each of those issues: **fixed** or **still there**. Then it lists wha
 | A new issue anywhere else | No. It is **advisory** |
 | A criterion `not met` or `unverified` | Yes, wherever it sits |
 
+Spec says who fixes a `not met` criterion. One that needs your decision is a `person` issue, and no round gets it.
+
 An advisory issue is shown and nothing more. No round gets it, and the Feature does not wait on it. The draft's Review section lists it under **Also noticed**, and so does the Review on the Feature's page in [`nightjar ui`](../ui.md). Fix it or leave it.
 
 The first Review of a build reads the whole change. So does the first one after a [Feedback round](talk-back.md#a-feedback-round-nightjar-answers-you), a [Conflict fix](talk-back.md#a-conflict-fix-nightjar-merges-your-base-in) or a new Go.

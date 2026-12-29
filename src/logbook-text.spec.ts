@@ -2,8 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import type { ReviewAxisRun, ReviewPass } from './logbook-reader.js';
 import type { Decision, LogbookEntry } from './logbook.js';
-import { axisText, decisionText, reviewOutcome } from './logbook-text.js';
-import { SKIPPED_TEXT, type ReviewAxis } from './prompt.js';
+import { axisText, decisionText, issuesText, noticedText, reviewOutcome } from './logbook-text.js';
+import { PERSON_MARK, SKIPPED_TEXT, type ReviewAxis } from './prompt.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import { untilText } from './status-note.js';
 
@@ -722,6 +722,14 @@ describe('decisionText of a write the run owes', () => {
 			'The Tracker refused the removal of the working Signal, so the run owes it: a 502'
 		);
 		expect(said({ kind: 'paid', what: 'comment' }).line).toBe('The run made the comment it owed');
+	});
+});
+
+describe('the lines of a Review’s issues', () => {
+	it('mark a person’s issue as theirs to settle, but no Advisory one', () => {
+		const issues = [{ file: 'a.ts', line: 3, problem: 'Which size?', fix: 'person' as const }];
+		expect(issuesText(issues)).toBe(`a.ts:3 Which size? ${PERSON_MARK}`);
+		expect(noticedText(issues)).toBe('a.ts:3 Which size?');
 	});
 });
 

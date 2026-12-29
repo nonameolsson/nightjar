@@ -365,11 +365,32 @@ export const SCOPED_REVIEW_SCHEMA = {
 	required: ['summary', 'prior', 'issues']
 } as const;
 
+const criteriaList = SPEC_REVIEW_SCHEMA.properties.criteria;
+
+// The Spec axis of a scoped Review lists no issue of a "not met" criterion, so the criterion itself says who fixes it (`unmetIssues`).
 export const SCOPED_SPEC_REVIEW_SCHEMA = {
 	...SCOPED_REVIEW_SCHEMA,
 	properties: {
 		...SCOPED_REVIEW_SCHEMA.properties,
-		criteria: SPEC_REVIEW_SCHEMA.properties.criteria
+		criteria: {
+			...criteriaList,
+			items: {
+				...criteriaList.items,
+				properties: {
+					...criteriaList.items.properties,
+					fix: {
+						...issueItems.properties.fix,
+						description: `Only on a "not met" one: ${issueItems.properties.fix.description}`
+					},
+					choices: issueItems.properties.choices,
+					prior: {
+						type: 'integer',
+						description:
+							'Only on a "not met" one: the number of the "still there" issue of the last Review that is about it'
+					}
+				}
+			}
+		}
 	},
 	required: [...SCOPED_REVIEW_SCHEMA.required, 'criteria']
 } as const;
@@ -392,6 +413,11 @@ export interface ReviewCriterion {
 	readonly evidence: string;
 	// what the Verifier's spec for it came to, when the Verifier ran; a `not met` one sets `status` to `not met`
 	readonly verified?: VerifierResult;
+	// on a `not met` one of a scoped Review: who fixes it, and the Choices when that is a person
+	readonly fix?: IssueFixer;
+	readonly choices?: readonly Choice[];
+	// an issue of the last Review that is still there is about it already, whose `fix` it then has, so Nightjar makes none of it
+	readonly raised?: true;
 }
 
 // One of the 2 to 4 ways a Review offers to settle a person's issue (GLOSSARY.md, Choice). Nightjar letters them from A, the recommended one first; the Review's own answer carries no letters.
@@ -439,7 +465,7 @@ export type AxisReview =
 
 // What a Review found: its verdict, a summary per axis, and the issues it raised, as `postReview` posts it on the draft.
 export interface Review {
-	// Nightjar's, never the model's: approve exactly when every axis that ran finished and found no issue
+	// Nightjar's, never the model's: approve exactly when every axis that ran finished, no issue holds the Review back and no criterion is not met; Advisory issues do not count
 	readonly verdict: 'approve' | 'changes';
 	// one per axis, each on a paragraph of its own, for a Review on its axes
 	readonly summary: string;
@@ -592,7 +618,11 @@ function notMetIssue(r: VerifierResult): ReviewIssue {
 	};
 }
 
-// The `agent` issues the criteria the Spec axis calls `not met` make on a scoped Review, whose axis is told not to list them: each holds the Review back wherever it sits. One the Verifier calls `not met` too makes its own (`notMetIssue`).
+// Whether the Spec axis of a scoped Review calls a criterion `not met` and leaves it to a person.
+const personsCriterion = (c: ReviewCriterion): boolean =>
+	c.status === 'not met' && c.fix === 'person';
+
+// The issues the criteria the Spec axis calls `not met` make on a scoped Review, whose axis is told not to list them: each holds the Review back wherever it sits, and is the agent's to fix unless the axis says a person's. One an issue still there is about makes none, and nor does an agent's that the Verifier calls `not met` too, which makes its own (`notMetIssue`).
 export function unmetIssues(
 	criteria: readonly ReviewCriterion[],
 	verified: readonly VerifierResult[] = []
@@ -601,15 +631,23 @@ export function unmetIssues(
 		.filter(
 			(c) =>
 				c.status === 'not met' &&
-				!verified.some((r) => r.result === 'not met' && sameCriterion(c, r))
+				c.raised !== true &&
+				(personsCriterion(c) ||
+					!verified.some((r) => r.result === 'not met' && sameCriterion(c, r)))
 		)
 		.map((c) => {
 			const where = `#${String(c.ticket)}`;
+			const fix = c.fix ?? 'agent';
+			const ask =
+				fix === 'person'
+					? ''
+					: ' Change the code, or the test that shows it, so the criterion holds.';
 			const evidence = c.evidence === '' ? '' : ` ${c.evidence}`;
 			return {
 				file: where,
-				problem: `Acceptance criterion of ${where} is not met: "${criterionKey(c.criterion)}". Change the code, or the test that shows it, so the criterion holds.${evidence}`,
-				fix: 'agent',
+				problem: `Acceptance criterion of ${where} is not met: "${criterionKey(c.criterion)}".${ask}${evidence}`,
+				fix,
+				...(c.choices === undefined ? {} : { choices: c.choices }),
 				axis: 'spec'
 			};
 		});
@@ -618,7 +656,7 @@ export function unmetIssues(
 const sameCriterion = (c: ReviewCriterion, r: VerifierResult): boolean =>
 	String(c.ticket) === r.ticket && criterionKey(c.criterion) === criterionKey(r.criterion);
 
-// The Review of both axes together: every issue, each with its axis. Nightjar approves only when no axis is left unfinished and none found an issue; a skipped axis holds nothing back. A criterion the Spec axis calls unverified, or calls met where every Proof result that names it is not proven, becomes an `agent` issue of its own (`unverifiedIssue`) unless a Review round declined it already, whose decline then stands. The Verifier's results (`verified`, one per criterion when it ran) are set beside the criteria they name; one that is `not met` turns the criterion `not met` and makes an `agent` issue of its own (`notMetIssue`), declinable as the unverified one is but matched without the spec's report, and a criterion the Spec axis did not list is kept in `unlisted`. Null when no axis finished, as a Review that did not finish.
+// The Review of both axes together: every issue, each with its axis. Nightjar approves only when no axis is left unfinished, no issue holds the Review back and no criterion is `not met`; a skipped axis and an Advisory issue hold nothing back. A criterion the Spec axis calls unverified, or calls met where every Proof result that names it is not proven, becomes an `agent` issue of its own (`unverifiedIssue`) unless a Review round declined it already, whose decline then stands. The Verifier's results (`verified`, one per criterion when it ran) are set beside the criteria they name; one that is `not met` turns the criterion `not met` and makes an `agent` issue of its own (`notMetIssue`), declinable as the unverified one is but matched without the spec's report, and a criterion the Spec axis did not list is kept in `unlisted`. Null when no axis finished, as a Review that did not finish.
 export function joinAxes(
 	axes: Readonly<Record<ReviewAxis, AxisReview>>,
 	proofs: readonly ProofResult[] = [],
@@ -652,8 +690,12 @@ export function joinAxes(
 				d.file === issue.file &&
 				withoutReport(d.problem) === withoutReport(issue.problem)
 		);
+	// one the Spec axis leaves to a person has that issue alone, so no Review round is given their decision
 	const failing = verified
-		.filter((r) => r.result === 'not met')
+		.filter(
+			(r) =>
+				r.result === 'not met' && !listed.some((c) => personsCriterion(c) && sameCriterion(c, r))
+		)
 		.map(notMetIssue)
 		.filter((issue) => !declinedNotMet(issue));
 	const issues = [...found, ...unverified, ...failing];
@@ -704,17 +746,14 @@ function readChoices(offered: unknown): Choice[] {
 function readIssue(i: unknown): ReviewIssue[] {
 	if (!isRecord(i) || typeof i.file !== 'string' || typeof i.problem !== 'string') return [];
 	const line = typeof i.line === 'number' ? { line: i.line } : {};
-	const fix: IssueFixer = i.fix === 'person' ? 'person' : 'agent';
-	const choices = fix === 'person' ? readChoices(i.choices) : [];
-	return [
-		{
-			file: i.file,
-			...line,
-			problem: i.problem,
-			fix,
-			...(choices.length === 0 ? {} : { choices })
-		}
-	];
+	return [{ file: i.file, ...line, problem: i.problem, ...readFixer(i) }];
+}
+
+// Who fixes an issue or a criterion, a Session unless the answer says a person, with a person's Choices when it offers any.
+function readFixer(i: Record<string, unknown>): Pick<ReviewIssue, 'fix' | 'choices'> {
+	if (i.fix !== 'person') return { fix: 'agent' };
+	const choices = readChoices(i.choices);
+	return { fix: 'person', ...(choices.length === 0 ? {} : { choices }) };
 }
 
 // The Review's answer, with the verdict Nightjar decides; a `verdict` the model gives anyway is ignored. An issue with no valid `fix` is a Session's to fix, so it is never dropped, and neither is one whose Choices are malformed or on an agent's issue: those are dropped alone.
@@ -759,17 +798,25 @@ export function readReview(output: unknown, priors?: readonly PriorIssue[]): Rev
 
 const CRITERION_STATUSES: readonly unknown[] = ['met', 'not met', 'unverified'];
 
-// The criteria of a Spec axis's answer: the well-formed entries, and none when it gave none.
-export function readCriteria(output: unknown): ReviewCriterion[] {
+const isCriterion = (c: unknown): c is ReviewCriterion & Record<string, unknown> =>
+	isRecord(c) &&
+	typeof c.ticket === 'number' &&
+	typeof c.criterion === 'string' &&
+	typeof c.evidence === 'string' &&
+	CRITERION_STATUSES.includes(c.status);
+
+// The criteria of a Spec axis's answer: the well-formed entries, and none when it gave none. With `prior`, the last Review's issues as a scoped Review judged them, a `not met` one also says who fixes it, or that the still there issue whose number it gives is about it.
+export function readCriteria(output: unknown, prior?: readonly PriorAnswer[]): ReviewCriterion[] {
 	if (!isRecord(output) || !Array.isArray(output.criteria)) return [];
-	return output.criteria.filter(
-		(c): c is ReviewCriterion =>
-			isRecord(c) &&
-			typeof c.ticket === 'number' &&
-			typeof c.criterion === 'string' &&
-			typeof c.evidence === 'string' &&
-			CRITERION_STATUSES.includes(c.status)
-	);
+	return output.criteria.filter(isCriterion).map((c): ReviewCriterion => {
+		const { ticket, criterion, status, evidence } = c;
+		const read = { ticket, criterion, status, evidence };
+		if (prior === undefined || status !== 'not met') return read;
+		const about = prior.find((_, n) => c.prior === n + 1);
+		return about?.outcome === 'still there'
+			? { ...read, fix: about.fix, raised: true }
+			: { ...read, ...readFixer(c) };
+	});
 }
 
 const code = (text: string) => `\`${text}\``;
@@ -1720,7 +1767,7 @@ export function specPrompt(
 	const notMet =
 		since === undefined
 			? 'list it as an issue too'
-			: 'Nightjar turns it into an issue, so do not list it as one yourself';
+			: 'Nightjar turns it into an issue, so do not list it as one yourself, but give it "fix" as an issue has, and for a "person" one say in its evidence what they must decide, with "choices" when it is a choice between known ways. When an issue of the last Review you call "still there" is about it, give that issue\'s number in its "prior" instead, so it is listed once';
 	return `You review a Feature branch that Nightjar built with nobody at the keyboard, on the Review's Spec axis: you hold it to the Feature and its Tickets below. Another Session holds the code to the repo's rules, so leave conventions and style to it. You only read: change no file, and run nothing but git diff, git log, git show and git ls-tree.
 
 Review \`git diff ${base}...HEAD\` against the Feature and its Tickets below:

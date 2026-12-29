@@ -44,7 +44,10 @@ import {
 	standardsPrompt,
 	stepPrompt,
 	agentIssues,
+	unmetIssues,
 	type AxisReview,
+	type PriorAnswer,
+	type ReviewCriterion,
 	type ReviewIssue
 } from './prompt.js';
 import type { ProofResult } from './proof.js';
@@ -648,6 +651,56 @@ describe('readCriteria', () => {
 
 	it('reads an answer without criteria as an empty list', () => {
 		expect(readCriteria({ summary: 's', issues: [] })).toEqual([]);
+	});
+
+	describe('on a scoped Review', () => {
+		const unmet = { ...met, status: 'not met' };
+		const issue = { file: 'a.ts', problem: 'Which size?', fix: 'person' } as const;
+		const choices = [
+			{ label: 'Small', consequence: 'It fits.', recommended: true },
+			{ label: 'Large', consequence: 'It reads.', recommended: false }
+		];
+		const read = (c: object, prior: readonly PriorAnswer[] = []) =>
+			readCriteria({ criteria: [c] }, prior);
+
+		it('reads who fixes a not met one, a Session when it does not say, with a person’s Choices', () => {
+			expect(read(unmet)).toEqual([{ ...unmet, fix: 'agent' }]);
+			expect(unmetIssues(read({ ...unmet, fix: 'person', choices }))).toMatchObject([
+				{ file: '#1', fix: 'person', choices: [{ letter: 'A' }, { letter: 'B' }] }
+			]);
+			expect(read({ ...met, fix: 'person' })).toEqual([met]);
+		});
+
+		it('makes no issue of one that an issue still there is about, and one of its own once that is fixed', () => {
+			const about = { ...unmet, prior: 1 };
+			expect(unmetIssues(read(about, [{ ...issue, outcome: 'still there' }]))).toEqual([]);
+			expect(unmetIssues(read(about, [{ ...issue, outcome: 'fixed' }]))).toHaveLength(1);
+		});
+
+		it('leaves a person’s to them alone when the Verifier calls it not met too', () => {
+			const failed: VerifierResult = { ticket: '1', criterion: 'c', result: 'not met' };
+			const skipped = { kind: 'skipped' } as const;
+			const joined = (criteria: readonly ReviewCriterion[]) =>
+				joinAxes(
+					{
+						standards: skipped,
+						spec: {
+							kind: 'reviewed',
+							summary: 's',
+							issues: unmetIssues(criteria, [failed]),
+							criteria
+						}
+					},
+					[],
+					[],
+					[failed]
+				)?.issues.map((i) => i.fix);
+			expect(joined(read({ ...unmet, fix: 'person' }))).toEqual(['person']);
+			expect(joined(read(unmet))).toEqual(['agent']);
+			expect(joined(read({ ...unmet, prior: 1 }, [{ ...issue, outcome: 'still there' }]))).toEqual(
+				[]
+			);
+		});
 	});
 });
 

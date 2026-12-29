@@ -896,7 +896,10 @@ describe('the review', () => {
 			done({
 				summary: 'Fixed.',
 				prior: [{ issue: 1, outcome: 'fixed' }],
-				issues: [{ file: 'a.ts', problem: 'a typo', fix: 'agent', inRound: false }]
+				issues: [{ file: 'a.ts', problem: 'a typo', fix: 'agent', inRound: false }],
+				criteria: [
+					{ ticket: 2, criterion: 'c', status: 'not met', evidence: 'Which?', fix: 'person' }
+				]
 			})
 		);
 		const got = await codingAgent(SETUP, session).review({
@@ -917,7 +920,8 @@ describe('the review', () => {
 				verdict: 'approve',
 				issues: [],
 				advisory: [{ problem: 'a typo' }],
-				prior: [{ problem: 'named twice', outcome: 'fixed' }]
+				prior: [{ problem: 'named twice', outcome: 'fixed' }],
+				criteria: [{ criterion: 'c', fix: 'person' }]
 			}
 		});
 	});

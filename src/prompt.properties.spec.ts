@@ -139,12 +139,16 @@ describe('the criteria of a Review after a round', () => {
 	const words = fc.oneof(fc.constantFrom('it works', '- [ ] it  works'), fc.string());
 	const ticket = fc.integer({ min: 1, max: 3 });
 	const criteria = fc.array(
-		fc.record({
-			ticket,
-			criterion: words,
-			status: fc.constantFrom('met' as const, 'not met' as const, 'unverified' as const),
-			evidence: fc.string()
-		}),
+		fc.record(
+			{
+				ticket,
+				criterion: words,
+				status: fc.constantFrom('met' as const, 'not met' as const, 'unverified' as const),
+				evidence: fc.string(),
+				fix: fc.constantFrom(...ISSUE_FIXERS)
+			},
+			{ requiredKeys: ['ticket', 'criterion', 'status', 'evidence'] }
+		),
 		{ maxLength: 5 }
 	);
 	const verified = fc.array(

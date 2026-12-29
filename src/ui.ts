@@ -39,6 +39,7 @@ import {
 	axisText,
 	decisionText,
 	issuesText,
+	noticedText,
 	REVIEW_TEXT,
 	reviewOutcome
 } from './logbook-text.js';
@@ -6184,7 +6185,7 @@ function logbookReview(
 					: fold(
 							`${own}-noticed`,
 							html`Also noticed: ${noticed.length} <small>${linesText(noticed.length)}</small>`,
-							html`<pre>${escape(issuesText(noticed))}</pre>`
+							html`<pre>${escape(noticedText(noticed))}</pre>`
 						);
 			const sessions = joinHtml(
 				run.sessions.map((s, i) =>

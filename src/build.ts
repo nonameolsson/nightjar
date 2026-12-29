@@ -7002,7 +7002,7 @@ async function reviewAxis(o: {
 				// no Session ran, so the ledger has no line
 				case 'skipped':
 					return null;
-				// Nightjar's verdict on the axis, whatever the Coding agent's answer says: approve exactly when it found no issue
+				// Nightjar's verdict on the axis, whatever the Coding agent's answer says: approve exactly when no issue of it holds the Review back
 				case 'reviewed':
 					return { outcome: verdictOf(issuesOf(answer.review)), end: 'done' };
 				// a stopped review is one that did not finish: the run is past its last Ticket

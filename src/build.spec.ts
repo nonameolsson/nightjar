@@ -115,6 +115,7 @@ import { tripwireCallEntry } from './ui-tripwire.js';
 import {
 	QUESTIONS_MARK,
 	SKIPPED_TEXT,
+	readCriteria,
 	readReview,
 	type PreflightAnswer,
 	type Review,
@@ -11812,7 +11813,7 @@ describe('a Review round', () => {
 			answers: (n: number) => {
 				readonly issues?: readonly unknown[];
 				readonly prior?: readonly unknown[];
-				readonly criteria?: readonly ReviewCriterion[];
+				readonly criteria?: readonly unknown[];
 			}
 		) => {
 			let n = 0;
@@ -11822,7 +11823,10 @@ describe('a Review round', () => {
 				if (review === null) throw new Error('the answer does not read');
 				return {
 					...reviewed(req, 'approve'),
-					review: criteria === undefined ? review : { ...review, criteria }
+					review:
+						criteria === undefined
+							? review
+							: { ...review, criteria: readCriteria({ criteria }, review.prior) }
 				};
 			};
 		};
@@ -11899,6 +11903,29 @@ describe('a Review round', () => {
 			await buildFeature(deps(world), setup(world, roundOf({ fixRounds: 2 })), '1');
 
 			expect(given(world)[1]).toEqual([expect.stringContaining('is not met')]);
+			expect(world.tracker.signalsOf('1')).toContain('human');
+		});
+
+		it("gives no round a not met criterion that waits on a person's issue still there, and lists it once", async () => {
+			const world = makeWorld();
+			const unmet = {
+				ticket: 2,
+				criterion: 'marks are escaped once',
+				status: 'not met',
+				evidence: 'src/old.ts:1',
+				prior: 2
+			};
+			answering(world, (n) =>
+				n === 1
+					? { issues: [ISSUE, CALL] }
+					: { prior: [answered(1, 'fixed'), answered(2, 'still there')], criteria: [unmet] }
+			);
+
+			await buildFeature(deps(world), setup(world), '1');
+
+			expect(given(world)).toEqual([[ISSUE.problem]]);
+			const last = loggedOf(world, 'review').filter((e) => e.axis === 'spec')[1];
+			expect(last?.issues.map((i) => i.problem)).toEqual([CALL.problem]);
 			expect(world.tracker.signalsOf('1')).toContain('human');
 		});
 
