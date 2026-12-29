@@ -17,11 +17,12 @@ import {
 import { personsOf, stepFiles, stepName, stepWhy } from './step-words.js';
 import { idText, ordinal } from './view-text.js';
 
-// The person's next move, as the box's one button: open the To settle tab, give the Go (`alone` where giving it is all that is left to do, not a fix first), open the pull request, or go to the Tracker, to answer there or to change what it holds
+// The person's next move, as the box's one button: open the To settle tab, give the Go (`alone` where giving it is all that is left to do, not a fix first), open the pull request, settle its merge conflict on the Code host, or go to the Tracker, to answer there or to change what it holds
 export type Move =
 	| { readonly kind: 'settle'; readonly words: string }
 	| { readonly kind: 'giveGo'; readonly alone: boolean }
 	| { readonly kind: 'pull'; readonly words: string; readonly url: string }
+	| { readonly kind: 'conflict'; readonly url: string }
 	| { readonly kind: 'answer' | 'tracker' };
 
 export interface FeatureStatus {
@@ -42,6 +43,8 @@ export interface FeatureStatus {
 	readonly settled: string;
 	// what stands in the way of the open pull request, whose chip leads the sentence
 	readonly fact?: 'conflict' | 'red' | 'changes';
+	// what folds under the move of a hand-back for its Review: the Open issues a Session can fix, alone or with the other ways to finish it
+	readonly folds?: 'issues' | 'ways';
 	// which Build is going on, where the Feature has had several: the sentence's end where the page shows the step it is on
 	readonly place?: string;
 }
@@ -67,9 +70,10 @@ export interface PageKnows {
 				readonly closed?: boolean | undefined;
 				readonly published?: boolean | undefined;
 				readonly conflict?: boolean | undefined;
+				// a Conflict fix takes that conflict once the Feature waits on nobody, so it is not the person's
+				readonly fixesConflict?: boolean | undefined;
 				readonly red?: boolean | undefined;
 				readonly changes?: boolean | undefined;
-				readonly head?: string | undefined;
 		  }
 		| undefined;
 }
@@ -288,27 +292,24 @@ function drafted(o: StatusInput): Said {
 	};
 }
 
-// The step a draft that conflicts adds to a hand-back for its Review, which asks for it nowhere else
-const MERGE_BASE = {
-	name: 'Merge the base branch into the branch',
-	why: 'The draft conflicts with its base branch, so it cannot merge as it is.'
-};
+// A merge conflict that no Conflict fix takes is the person's to settle before the Go
+const conflictIsYours = (pull: PageKnows['pull']) =>
+	pull?.conflict === true && pull.fixesConflict !== true;
 
-const rounds = (r: ReviewRounds | undefined) =>
-	r === undefined || r.used === 0
-		? 'The Review'
-		: `After ${String(r.used)} of ${count(r.limit, 'Review round')}, the Review`;
+// `the 3 Open issues`, or `the Open issue` where there is one
+const theIssues = (n: number, other = '') =>
+	n === 1 ? `the ${other}Open issue` : `the ${String(n)} ${other}Open issues`;
+
+const sessionFixes = (n: number) => `a Session can fix ${n === 1 ? 'it' : 'them all'}`;
 
 // Why a Review's step asks: what it left that only the person can settle, and how much of it still waits
-function reviewWhy(last: FoldedBuild, person: readonly OpenIssue[], settled: Settled): string {
+function reviewWhy(person: readonly OpenIssue[], settled: Settled): string {
 	const left = person.filter((i) => !isPicked(i, settled.picked)).length;
 	// in the word of the Review's row and of the button
 	const all = count(person.length, 'question');
-	const asked =
-		left < person.length
-			? `asked you ${all}, and ${String(left)} still ${left === 1 ? 'waits' : 'wait'} for you`
-			: `asks you ${all}`;
-	return `${rounds(last.handed?.rounds)} ${asked}.`;
+	return left < person.length
+		? `The Review asked you ${all}, and ${String(left)} still ${left === 1 ? 'waits' : 'wait'} for you.`
+		: `The Review asks you ${all}.`;
 }
 
 interface Asked {
@@ -340,80 +341,119 @@ function openSteps(
 	const settled = page.settled ?? {};
 	const listed = steps.length > 1;
 	const holding = stepsHolding(steps, open, settled);
-	const todo = steps
+	return steps
 		.filter((s) => stepStands(s, open, settled) === 'todo')
 		.filter((s) => listed || stepFiles(s).length > 0 || (s.cause === 'review' && person.length > 0))
 		.filter((s) => page.go !== 'on' || holding.includes(s))
 		.map((s) => ({
-			name: stepName(s, open),
+			name:
+				!listed && s.cause === 'review'
+					? `Answer the question${person.length === 1 ? '' : 's'}`
+					: stepName(s, open),
 			why:
-				s.cause === 'review' && person.length > 0
-					? reviewWhy(last, person, settled)
-					: stepWhy(s, open),
+				s.cause === 'review' && person.length > 0 ? reviewWhy(person, settled) : stepWhy(s, open),
 			answers: answersOf(s, open, settled)
 		}));
-	const conflicts =
-		!listed && steps[0]?.cause === 'review' && page.pull?.conflict === true && page.go !== 'on';
-	return conflicts ? [...todo, { ...MERGE_BASE, answers: 0 }] : todo;
 }
 
 // What comes after the first open step
-function afterSteps(rest: readonly Asked[], enough: boolean, on: boolean): string {
+function afterSteps(rest: readonly string[], enough: boolean, on: boolean): string {
 	if (on)
 		return 'The Go is on already: the next run builds it and acts on what you settle by then.';
-	const then =
-		rest.length > 2 ? [`${String(rest.length)} more steps`] : rest.map((s) => lower(s.name));
+	const then = rest.length > 2 ? [`${String(rest.length)} more steps`] : rest.map(lower);
 	return `Then ${[...then, enough ? 'Nightjar goes on by itself, with no Go' : 'give the Go'].join(', then ')}.`;
 }
 
-// A hand-back for its Review with nothing of the person's left in it
+// What a new build does with what the Review left: its first Review round takes the Open issues a Session can fix (docs/adr/0077), where the build has Review rounds at all
+function goDoes(answers: number, issues: number, used: ReviewRounds | undefined): string {
+	const does = [
+		...(answers === 0 ? [] : [`acts on your ${answers === 1 ? 'answer' : 'answers'}`]),
+		...(issues === 0 || used?.limit === 0 ? [] : [`fixes ${theIssues(issues)}`])
+	];
+	return does.length === 0
+		? 'A new build runs the Review again.'
+		: `A new build ${does.join(' and ')}, then the Review runs again.`;
+}
+
+// A hand-back for its Review with no question of the person's left in it
 function reviewed(
 	last: FoldedBuild,
 	person: readonly OpenIssue[],
 	page: PageKnows
-): Pick<FeatureStatus, 'headline' | 'why' | 'move' | 'after'> {
-	const { open = [], rounds: used, head, feedback } = last.handed ?? {};
+): Pick<FeatureStatus, 'headline' | 'why' | 'move' | 'after' | 'fact'> {
+	const { open = [], rounds: used, feedback } = last.handed ?? {};
+	const issues = open.length - person.length;
+	const enough = picksAreEnough(
+		person,
+		{ watching: page.watching, on: page.go === 'on' },
+		feedback
+	);
+	if (conflictIsYours(page.pull) && page.go !== 'on' && linkable(last.pullUrl))
+		return {
+			headline: 'Waiting on you',
+			why: 'The draft conflicts with its base branch, and Nightjar leaves that to you.',
+			fact: 'conflict',
+			move: { kind: 'conflict', url: last.pullUrl },
+			after: enough
+				? afterSteps([], true, false)
+				: `Then give the Go.${page.go === 'offered' ? ' Its button shows here once the conflict is gone.' : ''}`
+		};
+	if (enough)
+		return {
+			headline: 'Your picks are in',
+			why: 'The running `--watch` starts a Feedback round from them by itself.',
+			move: null,
+			after: NOTHING
+		};
+	const later =
+		page.pull?.conflict === true
+			? ' The conflict with the base branch can wait: `nightjar --watch` resolves it next, if the build leaves nothing for you.'
+			: '';
 	if (person.length > 0) {
-		if (picksAreEnough(person, { watching: page.watching, on: page.go === 'on' }, feedback))
-			return {
-				headline: 'Your picks are in',
-				why: 'The running `--watch` starts a Feedback round from them by itself.',
-				move: null,
-				after: NOTHING
-			};
+		const also =
+			issues === 0
+				? ''
+				: ` The Review also left ${count(issues, 'Open issue')}, and ${sessionFixes(issues)}.`;
+		const limited =
+			page.watching === true && atFeedbackLimit(feedback)
+				? ` Its pull request has had its ${String(feedback?.limit ?? 0)} automatic Feedback rounds, so your answers start none by themselves.`
+				: '';
 		return {
 			headline: 'Ready for the Go',
-			why: 'You settled what the Review asked: a new build acts on it, then runs the Review again.',
+			why: `${person.length === 1 ? 'Your answer is' : 'Your answers are'} in.${also}`,
+			...goNext(page, `${goDoes(person.length, issues, used)}${limited}${later}`)
+		};
+	}
+	// a hand-back from before Open issues were recorded may hold a question the page cannot see
+	if (open.length === 0) {
+		const other =
+			last.handed?.open === undefined
+				? 'reply in its Review thread first, or fix it on the branch yourself.'
+				: 'fix it on the branch yourself, or mark the pull request ready as it is.';
+		return {
+			headline: 'Waiting on you',
+			why: closed(`Its last Build was handed back${because(last.reason)}`),
+			// "Or" only where it follows a button
 			...goNext(
 				page,
-				page.watching === true && atFeedbackLimit(feedback)
-					? `Its pull request has had its ${String(feedback?.limit ?? 0)} automatic Feedback rounds, so your picks start none by themselves.`
-					: 'Nothing else waits on you.'
+				page.go === undefined ? other.charAt(0).toUpperCase() + other.slice(1) : `Or ${other}`
 			)
 		};
 	}
-	const moved = head !== undefined && page.pull?.head !== undefined && page.pull.head !== head;
-	// a hand-back from before Open issues were recorded may hold a question the page cannot see
-	const other =
-		last.handed?.open === undefined
-			? 'reply in its Review thread first, or fix it on the branch yourself.'
-			: 'fix it on the branch yourself, or mark the pull request ready as it is.';
-	return {
-		headline: 'Waiting on you',
-		why:
-			open.length === 0
-				? closed(`Its last Build was handed back${because(last.reason)}`)
-				: `${rounds(used)} left ${count(open.length, 'issue')} that a Session can fix.`,
-		...goNext(
-			page,
-			moved
-				? 'The branch changed since that Review, so some may be fixed already.'
-				: // "Or" only where it follows a button
-					page.go === undefined
-					? other.charAt(0).toUpperCase() + other.slice(1)
-					: `Or ${other}`
-		)
-	};
+	const left = `The Review left ${count(issues, 'Open issue')}, and ${sessionFixes(issues)}.`;
+	// where the Go can be given nowhere, being ready for it is no use to the person
+	return page.go === undefined
+		? {
+				headline: 'Waiting on you',
+				why: left,
+				move: null,
+				after: 'Fix it on the branch yourself, or mark the pull request ready as it is.'
+			}
+		: {
+				headline: 'Ready for the Go',
+				why: `Nothing here needs an answer from you. ${left}`,
+				...goNext(page, `${goDoes(0, issues, used)}${later}`)
+			};
 }
 
 // A hand-back of one step made somewhere else than on this page: on the Tracker, on the pull request or on the machine
@@ -472,16 +512,37 @@ function handedBack(last: FoldedBuild, page: PageKnows): Omit<FeatureStatus, 'se
 	const [lone] = steps;
 	const settledHere = steps.length > 1 || (lone !== undefined && stepFiles(lone).length > 0);
 	const on = page.go === 'on';
+	const issues = open.length - person.length;
+	const forReview = !settledHere && cause === 'review';
+	const folds = forReview
+		? !on
+			? ({ folds: 'ways' } as const)
+			: issues > 0
+				? ({ folds: 'issues' } as const)
+				: {}
+		: {};
 	if (first !== undefined) {
 		const enough =
 			!settledHere &&
 			picksAreEnough(person, { watching: page.watching, on }, last.handed?.feedback);
+		const also =
+			!forReview || on || enough || issues === 0 || last.handed?.rounds?.limit === 0
+				? ''
+				: ` A new build also fixes ${theIssues(issues, 'other ')}.`;
 		return {
 			mark: 'handed',
 			headline: 'Waiting on you',
 			why: first.why,
 			move: { kind: 'settle', words: first.name },
-			after: afterSteps(rest, enough, on),
+			after: `${afterSteps(
+				[
+					...rest.map((s) => s.name),
+					...(forReview && !on && conflictIsYours(page.pull) ? ['Resolve the conflict'] : [])
+				],
+				enough,
+				on
+			)}${also}`,
+			...folds,
 			toSettle: todo.length,
 			answers: todo.reduce((n, s) => n + s.answers, 0)
 		};
@@ -500,8 +561,16 @@ function handedBack(last: FoldedBuild, page: PageKnows): Omit<FeatureStatus, 'se
 		toSettle: 0,
 		answers: 0,
 		...said,
+		...folds,
 		...(on
-			? { headline: 'The Go is on', after: NOTHING, why: 'The next run builds it again.' }
+			? {
+					headline: 'The Go is on',
+					after: NOTHING,
+					why:
+						forReview && issues > 0 && last.handed?.rounds?.limit !== 0
+							? `The next run builds it, and starts with ${theIssues(issues)}.`
+							: 'The next run builds it again.'
+				}
 			: {})
 	};
 }
