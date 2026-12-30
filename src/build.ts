@@ -6049,6 +6049,11 @@ export function conflictsHandedOver(body: string): boolean {
 	return body.includes(CONFLICTS_HANDED_OVER);
 }
 
+// Whether a Conflict fix may take this draft, whatever its Feature waits on (`draftPlace`, src/handed-draft.ts): the Code host says it conflicts with its base, no person has engaged, and the pass has not handed it to one; the Pull-check pass's mark does not keep it off. One the Code host cannot say of, or one only behind its base, is left alone.
+export const mayGetConflictFix = (
+	draft: Pick<NightjarDraft, 'conflicts' | 'personEngaged' | 'body'>
+): boolean => draft.conflicts === 'yes' && !draft.personEngaged && !conflictsHandedOver(draft.body);
+
 // The body with the hidden mark that the Conflict fix pass handed the pull request to a person.
 export function markConflictsHandedOver(body: string): string {
 	return conflictsHandedOver(body) ? body : `${body}\n\n${CONFLICTS_HANDED_OVER}`;

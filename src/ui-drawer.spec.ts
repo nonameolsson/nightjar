@@ -8,7 +8,7 @@ import { featureMarker, markConflictsHandedOver } from './build.js';
 import type { Pull } from './code-host.js';
 import { FakeCodeHost } from './fakes/code-host.js';
 import { FakeTracker } from './fakes/tracker.js';
-import { fileLogbook } from './logbook.js';
+import { fileLogbook, type Decision } from './logbook.js';
 import { fileSpend, ledgerPath } from './ledger.js';
 import { readFactory } from './status-reader.js';
 import { StatusFile } from './status.js';
@@ -531,11 +531,12 @@ describe('the steps of the box', () => {
 		const azure = 'https://dev.azure.com/o/app/_git/app/pullrequest/7';
 		expect(conflictStep(azure, undefined).acts).toContain(`href="${azure}"`);
 		expect(conflictStep(undefined, undefined).acts).toBe('');
-		// one Nightjar resolves still leads there, as a link in the Go's line and no button
-		const taken = conflictTaken('https://github.com/o/app/pull/7');
+		// one Nightjar resolves still leads there, as a link in its line and no button
+		const words = 'Nightjar resolves the conflict';
+		const taken = conflictTaken(words, 'https://github.com/o/app/pull/7');
 		expect(taken).toContain('<a class="ext" href="https://github.com/o/app/pull/7/conflicts"');
 		expect(taken).toContain('>resolve it on GitHub</a>');
-		expect(conflictTaken(azure)).toContain('>settle it yourself</a>');
+		expect(conflictTaken(words, azure)).toContain('>settle it yourself</a>');
 	});
 
 	// #5 was handed back with two Open issues a Session can fix and a guarded file its person kept, and its draft conflicts; `conflicts` is factory.json's setting, and `after` changes the draft before the page reads it
@@ -557,10 +558,7 @@ describe('the steps of the box', () => {
 		const pull = await drafted(host, '5');
 		host.setConflict(pull, 'yes');
 		after(host, pull);
-		statusFile().happened({
-			kind: 'needs-info',
-			feature: '5',
-			ticket: null,
+		const back: Omit<Extract<Decision, { kind: 'handed' }>, 'kind' | 'to'> = {
 			why: 'its Review still asks for changes',
 			cause: 'review',
 			open: [
@@ -571,6 +569,14 @@ describe('the steps of the box', () => {
 				{ cause: 'review', issues: [0, 1] },
 				{ cause: 'tripwire', tripwires: [{ file: 'package.json', content: 'abc' }] }
 			]
+		};
+		statusFile().happened({ kind: 'needs-info', feature: '5', ticket: null, ...back });
+		fileLogbook(root).write({
+			kind: 'handed',
+			feature: '5',
+			to: 'needsInfo',
+			at: minutesAgo(5),
+			...back
 		});
 		fileLogbook(root).write({
 			kind: 'tripwireCall',
@@ -587,12 +593,14 @@ describe('the steps of the box', () => {
 		return drawerOf(page(await read(t), known), '5');
 	};
 
-	it('counts no step for what Nightjar does by itself, says it at the Go, and fills the Go', async () => {
+	it('counts no step for what Nightjar does by itself, says it over the steps, and fills the Go', async () => {
 		const drawer = await leftToNightjar(true);
 		expect(names(drawer)).toEqual(['Keep or undo package.json Done', 'Give the Go']);
 		expect(drawer).toContain('Your move: give the Go');
 		expect(drawer).toContain('A Session fixes the 2 Open issues, then the Review runs again.');
-		expect(drawer).toContain('<code>nightjar --watch</code> resolves that when its turn comes.');
+		expect(drawer.split('<ol class="dsteps"')[0]).toContain(
+			'Nightjar resolves the conflict, while <code>nightjar --watch</code> runs. You can also '
+		);
 		expect(drawer).toContain('class="act ext go" data-alone');
 		expect(drawer).toContain('2 a Session can fix');
 		// the kept file says who kept it, and no longer why it was asked
@@ -613,7 +621,7 @@ describe('the steps of the box', () => {
 		for (const drawer of drawers) {
 			expect(names(drawer)).toContain('Merge the base branch in conflict');
 			expect(drawer).toContain('Your move: 1 step, then the Go');
-			expect(drawer).not.toContain('resolves that when its turn comes');
+			expect(drawer).not.toContain('Nightjar resolves the conflict');
 			expect(drawer).not.toContain('data-alone');
 		}
 	});

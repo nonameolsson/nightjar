@@ -36,6 +36,8 @@ import { noteStepsOf } from './step-ticks.js';
 import { readFactory } from './status-reader.js';
 import {
 	changelogPage,
+	conflictsTaken,
+	drawFactory,
 	gitTestMerges,
 	logbookMain,
 	logbookPage,
@@ -68,6 +70,7 @@ import { Idiomorph, runInStandIn } from './fakes/browser.js';
 import { defined } from './fakes/defined.js';
 import { z } from 'zod';
 import { viewPatched } from './view-patch.js';
+import { factoryAsk } from './ui-wall.js';
 import { statusFile } from './fakes/status.js';
 
 // An element the happy-dom page holds, as one a spec can click and focus; anything else, nothing included, fails the spec where it was looked for.
@@ -10669,6 +10672,81 @@ describe('a conflict in the drawer, by the Merge order', () => {
 		const drawer = await drawerOf8({ kind: 'fault', reason: 'no git', at: at.toISOString() });
 		expect(drawer).toContain('class="move asks"');
 		expect(drawer).not.toContain('aits its turn');
+	});
+
+	// #9 was handed back for `cause` and its pull request conflicts, in a repo that runs Conflict fixes; #7's is clean and in line
+	const conflictOf9 = async (cause: 'review' | 'check') => {
+		writeFileSync(
+			join(root, 'factory.json'),
+			JSON.stringify({
+				tracker: { type: 'github', repo: 'o/app' },
+				codeHost: { type: 'github', repo: 'o/app' },
+				check: 'npm test',
+				allowedCommands: ['npm test'],
+				conflicts: { enabled: true }
+			})
+		);
+		const entry = { at: at.toISOString(), feature: '9' };
+		const book = fileLogbook(root);
+		book.write({ ...entry, kind: 'buildStarted', by: 'go', branch: 'factory/9', workflow: null });
+		book.write({ ...entry, kind: 'pullOpened', url: url(HANDED), created: true });
+		book.write({ ...entry, kind: 'handed', to: 'human', why: 'it stopped', cause });
+		const tracker = new FakeTracker('ann', () => at)
+			.add({ id: '7', title: 'Seven', assignees: ['ann'] })
+			.add({ id: '9', title: 'Nine', assignees: ['ann'], signals: ['human'] });
+		const lists = {
+			last: await readUpcoming({ tracker, person: 'ann' }, () => at),
+			fault: null
+		};
+		const view = readFactory(root, { alive: () => true, now: () => at });
+		const open = { mine: true as const, draft: true };
+		const code: PullsView = {
+			known: { reader: 'full', fault: null },
+			now: at,
+			cache: {
+				readAt: at.toISOString(),
+				open: [
+					{ ...open, url: url(CLEAN), id: CLEAN, feature: '7', conflict: false },
+					{ ...open, url: url(HANDED), id: HANDED, feature: '9', conflict: true, fixable: true }
+				],
+				unsettled: [],
+				settled: {},
+				merges: tested
+			}
+		};
+		const page = renderPanels(root, view, NO_LINKS, lists, false, undefined, code);
+		return {
+			table: page.split('<div class="table">')[1]?.split('<div class="drawers" hidden>')[0] ?? '',
+			factory: drawFactory(
+				root,
+				view,
+				NO_LINKS,
+				lists,
+				false,
+				code,
+				{ repos: [], now: at },
+				factoryAsk(new URLSearchParams('feature=9'))
+			).main(),
+			// what a Feature page's links say of the conflict
+			taken: conflictsTaken(root, () => view, lists, code)
+		};
+	};
+
+	it('says on the Table, the factory and the Feature page alike that Nightjar resolves that of a Feature handed back', async () => {
+		const line = `Nightjar resolves the conflict once pull request #${String(CLEAN)} is merged`;
+		const { table, factory, taken } = await conflictOf9('review');
+		expect(table).toContain(line);
+		expect(factory).toContain(line);
+		expect(factory).not.toContain('Merge the base branch in');
+		expect(taken(url(HANDED))).toBe(true);
+		expect(taken(url(CLEAN))).toBe(false);
+	});
+
+	it('leaves it to the person on each of them after a failed check', async () => {
+		const { table, factory, taken } = await conflictOf9('check');
+		expect(table + factory).not.toContain('Nightjar resolves the conflict');
+		expect(factory).toContain('Merge the base branch in');
+		expect(taken(url(HANDED))).toBe(false);
 	});
 });
 

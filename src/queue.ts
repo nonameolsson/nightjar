@@ -2,11 +2,11 @@
 import {
 	askAPerson,
 	askForReview,
-	conflictsHandedOver,
 	featureOfBody,
 	handedEnd,
 	handedOver,
 	letGo,
+	mayGetConflictFix,
 	mirrorQueued,
 	noteTickets,
 	pauseDetail,
@@ -54,7 +54,7 @@ import {
 import { faultStep, feedbackLimitStep, retryStep, strandedStep } from './next-step.js';
 import { nextTryOf, passingNext, type PassingNext } from './passing-retry.js';
 import { NEEDS_A_PERSON, NEEDS_INFO } from './plan.js';
-import { handedDraftOf, handedSignal, type HandedBack } from './handed-draft.js';
+import { draftPlace, type DraftPlace } from './handed-draft.js';
 import { noteFor, type Logbook, type LogbookEntry, type Note } from './logbook.js';
 import { owedOf } from './owed.js';
 import {
@@ -1042,10 +1042,6 @@ const triedKey = (d: NightjarDraft) => `${String(d.pull.id)} ${d.headCommit}`;
 const isRed = ({ checks, body }: NightjarDraft) =>
 	!checks.pending && checks.failed.length > 0 && !handedOver(body);
 
-// A draft the Conflict fix pass takes at its turn: the Code host says it conflicts with its base, and the pass has not handed it to a person; the Pull-check pass's mark does not keep it off. One it cannot say of, or one only behind its base, is left alone.
-const isConflicting = (draft: NightjarDraft) =>
-	draft.conflicts === 'yes' && !conflictsHandedOver(draft.body);
-
 const byNumber = (a: { readonly pull: Pull }, b: { readonly pull: Pull }) => a.pull.id - b.pull.id;
 
 // The standing of the Feature `pull` names when it is assigned to the person, else null; a fault in reading it is said, and is null too.
@@ -1126,11 +1122,9 @@ interface HeldDraft extends RevisitedDraft {
 const untilWords = ({ until, forFix }: Pick<HeldDraft, 'until' | 'forFix'>) =>
 	forFix === true ? `until ${until.url} has had its Conflict fix` : `until ${until.url} is merged`;
 
-// Where a pull request's Feature stands for the Conflict fix pass: in line, as one that waits on nobody; handed back, on terms a Conflict fix may run beside or not (docs/adr/1601); or neither, as one closed, in a Slot, another person's, or with the Go or working.
+// Where a pull request's Feature stands for the Conflict fix pass, by the rule the page shares (`draftPlace`), with the Feature its body names; out too where that Feature is closed, in a Slot or another person's, and where the body names none.
 type LinePlace =
-	| { readonly kind: 'inLine'; readonly feature: ItemId }
-	| { readonly kind: 'handedBack'; readonly feature: ItemId; readonly back: HandedBack }
-	| { readonly kind: 'leftAlone'; readonly feature: ItemId; readonly why: string }
+	| (Exclude<DraftPlace, { readonly kind: 'out' }> & { readonly feature: ItemId })
 	| { readonly kind: 'out' };
 
 type PlaceOf = (open: Pick<OpenPull, 'pull' | 'body'>) => Promise<LinePlace>;
@@ -1270,8 +1264,7 @@ async function* conflictTurns(
 	placeOf: PlaceOf = linePlaces(deps, busy)
 ): AsyncGenerator<ConflictTurn> {
 	const listed = [...(await pass.drafts())].sort(byNumber);
-	const mayTake = (d: NightjarDraft) =>
-		isConflicting(d) && !d.personEngaged && !tried.has(triedKey(d));
+	const mayTake = (d: NightjarDraft) => mayGetConflictFix(d) && !tried.has(triedKey(d));
 	const looked = new Set(resolving);
 	for (const draft of listed.filter(mayTake)) {
 		const line = pass.line(draft);
@@ -1293,13 +1286,8 @@ function linePlaces(
 	const placed = async (feature: ItemId, pull: Pull): Promise<LinePlace> => {
 		const standing = await ownStanding(deps, feature, pull);
 		if (standing === null || standing.closed === true) return { kind: 'out' };
-		if (isFree(standing)) return { kind: 'inLine', feature };
-		const signal = handedSignal(standing.signals);
-		if (signal === null) return { kind: 'out' };
-		const handed = handedDraftOf(deps.logbook?.read(feature) ?? []);
-		return handed.kind === 'leftAlone'
-			? { ...handed, feature }
-			: { kind: 'handedBack', feature, back: { signal, ...handed.back } };
+		const place = draftPlace(standing.signals, () => deps.logbook?.read(feature) ?? []);
+		return place.kind === 'out' ? place : { ...place, feature };
 	};
 	return async ({ pull, body }) => {
 		const feature = featureOfBody(body);

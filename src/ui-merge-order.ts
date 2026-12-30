@@ -1,6 +1,6 @@
-// The Merge order as `nightjar ui` draws it: over the cards of the Board's Pull request Mat, and each pull request's own place in its Feature's drawer. src/merge-order.ts works the order out; this module splits it into what the person can do with it and puts it into words. It reads no file.
+// The Merge order as `nightjar ui` draws it: over the cards of the Board's Pull request Mat, and each pull request's own place in its Feature's drawer. src/merge-order.ts works the order out; this module splits it into what the person can do with it and puts it into words. It also says which conflicts Nightjar resolves, and what each waits for. It reads no file.
 import { escape, html, joinHtml, type Html } from './html.js';
-import { mergeOrder, type InLine, type Ordered } from './merge-order.js';
+import { conflictFixTurn, mergeOrder, type InLine, type Ordered } from './merge-order.js';
 import type { TestMergeAnswer } from './test-merges.js';
 import { EXTERNAL, safeUrl, UNTITLED } from './ui-links.js';
 import { factMark } from './ui-pull-facts.js';
@@ -83,6 +83,58 @@ export function mergeOrderShown(
 // The one line a pull request whose conflict waits says, on its card, its row and in its drawer
 export const waitsWords = (first: number): string =>
 	`Conflict waits its turn: merge pull request #${String(first)} first`;
+
+// An open pull request as the Conflict fix pass counts it: where its Feature stands by the rule the pass goes by (`draftPlace`, src/handed-draft.ts), and whether a fix may take it as far as the draft itself says
+export interface PullForTurn extends InLine {
+	readonly url: string;
+	readonly place: 'inLine' | 'handedBack';
+	readonly fixable: boolean;
+}
+
+// A conflict Nightjar resolves: on a handed-back draft or on one in line, and what goes first while it waits
+export interface ConflictTurn {
+	readonly handedBack: boolean;
+	// the pull request to be merged first, or the handed-back draft whose Conflict fix comes first
+	readonly waitsFor?: { readonly number: number; readonly until: 'merged' | 'fixed' };
+}
+
+// The conflicts of a repo Nightjar resolves, by url, in the turns the pass takes them (`turnOf`, src/queue.ts): those in line first (docs/adr/0079), then the handed-back ones, each group in its own Merge order. Before the first test merges it goes by the Code host's word, as the pass does without git's answer.
+export function conflictTurns(
+	pulls: readonly PullForTurn[],
+	answer: TestMergeAnswer | undefined
+): ReadonlyMap<string, ConflictTurn> {
+	const merges = answer ?? { kind: 'fault' as const, reason: 'no test merges yet' };
+	const inLine = pulls.filter((p) => p.place === 'inLine');
+	const handed = pulls.filter((p) => p.place === 'handedBack' && p.fixable);
+	const takeable = inLine.filter((p) => p.fixable);
+	const turn = conflictFixTurn(mergeOrder(inLine, merges), new Set(takeable.map((p) => p.number)));
+	const firstHanded = mergeOrder(handed, merges)[0]?.number;
+	const first =
+		turn.kind !== 'none'
+			? { number: turn.number, until: 'merged' as const }
+			: firstHanded === undefined
+				? undefined
+				: { number: firstHanded, until: 'fixed' as const };
+	return new Map(
+		[...takeable, ...handed].map((p) => [
+			p.url,
+			{
+				handedBack: p.place === 'handedBack',
+				...(first === undefined || first.number === p.number ? {} : { waitsFor: first })
+			}
+		])
+	);
+}
+
+// The one line a conflict Nightjar resolves on a handed-back draft says, on its card, its row and in its drawer
+export function resolvesWords({ waitsFor }: ConflictTurn): string {
+	const words = 'Nightjar resolves the conflict';
+	if (waitsFor === undefined) return words;
+	const first = `pull request #${String(waitsFor.number)}`;
+	return waitsFor.until === 'merged'
+		? `${words} once ${first} is merged`
+		: `${words} after that of ${first}`;
+}
 
 // The files the Board names of one conflict or clash; the drawer names them all
 const FILES_SHOWN = 2;

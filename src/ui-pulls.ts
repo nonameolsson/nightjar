@@ -2,7 +2,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
-import { conflictsHandedOver, featureOfBody } from './build.js';
+import { featureOfBody, mayGetConflictFix } from './build.js';
 import {
 	nightjarPulls,
 	type CodeHost,
@@ -51,7 +51,7 @@ const OpenSchema = z.object({
 	conflict: z.boolean().optional(),
 	// its head branch, kept where it conflicts, as the drawer names the branch to merge the base into
 	branch: z.string().optional(),
-	// it conflicts, and a Conflict fix may still take it: no person has engaged, and that pass has not handed it to one. Whether the repo runs Conflict fixes is its `conflicts` setting.
+	// a Conflict fix may take it as far as the draft itself says (`mayGetConflictFix`). Whether one does also hangs on what its Feature waits on (`draftPlace`, src/handed-draft.ts) and on the repo's `conflicts` setting.
 	fixable: z.literal(true).optional(),
 	// the commit its head branch points at: the Feature page compares it with the one the hand-back recorded
 	head: z.string().optional(),
@@ -185,9 +185,7 @@ function openFact(p: OpenPull, drafts: readonly NightjarDraft[] | undefined): Op
 		...(checks === undefined ? {} : { checks }),
 		...(d === undefined || checks !== 'red' ? {} : failedFact(p, d)),
 		...conflictFact(d?.conflicts, p.branch),
-		...(d?.conflicts === 'yes' && !d.personEngaged && !conflictsHandedOver(d.body)
-			? { fixable: true as const }
-			: {}),
+		...(d !== undefined && mayGetConflictFix(d) ? { fixable: true as const } : {}),
 		...(d === undefined || d.headCommit === '' ? {} : { head: d.headCommit }),
 		...(newRequest(p) === null ? {} : { changes: true as const }),
 		...(publish ? { publish: true as const } : {})

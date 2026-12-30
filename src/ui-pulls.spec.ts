@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ownLogin } from './fakes/login.js';
-import { featureMarker, markConflictsHandedOver } from './build.js';
+import { featureMarker, markConflictsHandedOver, markHandedOver } from './build.js';
 import type { OpenPull, Pull } from './code-host.js';
 import { FakeCodeHost } from './fakes/code-host.js';
 import { FakeTestMerges } from './fakes/test-merges.js';
@@ -177,7 +177,8 @@ describe('Pull request, from what the Code host says of open pull requests', () 
 		const { body } = host.pulls[0] ?? { body: '' };
 		await host.editBody(pull, markConflictsHandedOver(body));
 		expect(await fixable()).toBeUndefined();
-		await host.editBody(pull, body);
+		// the Pull-check pass's own mark leaves the conflict to a Conflict fix
+		await host.editBody(pull, markHandedOver(body));
 		expect(await fixable()).toBe(true);
 		host.engage(pull);
 		expect(await fixable()).toBeUndefined();

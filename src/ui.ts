@@ -65,7 +65,7 @@ import {
 	type Html
 } from './html.js';
 import {
-	conflictFixes,
+	conflictFixesOn,
 	EXTERNAL,
 	endedInHtml,
 	featureHref,
@@ -135,13 +135,19 @@ import {
 	marksOf,
 	type PullMark
 } from './ui-pull-facts.js';
+import { draftPlace } from './handed-draft.js';
+import type { Signal } from './signals.js';
 import {
+	conflictTurns,
 	mergeOrderHtml,
 	mergeOrderShown,
+	resolvesWords,
 	waitsWords,
 	mergePlaceHtml,
+	type ConflictTurn,
 	type MergeOrderShown,
 	type PlacedPull,
+	type PullForTurn,
 	type PullInLine
 } from './ui-merge-order.js';
 import { copyCommandForSession } from './session-copy.js';
@@ -1536,6 +1542,8 @@ interface PullCard extends FeatureCard {
 	readonly failed?: { readonly cause: Cause; readonly why: string | null };
 	// its place in the Merge order; absent for one that is not in line, and where there is no order to show
 	readonly inOrder?: PlacedPull;
+	// that Nightjar resolves its merge conflict at its turn, and what goes first; absent for a conflict that is the person's, and where `conflicts` is off
+	readonly conflictTurn?: ConflictTurn;
 }
 // A pull request's state as a card shows it: what the Code host said of it while it is open, or `unsure` while the page knows it only from a Logbook
 interface PullState {
@@ -1870,7 +1878,17 @@ interface Extras {
 	readonly totals?: ReadonlyMap<string, FeatureTotal>;
 	// the pull requests of the other repo a waiting Feature builds in; undefined for one that builds in this repo, and where the page reads none of that repo's. Left out, every Feature is this repo's
 	readonly pullsElsewhere?: (card: WaitingCard) => PullsView | undefined;
+	// whether the repo runs Conflict fixes, and a Feature's Logbook here, both read only for a conflict a fix may take. Left out, no conflict is said to be Nightjar's
+	readonly conflictFixes?: {
+		readonly on: () => boolean;
+		readonly logbook: (feature: string) => readonly LogbookEntry[];
+	};
 }
+
+const conflictFixesOf = (root: string): NonNullable<Extras['conflictFixes']> => ({
+	on: () => conflictFixesOn(root),
+	logbook: (feature) => fileLogbook(root).read(feature) ?? []
+});
 
 // The one list of Features, built from what the reader and the Tracker give.
 function features(
@@ -2358,9 +2376,50 @@ function features(
 	});
 	const order = mergeOrderShown(inLine, code?.cache?.merges);
 	const places = new Map(order?.kind === 'order' ? order.pulls.map((p) => [p.feature, p]) : []);
+	// the Signals a Feature with an open pull request carries, as the lists have them; null for one they cannot tell of: they do not say who waits though its latest Build was handed back, or it is on none of them, so it is closed or another person's
+	const signalsNow = (id: string): readonly Signal[] | null => {
+		const kind = asks.get(id);
+		const seen = lists.known ? lists.taken?.get(id) : undefined;
+		if (kind === undefined && handedBack(id)) return null;
+		if (whole && seen === undefined && !signals.has(id) && !shelfIds.has(id)) return null;
+		return [
+			...(seen?.signals ?? []),
+			...(kind === undefined ? [] : [kind === 'info' ? ('needsInfo' as const) : ('human' as const)])
+		];
+	};
+	const { conflictFixes } = extras;
+	// which conflicts Nightjar resolves, by the one rule the Conflict fix pass goes by (`draftPlace`)
+	const turnsNow = (): ReadonlyMap<string, ConflictTurn> => {
+		const cache = code?.cache;
+		if (cache?.open.some((o) => o.fixable === true) !== true) return new Map();
+		if (conflictFixes?.on() !== true) return new Map();
+		const counted = pulls.flatMap((c): PullForTurn[] => {
+			const open = cache.open.find((o) => o.url === c.url);
+			const carries = open === undefined ? null : signalsNow(c.id);
+			if (open === undefined || carries === null) return [];
+			const { kind } = draftPlace(carries, () => conflictFixes.logbook(c.id));
+			if (kind !== 'inLine' && kind !== 'handedBack') return [];
+			return [
+				{
+					number: open.id,
+					conflicting: open.conflict === true,
+					url: c.url,
+					place: kind,
+					fixable: open.fixable === true
+				}
+			];
+		});
+		return conflictTurns(counted, cache.merges);
+	};
+	const turns = turnsNow();
 	const withPlace = (c: PullCard): PullCard => {
 		const inOrder = places.get(c.id);
-		return inOrder === undefined ? c : { ...c, inOrder };
+		const conflictTurn = turns.get(c.url);
+		return {
+			...c,
+			...(inOrder === undefined ? {} : { inOrder }),
+			...(conflictTurn === undefined ? {} : { conflictTurn })
+		};
 	};
 	// the Tracker counts its Shelf, which held those the rule moved off it, and lists at most SHELF_MAX of it
 	const total = shelved?.total ?? 0;
@@ -2536,13 +2595,11 @@ function reviewLeaves(card: WaitingCard | PullCard, links: Links): ReviewLeaves 
 	const [step, ...more] = cardSteps(back);
 	if (step === undefined || more.length > 0 || !isSessions(step, back.handBack?.open ?? []))
 		return undefined;
-	const { url, read } =
+	const conflict =
 		card.state === 'pull'
-			? { url: card.url, read: card.open }
-			: { url: card.pull?.url, read: card.pullState?.open };
-	return read?.conflict === true && url !== undefined && links.fixesConflict?.(url) !== true
-		? 'conflict'
-		: 'go';
+			? card.open?.conflict === true && card.conflictTurn === undefined
+			: card.pull !== undefined && card.pullState?.open?.conflict === true;
+	return conflict ? 'conflict' : 'go';
 }
 
 const LEAVES_WORDS: Readonly<Record<ReviewLeaves, string>> = {
@@ -3114,7 +3171,7 @@ const unrecordedName = (u: Unblock | null): string =>
 			? 'Answer what it asked'
 			: 'Do what only a person can';
 
-// The box of a Feature that waits on the person, on a hand-back (`back`) or for what the Code host says of its pull request: each Hand-back step in the order and the words of its row, a conflict where no step says it, then Give the Go, last. It is a short version of the box at the top of the Feature page, which it links to. A Review that left only what a Session can fix is no step, as it asks nothing, and in the drawer neither is a conflict a Conflict fix may take: the Go says what becomes of each. `here` settles each step in the box itself, as the factory does.
+// The box of a Feature that waits on the person, on a hand-back (`back`) or for what the Code host says of its pull request: each Hand-back step in the order and the words of its row, a conflict where no step says it, then Give the Go, last. It is a short version of the box at the top of the Feature page, which it links to. A Review that left only what a Session can fix is no step, as it asks nothing: the Go says what becomes of it. Neither is a conflict Nightjar resolves, which a line over the steps says. `here` settles each step in the box itself, as the factory does.
 function askedMove(
 	card: WaitingCard | PullCard,
 	links: Links,
@@ -3218,15 +3275,8 @@ function askedMove(
 		read?.conflict === true && (card.state !== 'pull' || card.inOrder?.waitsFor === undefined);
 	const unsaid = conflicts && !asked.some((s) => s.cause === 'conflict');
 	const builds = !asked.every((s) => endsWithoutGo(s.cause));
-	const taken =
-		unsaid &&
-		builds &&
-		here === undefined &&
-		pull !== undefined &&
-		links.fixesConflict?.(pull) === true
-			? conflictTaken(pull)
-			: null;
-	const extra = unsaid && taken === null ? [conflictStep(pull, read.branch)] : [];
+	const turn = card.state === 'pull' ? card.conflictTurn : undefined;
+	const extra = unsaid && turn === undefined ? [conflictStep(pull, read.branch)] : [];
 	const before = [...steps, ...extra];
 	const gives = extra.length > 0 || builds;
 	const waits = blocked === null ? goWaitsFor(asked, open, back?.settled) : null;
@@ -3270,7 +3320,7 @@ function askedMove(
 				: {
 						before: html`${asked[0] === sessions[0] ? reason : ''}<p class="dline">The Review left ${escape(issues)} a Session can fix. There is nothing for you to settle in ${allSessions === 1 ? 'it' : 'them'}.</p>`
 					}),
-		after: html`${taken ?? ''}${notRunning(halt)}`
+		after: notRunning(halt)
 	});
 	return {
 		who: 'you',
@@ -3285,6 +3335,7 @@ function askedMove(
 			handed,
 			here === undefined ? undefined : `${FACTORY_PATH}?feature=${encodeURIComponent(card.id)}`
 		),
+		...(unsaid && turn !== undefined ? { body: conflictTaken(resolvesWords(turn), pull) } : {}),
 		steps: gives ? [...before, go] : before,
 		...(here === undefined
 			? {}
@@ -3660,6 +3711,16 @@ function pullAskHtml(cause: Cause): Html {
 	return html`<p class="causelabel"><i class="ask-mark" aria-hidden="true"></i>${escape(words.label)}</p><p class="cause">${escape(words.move)}</p>`;
 }
 
+// The one line a pull request's row says of a conflict that is not the person's to see to now, and the pull request that goes first: one in line that waits its turn to be merged, or one on a handed-back draft, which Nightjar resolves; null for any other
+function conflictWaits(card: PullCard): { words: string; first: number | undefined } | null {
+	const first = card.inOrder?.waitsFor;
+	if (first !== undefined) return { words: waitsWords(first), first };
+	const turn = card.conflictTurn;
+	return turn?.handedBack === true
+		? { words: resolvesWords(turn), first: turn.waitsFor?.number }
+		: null;
+}
+
 // A Feature whose pull request is open, as a Board row and a Done row: its title, then one line of the worst fact and how long ago it opened, then its one action. A Feature handed back with it open leads with its Cause, and Answer comes first. Its runs, time and cost, Tickets and Steps bar are in the drawer.
 function pullRequestCard(card: PullCard, links: Links, lead: Html | '' = '', done = false): Html {
 	const back = card.back;
@@ -3667,11 +3728,10 @@ function pullRequestCard(card: PullCard, links: Links, lead: Html | '' = '', don
 	const inline = done
 		? html`<p class="merged-pr">${pullLinkHtml(card.url, pullNumberHtml(card.url))}</p>`
 		: html``;
-	const first = card.inOrder?.waitsFor;
+	const waits = conflictWaits(card);
+	const waitsFor = waits?.first === undefined ? html`` : html` data-waits-for="${waits.first}"`;
 	const turn =
-		first === undefined
-			? html``
-			: html`<p class="meta" data-waits-for="${first}">${escape(waitsWords(first))}</p>`;
+		waits === null ? html`` : html`<p class="meta"${waitsFor}>${escape(waits.words)}</p>`;
 	const now = html`<p class="label">${escape(STANDING_WORDS.pull)}</p>${inline}${pullStatusHtml(card)}${turn}`;
 	// its link stands before the Go, which is last on every row
 	const leaves = reviewLeaves(card, links);
@@ -4657,8 +4717,7 @@ function table(all: Features, lists: Lists, links: Links): Html {
 		});
 	}
 	for (const card of all.pull) {
-		const first = card.inOrder?.waitsFor;
-		const turn = first === undefined ? '' : waitsWords(first);
+		const turn = conflictWaits(card)?.words ?? '';
 		const said = [pullSaid(card), turn, ...notesOf(card)].filter((s) => s !== '').join(', ');
 		const runs = card.runs === undefined ? html`` : html` <small>${runsText(card.runs)}</small>`;
 		// each fact by its mark, so a conflict or red Pull checks stand out from green ones without reading; what the page cannot tell stays words
@@ -5044,7 +5103,8 @@ function placedFeatures(
 			if (named === null || sameRepo(named, home)) return undefined;
 			const other = fleet.repos.find((r) => r.root !== root && namesRepo(named, r.name));
 			return other === undefined ? undefined : fleet.pullsOf?.(other.root, other.name);
-		}
+		},
+		conflictFixes: conflictFixesOf(root)
 	});
 	return { lists, all: withSettled(root, home, code, all) };
 }
@@ -5106,9 +5166,24 @@ function fleetNow(
 	};
 }
 
-// Which pull requests' conflicts a Conflict fix takes, by the Code host's last read
-const conflictsTaken = (root: string, code: PullsView | undefined) =>
-	conflictFixes(root, code?.cache?.open.flatMap((p) => (p.fixable === true ? [p.url] : [])) ?? []);
+// Which pull requests' conflicts Nightjar resolves, by url, as the cards of `features` say it; worked out once, when a page first asks
+export function conflictsTaken(
+	root: string,
+	view: () => FactoryView,
+	tracker: TrackerLists | undefined,
+	code: PullsView | undefined
+): (url: string) => boolean {
+	let taken: ReadonlySet<string> | undefined;
+	return (url) => {
+		if (code?.cache?.open.some((o) => o.url === url && o.fixable === true) !== true) return false;
+		taken ??= new Set(
+			features(view(), listsOf(view(), tracker, false), code, {
+				conflictFixes: conflictFixesOf(root)
+			}).pull.flatMap((c) => (c.conflictTurn === undefined ? [] : [c.url]))
+		);
+		return taken.has(url);
+	};
+}
 
 // What every drawing of the page starts from: the Features, each marked with its latest Build, the Fleet's repos, the Features that carry the Go, and the links with what the page may press on each
 function drawnFrom(
@@ -5127,19 +5202,15 @@ function drawnFrom(
 	const all = withLastBuilds(placed, lastBuildsOf(repos.find((r) => r.home)?.builds ?? []));
 	// the Features with the Go are those the Queue holds, as the page knows it
 	const goes = new Set((all.queue ?? []).map((c) => c.id));
-	const known: Links = {
-		...given,
-		fixesConflict: conflictsTaken(root, code)
-	};
 	const links: Links =
 		fleet.actions === true
 			? {
-					...known,
+					...given,
 					canGo: goOffers(repos, goes),
 					canCall: true,
 					canTakeBack: (id: string) => goes.has(id) && fleet.given?.has(id) === true
 				}
-			: known;
+			: given;
 	return { lists, all, repos, goes, links };
 }
 
@@ -7297,7 +7368,12 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		code: PullsView | undefined
 	): Links => ({
 		...fromView(links, from),
-		fixesConflict: conflictsTaken(root, code),
+		fixesConflict: conflictsTaken(
+			root,
+			() => (root === o.root ? factoryNow() : factoryAt(root)),
+			tracker?.lists(),
+			code
+		),
 		// a run writes how it stands in the Home repo alone, and only the Home repo's page keeps the Go it gave
 		...(root === o.root
 			? { canTakeBack: (id: string) => given.has(id) && featureGo(id) }

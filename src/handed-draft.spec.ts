@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { handedDraftOf, handedSignal, withSteps } from './handed-draft.js';
+import { draftPlace, handedDraftOf, handedSignal, withSteps } from './handed-draft.js';
 import type { Decision, LogbookEntry, Place } from './logbook.js';
 
 const log = (...entries: readonly (Decision & Place)[]): LogbookEntry[] =>
@@ -63,6 +63,31 @@ describe('the Signal a Feature was handed back with', () => {
 		expect(handedSignal([])).toBeNull();
 		expect(handedSignal(['human', 'go'])).toBeNull();
 		expect(handedSignal(['human', 'working'])).toBeNull();
+	});
+});
+
+describe('where a draft stands for a Conflict fix, for the pass and the page alike', () => {
+	const back = log(BUILT, handed('review'));
+
+	it('is in line on no Signal, and out with the Go or working, neither of which reads the Logbook', () => {
+		const unread = () => {
+			throw new Error('the Logbook was read');
+		};
+		expect(draftPlace([], unread)).toEqual({ kind: 'inLine' });
+		expect(draftPlace(['human', 'go'], unread)).toEqual({ kind: 'out' });
+		expect(draftPlace(['working'], unread)).toEqual({ kind: 'out' });
+	});
+
+	it('is handed back with its Signal and steps, or left alone with why', () => {
+		expect(draftPlace(['human'], () => back)).toEqual({
+			kind: 'handedBack',
+			back: { signal: 'human', steps: [{ cause: 'review' }], review: {} }
+		});
+		expect(draftPlace(['needsInfo'], () => log(BUILT, handed('conflict')))).toEqual({
+			kind: 'leftAlone',
+			why: 'it was handed back for Merge conflict'
+		});
+		expect(draftPlace(['human'], () => [])).toMatchObject({ kind: 'leftAlone' });
 	});
 });
 

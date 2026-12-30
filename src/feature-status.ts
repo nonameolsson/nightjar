@@ -84,7 +84,7 @@ export interface PageKnows {
 				readonly closed?: boolean | undefined;
 				readonly published?: boolean | undefined;
 				readonly conflict?: boolean | undefined;
-				// a Conflict fix takes that conflict once the Feature waits on nobody, so it is not the person's
+				// a Conflict fix takes that conflict at its turn, so it is not the person's
 				readonly fixesConflict?: boolean | undefined;
 				readonly red?: boolean | undefined;
 				readonly changes?: boolean | undefined;
@@ -470,7 +470,7 @@ function reviewed(
 		};
 	const later =
 		page.pull?.conflict === true
-			? ' The conflict with the base branch can wait: `nightjar --watch` resolves it when its turn comes, if the build leaves nothing for you.'
+			? ' The conflict with the base branch can wait: `nightjar --watch` resolves it when its turn comes.'
 			: '';
 	if (person.length > 0) {
 		const also =

@@ -1,4 +1,4 @@
-// Whether a draft whose Feature was handed back may get a Conflict fix (docs/adr/1601), read from the Feature's Logbook on this machine: what the hand-back asks, or why the draft is left alone. Pure.
+// Which drafts a Conflict fix counts, by the Feature's Signals and, where it was handed back (docs/adr/1601), by its Logbook on this machine: what the hand-back asks, or why the draft is left alone. Pure.
 import { stopEntry } from './builds.js';
 import { causeWords, rankSteps, stepsOf, type Cause } from './cause.js';
 import { handedReviewOf } from './handed-review.js';
@@ -52,6 +52,27 @@ export function handedSignal(signals: readonly Signal[]): HandedBack['signal'] |
 	if (on.some((s) => s !== 'needsInfo' && s !== 'human')) return null;
 	if (on.includes('human')) return 'human';
 	return on.includes('needsInfo') ? 'needsInfo' : null;
+}
+
+// Where a Feature with an open pull request stands for a Conflict fix: in line, as one that waits on nobody; handed back, on terms a fix may run beside or not; or out, with the Go, working or another Signal on it.
+export type DraftPlace =
+	| { readonly kind: 'inLine' }
+	| { readonly kind: 'handedBack'; readonly back: HandedBack }
+	| { readonly kind: 'leftAlone'; readonly why: string }
+	| { readonly kind: 'out' };
+
+// The one rule for which drafts a Conflict fix counts, by the Feature's Signals and its Logbook on this machine, which is read only for a Feature that was handed back: the pass (src/queue.ts) and `nightjar ui` both go by it. Whether the Feature is open and the person's is the caller's to know.
+export function draftPlace(
+	signals: readonly Signal[],
+	logbook: () => readonly LogbookEntry[]
+): DraftPlace {
+	if (featureSignals(signals).length === 0) return { kind: 'inLine' };
+	const signal = handedSignal(signals);
+	if (signal === null) return { kind: 'out' };
+	const handed = handedDraftOf(logbook());
+	return handed.kind === 'leftAlone'
+		? handed
+		: { kind: 'handedBack', back: { signal, ...handed.back } };
 }
 
 // The steps of a hand-back with those a Conflict fix added, in the order of every hand-back's steps. A Tripwire step takes in the added files, and an added file replaces the one of its name, as its content is the newer.
