@@ -20,25 +20,11 @@
 	.side-pick { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; color: var(--ink); display: block; flex: 0 1 auto; font: inherit; font-size: var(--text-sm); height: 28px; max-width: 12rem; min-width: 0; padding: 0 var(--space-1_5); }
 	.side-pick:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 }
-/* the bar keeps the views it has room for, the first ones first, and a narrow one leaves the repos to More; More marks itself while the view in view is one it left out */
+/* the bar keeps the views it has room for, the first ones first, and a narrow one leaves the repos to More; More marks itself while the view in view is one it left out. At 760px and below the bar is a phone's tab bar (app.css) */
 @media (max-width: 900px) {
 	.side-pick { display: none; }
 	.side-quick li:nth-child(n + 6) { display: none; }
 	.side:has(.side-quick li:nth-child(n + 6) [aria-current="page"]) .side-menu { border-color: var(--ink); font-weight: 600; }
-}
-/* each width is where that many views, with a two-figure count on Today, still end before More, so a press on one never lands on More */
-@media (max-width: 679px) {
-	.side-quick li:nth-child(n + 4) { display: none; }
-	.side:has(.side-quick li:nth-child(n + 4) [aria-current="page"]) .side-menu { border-color: var(--ink); font-weight: 600; }
-}
-/* a phone's bar holds two, a narrow one the first */
-@media (max-width: 479px) {
-	.side-quick li:nth-child(n + 3) { display: none; }
-	.side:has(.side-quick li:nth-child(n + 3) [aria-current="page"]) .side-menu { border-color: var(--ink); font-weight: 600; }
-}
-@media (max-width: 399px) {
-	.side-quick li:nth-child(n + 2) { display: none; }
-	.side:has(.side-quick li:nth-child(n + 2) [aria-current="page"]) .side-menu { border-color: var(--ink); font-weight: 600; }
 }
 /* Dusk 2's words are wider, so its bar gives each view up sooner */
 @media (max-width: 1039px) {
@@ -48,18 +34,6 @@
 @media (max-width: 819px) {
 	[data-look="dusk2"] .side-quick li:nth-child(n + 4) { display: none; }
 	[data-look="dusk2"] .side:has(.side-quick li:nth-child(n + 4) [aria-current="page"]) .side-menu { border-color: var(--ink); font-weight: 600; }
-}
-@media (max-width: 549px) {
-	[data-look="dusk2"] .side-quick li:nth-child(n + 3) { display: none; }
-	[data-look="dusk2"] .side:has(.side-quick li:nth-child(n + 3) [aria-current="page"]) .side-menu { border-color: var(--ink); font-weight: 600; }
-}
-@media (max-width: 459px) {
-	[data-look="dusk2"] .side-quick li:nth-child(n + 2) { display: none; }
-	[data-look="dusk2"] .side:has(.side-quick li:nth-child(n + 2) [aria-current="page"]) .side-menu { border-color: var(--ink); font-weight: 600; }
-}
-/* and on the narrowest phones its mark gives its word's room to Today, as the Handbook's does */
-@media (max-width: 359px) {
-	[data-look="dusk2"] .side:has(.side-quick) .mark { font-size: 0; gap: 0; }
 }
 /* the Handbook's sidebar in the top bar: the head's links join its row, then Search and the Contents, a button naming the open Article that opens them as a sheet under it */
 @media (max-width: 1099px) {

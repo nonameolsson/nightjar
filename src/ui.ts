@@ -486,6 +486,7 @@ import {
 	handbookPage as handbookContent,
 	howBox,
 	howButton,
+	sheetClose,
 	causeHelp,
 	type HowPlace
 } from './ui-handbook.js';
@@ -711,6 +712,9 @@ function accountsHtml(root: string, { status, pool }: FactoryView): Html {
 	return joinHtml(words.map((w) => html` <span class="account">${escape(w)}</span>`));
 }
 
+// On a phone the run header holds the view, the repo and the run's state, and this button shows the rest of it: the accounts, the next poll and when each read was made (src/browser/phone.ts, src/styles/app.css). A wide window shows them all and has no button.
+const FACTS_BUTTON = html` <button type="button" class="facts-open" aria-expanded="false"><span class="sr">Run details</span></button>`;
+
 function header(
 	root: string,
 	repo: string,
@@ -732,7 +736,7 @@ function header(
 				: pause !== null && running(view) && held === null
 					? html` <span class="pausewhy">${escape(pause.why)}</span>${pause.until === null ? html`` : html` <span>until <time datetime="${escape(pause.until)}">${escape(localTime(new Date(pause.until), now))}</time></span>`}`
 					: html``;
-	return html`<header><h1>${VIEW_HEADS}</h1> <span class="repo">${escape(repo)}</span> <span class="state"${held === null ? '' : ' data-yours'}>${runState(view)}</span>${poll}${accountsHtml(root, view)}<span class="reads">${trackerRead(tracker)}${pullsRead(code)}</span>${HOW_BUTTONS}</header>${heldHtml(held, held === 'dailyLimit' ? alsoPaused(view, now) : '')}`;
+	return html`<header><h1>${VIEW_HEADS}</h1> <span class="repo">${escape(repo)}</span> <span class="state"${held === null ? '' : ' data-yours'}>${runState(view)}</span>${FACTS_BUTTON}${poll}${accountsHtml(root, view)}<span class="reads">${trackerRead(tracker)}${pullsRead(code)}</span>${HOW_BUTTONS}</header>${heldHtml(held, held === 'dailyLimit' ? alsoPaused(view, now) : '')}`;
 }
 
 // What holds a run until the person acts: off or stopped builds nothing until they start it, and a Pause on the Daily limit starts nothing new before tomorrow unless they raise it. A Pause on a Usage limit or a Rate limit goes on by itself, so it is not theirs.
@@ -5531,7 +5535,7 @@ function sidebar(links: Links, place: Place, counts: SideCounts): Html {
 	]);
 	const factory = html`<ul aria-label="To try"><li><a class="side-factory" href="${FACTORY_PATH}">Try the factory</a></li></ul>`;
 	const foot = html`<div class="side-foot">${factory}${out === '' ? html`` : html`<ul aria-label="Elsewhere">${out}</ul>`}${SWITCHES}${runSlot(counts)}</div>`;
-	return html`<nav class="side" aria-label="Views and pages"><p class="mark">nightjar</p><ul class="side-quick" aria-label="Main views">${joinHtml(views)}</ul>${repos.pick}<button type="button" class="side-menu" popovertarget="side-in">More</button><div class="side-in" id="side-in" popover><ul id="views" aria-label="Views">${joinHtml(views)}</ul>${repos.list}<ul class="side-pages" aria-label="Pages"><li><a href="${WORKFLOWS_PATH}"${place === 'workflows' ? ' aria-current="page"' : ''}>Workflows</a></li><li><a href="${CHANGELOG_PATH}" data-running="${escape(RUNNING)}"${place === 'changelog' ? ' aria-current="page"' : ''}>Changelog${NEW_MARK}</a></li><li><a href="${SETTINGS_PATH}"${place === 'settings' ? ' aria-current="page"' : ''}>Settings</a></li></ul>${foot}</div></nav>`;
+	return html`<nav class="side" aria-label="Views and pages"><p class="mark">nightjar</p><ul class="side-quick" aria-label="Main views">${joinHtml(views)}</ul>${repos.pick}<button type="button" class="side-menu" popovertarget="side-in">More</button><div class="side-in" id="side-in" popover>${sheetClose('side-in')}<p class="sheet-title">More</p><ul id="views" aria-label="Views">${joinHtml(views)}</ul>${repos.list}<ul class="side-pages" aria-label="Pages"><li><a href="${WORKFLOWS_PATH}"${place === 'workflows' ? ' aria-current="page"' : ''}>Workflows</a></li><li><a href="${CHANGELOG_PATH}" data-running="${escape(RUNNING)}"${place === 'changelog' ? ' aria-current="page"' : ''}>Changelog${NEW_MARK}</a></li><li><a href="${SETTINGS_PATH}"${place === 'settings' ? ' aria-current="page"' : ''}>Settings</a></li></ul>${foot}</div></nav>`;
 }
 
 // Each view's name in the run header, its icon on a wash of its hue, as the sidebar's current entry is; the page shows the open view's (src/ui-style.ts), which is then the page's one heading, with the repo beside it
@@ -5556,7 +5560,7 @@ const PAGE = (panels: Html, links: Links, counts: SideCounts) => {
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 ${APP_HEAD}
 <title>nightjar</title>
 ${PAGE_STYLE_LINK}
@@ -5576,6 +5580,7 @@ ${scriptElement(FEATURE_SCRIPT)}
 ${scriptElement(GLANCE_SCRIPT)}
 ${scriptElement(WHATS_NEW_SCRIPT)}
 ${scriptElement(SCROLLERS_SCRIPT)}
+${scriptElement(PHONE_SCRIPT)}
 </body>
 </html>
 `;
@@ -5633,8 +5638,10 @@ export const WHATS_NEW_SCRIPT = joinScripts(
 	serverValues(VERSION_FUNCTIONS),
 	browserScript('whats-new')
 );
+// What makes a phone's page feel like an app: sheets a swipe puts away, tabs that keep their place, and the run header's details (src/browser/phone.ts)
+const PHONE_SCRIPT = browserScript('phone');
 // Every page of its own runs this first: its region leaves the tab order when the whole page scrolls, a copy button copies, and What's new marks the Changelog.
-const SHELL_SCRIPT = joinScripts(browserScript('shell'), WHATS_NEW_SCRIPT);
+const SHELL_SCRIPT = joinScripts(browserScript('shell'), WHATS_NEW_SCRIPT, PHONE_SCRIPT);
 // the Handbook's sidebar: its Contents as a sheet on a narrow window, the open Article and the section being read marked, and its filter (src/browser/handbook.ts)
 const HANDBOOK_SCRIPT = browserScript('handbook');
 // a term's definition beside the word, where an Article links one (src/browser/term-popover.ts, ADR 0053)
@@ -5685,7 +5692,7 @@ function shell(
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 ${APP_HEAD}
 <title>${escape(title)}</title>
 ${PAGE_STYLE_LINK}

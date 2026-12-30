@@ -53,7 +53,7 @@
 	/* a Standing's head in the Table folds its rows, a 44px target as the rest of the page's (Laws of UX: Fitts's Law) */
 	.table .gfold { min-height: 44px; }
 }
-@media (max-height: 480px), (max-width: 400px) {
+@media (max-height: 480px), (max-width: 760px) {
 	body { height: auto; overflow: visible; }
 	#scroll { overflow: visible; }
 	/* the page scrolls whole, but its bar stays: the main views, More and the Handbook's Contents and Search are always a press away */

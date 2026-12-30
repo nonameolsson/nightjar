@@ -1,6 +1,6 @@
 // a page without the element gets a detached stand-in, so the rest of the script still runs
 const scroller = document.getElementById('scroll') ?? document.createElement('div');
-const flow = matchMedia('(max-height: 480px), (max-width: 400px)');
+const flow = matchMedia('(max-height: 480px), (max-width: 760px)');
 const place = () => {
 	scroller.tabIndex = flow.matches ? -1 : 0;
 };

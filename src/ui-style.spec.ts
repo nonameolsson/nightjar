@@ -27,6 +27,9 @@ import { VIEWS } from './ui-views.js';
 import { lookAnswer } from './ui-look.js';
 import { SHEETS, STYLE } from './ui-style.js';
 
+// a phone's shell, which has sizes and sheets of its own (ADR 0080)
+const APP = readFileSync(new URL('./styles/app.css', import.meta.url), 'utf8');
+
 // A `display` rule on a `tr` can outrank `tr[hidden] { display: none; }` and bring back a filtered row.
 function rowDisplayFaults(css: string): string[] {
 	const faults: string[] = [];
@@ -326,9 +329,9 @@ describe('the page stylesheet', () => {
 		expect(STYLE).not.toContain('#themes');
 	});
 
-	it('keeps the mark in the sidebar of every page at every width', () => {
+	it('keeps the mark in the sidebar of every page at every width but a phone’s, whose tab bar has no room for it', () => {
 		expect(STYLE).toMatch(/^\.mark \{/m);
-		expect(STYLE).not.toMatch(/\.mark[^{]*\{[^}]*display: none/);
+		expect(STYLE.replace(APP, '')).not.toMatch(/\.mark[^{]*\{[^}]*display: none/);
 	});
 
 	it('keeps the trail to one line, its second part ellipsized in a block box (a flex box drops text-overflow), and the rest unshrunk', () => {
@@ -1353,6 +1356,60 @@ describe('the page stylesheet', () => {
 		expect(STYLE).not.toContain('view-transition');
 	});
 
+	it('makes a phone’s page an app: a tab bar at the foot, a bar held at the top, sheets that rise from the foot, and what sticks to the foot standing on the tab bar', () => {
+		const phone = APP.split('@media (max-width: 760px) {')[1]?.split('\n}')[0] ?? '';
+		const bar = '.side:has(.side-quick):not(.hb-side)';
+		expect(phone).toContain(`${bar} { --tab-ask`);
+		expect(phone.split('\n').find((l) => l.includes(`${bar} { --tab-ask`))).toMatch(
+			/grid-template-columns: repeat\(5, minmax\(0, 1fr\)\); inset: auto 0 0;[^}]*env\(safe-area-inset-bottom\); position: fixed;/
+		);
+		// four places and More; the other three views are in its sheet, where the four are not listed again
+		for (const v of ['table', 'overview', 'survey'])
+			expect(phone).toMatch(
+				new RegExp(
+					`ul\\.side-quick > li:has\\([^)]*\\[data-view="${v}"\\][^{]*\\{ display: none; \\}`
+				)
+			);
+		for (const v of ['today', 'board', 'fleet', 'measures'])
+			expect(phone).toMatch(
+				new RegExp(
+					`\\.side-in #views li:has\\([^)]*\\[data-view="${v}"\\][^{]*\\{ display: none; \\}`
+				)
+			);
+		expect(phone).toMatch(/#top header \{[^}]*position: sticky; top: 0;/);
+		// a read that failed is said with the details closed
+		expect(phone).toContain('.reads:not(:has(.stale))');
+		expect(phone).toMatch(/#feature, \.how, \.side-in\[popover\][^{]*\{[^}]*inset: auto 0 0;/);
+		expect(phone).toContain(':is(.set-save, .tx-follow) { bottom: var(--dock, 0px); }');
+		// the drawer's content is emptied 200ms after it closes (src/browser/feature.ts), so its sheet is gone by then
+		const out = Number(/\t#feature \{[^}]*transition: transform (\d+)ms/.exec(phone)?.[1]);
+		expect(out).toBeLessThanOrEqual(200);
+		// a wide window has no button for the run's details, as it shows them
+		expect(STYLE).toMatch(/^\.facts-open, \.sheet-close, \.sheet-title \{ display: none; \}$/m);
+	});
+
+	it('gives a short phone window its room back: the bar at the top scrolls away and the tab bar is 44px', () => {
+		const short = /@media \(max-width: 760px\) and \(max-height: 480px\) \{\n[\s\S]*?\n\}/.exec(
+			STYLE
+		)?.[0];
+		expect(short).toContain('--dock: calc(44px + env(safe-area-inset-bottom));');
+		expect(short).toContain('#top header, .pagebar:has(.trail, .pagebar-do) { position: static; }');
+	});
+
+	it('keeps a link’s touch area clear and the open tab’s icon drawn in a forced palette', () => {
+		const forced = /the icons and the marks[^\n]*\n([^\n]*)/.exec(STYLE)?.[1] ?? '';
+		// an id's ::after is a finger's reach (src/styles/touch.css), so painting every link's hides the id
+		expect(forced).toContain('.side-menu::before');
+		expect(forced).not.toMatch(/, a\.ext::(?:before|after)/);
+		expect(STYLE).toContain('background-color: var(--tab-open, CanvasText) !important;');
+	});
+
+	it('writes a running Session’s chip in the pen’s own ink in Dusk 2', () => {
+		expect(STYLE).toContain(
+			'[data-look="dusk2"] header span.state[role="status"] { color: var(--on-pen); }'
+		);
+	});
+
 	it("draws Today's lists as flat rows, Linear's way: no box round a list, each row split from the next by a Hairline", () => {
 		expect(STYLE).toContain('.causes:has(.yrow) { margin-top: var(--space-3); padding: 0; }');
 		expect(STYLE).toMatch(
@@ -1548,7 +1605,7 @@ describe('the page stylesheet', () => {
 
 	it('spaces by the --space steps and sizes type by the --text steps, which DESIGN.md lists (ADR 0052)', () => {
 		// Dusk 2 sets the same steps to sizes of its own on one line, so each scale is read from its own sheets
-		const quiet = STYLE.replace(DUSK2, '');
+		const quiet = STYLE.replace(DUSK2, '').replace(APP, '');
 		const own = DUSK2.split('\n').find((l) => l.startsWith(`${DUSK2_LIGHT} { --space-`)) ?? '';
 		const scale = (name: string, css = quiet): Record<string, string> =>
 			Object.fromEntries(
@@ -1572,6 +1629,7 @@ describe('the page stylesheet', () => {
 				.filter((px) => !['1px', '3px', '-3px'].includes(px));
 		const literals = literalsIn(quiet);
 		expect(literalsIn(DUSK2)).toEqual([]);
+		expect(literalsIn(APP)).toEqual([]);
 		const onScale = Object.values(space);
 		expect(literals.filter((px) => onScale.includes(px.replace('-', '')))).toEqual([]);
 		// the values off the scale the page held when the scale came in: each count may only fall, so lower it when a rule moves onto a step
@@ -1613,6 +1671,9 @@ describe('the page stylesheet', () => {
 		expect(Object.keys(scale('text', own)).sort()).toEqual(Object.keys(scale('text')).sort());
 		expect(listed('spacing-dusk2')).toEqual(scale('space', own));
 		expect(listed('type-scale-dusk2')).toEqual(scale('text', own));
+		// a phone's larger type is the same steps, for the two looks that are not Dusk 2
+		const phone = APP.split('\n').find((l) => l.includes('{ --text-2xs')) ?? '';
+		expect(listed('type-scale-phone')).toEqual(scale('text', phone));
 	});
 
 	it('stacks a Fleet line where its shelf, not the window, is too narrow for the columns, and gives a Survey card no more than its column', () => {
