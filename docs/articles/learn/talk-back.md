@@ -82,7 +82,7 @@ Its caps are in [Limits](../limits.md#every-limit-its-default-and-its-key).
 <summary>What a Conflict fix leaves behind</summary>
 
 - Its merge commit carries a `Factory-Conflicts` trailer.
-- The draft's body records each Conflict fix under **Conflicts**.
+- The draft's Build fold records each Conflict fix under **Conflicts**.
 - A Conflict fix that failed is kept on the branch's `-attempt-conflicts` side branch.
 - No Review runs after it. Your check holds the result, and the Pull checks on the merge commit go to a Pull-check fix.
 - It starts a fresh Session, not the one of the latest commit: that one knows nothing of the base's changes, which are what the conflicts are about.

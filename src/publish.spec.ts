@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { NightjarDraft } from './code-host.js';
+import { withConflictFix } from './conflicts-section.js';
+import { costPart, foldOf } from './draft-folds.js';
 import {
 	markPublished,
 	NO_CHECKS_WAIT_MS,
@@ -39,6 +41,21 @@ describe('the publish mark in a pull request body', () => {
 			null
 		);
 		expect(publishMarkOf('')).toBe(null);
+	});
+
+	it('reads the same after the folds, once a fix after the build added its record to one', () => {
+		const mark = { complete: true, approved: true, tripwire: false };
+		const fold = foldOf('build', 'Build: 1 Ticket', ['## Built', costPart([])]) ?? 'no fold';
+		const body = withConflictFix(`Built.\n\n${fold}\n\n${publishMark(mark)}`, {
+			round: 1,
+			outcome: 'fixed',
+			summary: 'Kept both.',
+			files: [],
+			usd: 1
+		});
+		expect(publishMarkOf(body)).toEqual(mark);
+		expect(publishMarkOf(withIncompleteMark(body))).toEqual({ ...mark, complete: false });
+		expect(publishedByNightjar(markPublished(body))).toBe(true);
 	});
 
 	it('still reads once later sections are added after it', () => {

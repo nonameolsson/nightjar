@@ -103,6 +103,8 @@ After the last Ticket, the [Review](the-review.md) reads the whole change before
 
 Then Nightjar pushes the branch and opens one **draft pull request** on your Code host. The branch is named `factory/<id>-<title>`, which `factory.json`'s [`branchPrefix`](../reference/factory-json.md#branchprefix) changes. It holds one commit per Ticket.
 
+Its description opens with why the build ended and, for a green build, what the Review came to. Then comes what asks something of you: [Your move](../pull-request.md#your-move), the choices to check, and anything red, waiting or open. The records are in three folds at the end, **Tests**, **Review** and **Build**, and each title gives the result. What each part holds: [Read the body](../pull-request.md#read-the-body).
+
 The pull request stays a draft, unless you turn on `factory.json`'s [`publish`](../reference/factory-json.md#publish). Nightjar never merges it. You read it, and you merge it.
 
 Merging it closes your Tickets. On GitHub each built Ticket is listed as `Closes #N`. Once every Ticket is built and the check passes, the Feature is listed too, so it closes with its Tickets. A draft that holds only some of the Tickets leaves the Feature open.

@@ -7,7 +7,7 @@ A person asks why a Feature's build went wrong, often from a screenshot of `nigh
 From GitHub (`gh api`, see `issue-tracker.md`):
 
 - **The Status note**: Nightjar's one comment on the Feature, with its state, Tickets and earlier runs.
-- **The draft pull request's body**: Built, Waiting, Review, Tripwires, Conflicts, Cost, and the `nightjar-publish` mark (`complete`, `approved`, `tripwire`).
+- **The draft pull request's body**: why it ended, what is red, waiting or open, the Tests, Review and Build folds (Built, Tripwires, Conflicts, Pull checks and Cost are in the last), and the `nightjar-publish` mark (`complete`, `approved`, `tripwire`).
 - **The Feature's branch**, `factory/<id>-<slug>`: each commit's `Factory-` trailers say which Ticket, round or fix made it. Fetch it by name and compare it with `main`:
   - `git merge-base origin/<branch> origin/main`: the release it was cut from.
   - `git rev-list --count origin/<branch>..origin/main`: how far `main` has moved since.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { asClause, endedLine, withEndedLine } from './ended-line.js';
+import { asClause, cameTo, endedLine, withEndedLine } from './ended-line.js';
 import { headline, STATE_WORDS, statusNoteText } from './status-note.js';
 
 const BODY = 'Nightjar built all of #1 One.\n\n## Built';
@@ -35,6 +35,12 @@ describe('endedLine', () => {
 	it('opens with no state word', () => {
 		const line = endedLine('abc1234', 'it built 2 of 2 Tickets, and the check passed.');
 		for (const word of Object.values(STATE_WORDS)) expect(line).not.toContain(`**${word}**`);
+	});
+
+	it('says what the Review came to: an approval, a request for changes, or that it did not finish', () => {
+		expect(cameTo({ verdict: 'approve' })).toBe('the Review approved it');
+		expect(cameTo({ verdict: 'changes' })).toBe('the Review asked for changes');
+		expect(cameTo(null)).toBe('the Review did not finish');
 	});
 
 	it('reads a sentence whose subject is Nightjar as a clause', () => {

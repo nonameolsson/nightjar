@@ -15,7 +15,7 @@ So Nightjar asks a few questions before it trusts the check's answer:
 
 A test can fail once and pass the next time, with no change to the code. That is a flaky test, and it is not the Feature's fault.
 
-So before the first fix round, Nightjar looks at the failing tests. When none is in a file the Feature's branch changed, it runs the check once more, on the same commit: a **Flake re-run**. Green, the tests were flaky. No fix round is spent, the [Logbook](watching.md#the-logbook-what-nightjar-did) records it, and the draft lists the flaky tests.
+So before the first fix round, Nightjar looks at the failing tests. When none is in a file the Feature's branch changed, it runs the check once more, on the same commit: a **Flake re-run**. Green, the tests were flaky. No fix round is spent, the [Logbook](watching.md#the-logbook-what-nightjar-did) records it, and the draft's Tests fold lists the flaky tests.
 
 Red again, Nightjar goes on to ask the base.
 
@@ -53,7 +53,7 @@ So a red test in a file the Feature changed gets fix rounds, however red the bas
 
 An excused test still holds the Feature: it is not complete while the base is red. When its build ends with Base failures:
 
-- the draft pull request gets a **Red on the base too** section, with the excused tests and the base commit;
+- the draft pull request's Build fold gets a **Red on the base too** section, with the excused tests and the base commit, and Your move links it;
 - the Status note says the Feature is built, and the check is red on the base too;
 - it is not handed back to you, and its Review runs as for any built Feature;
 - it is never [Published](talk-back.md#publish-out-of-draft), though you can still merge it.
@@ -80,13 +80,13 @@ Each test file comes out with one of three verdicts:
 - **not proven**: it passes on the base. It passes without the change, so it shows nothing of it.
 - **not run**: Nightjar could not judge it, such as a file that did not load. It is never counted as proof.
 
-The draft gets a **Proof** section that lists each test file and its verdict. Without [`tests`](../reference/factory-json.md#tests), there is no Proof run. The steps: [Proof](../proof.md).
+The draft's Tests fold has a **Proof** section that lists each test file and its verdict. A file not proven that no Session gave a reason for stays in view instead, under **Tests not proven**. Without [`tests`](../reference/factory-json.md#tests), there is no Proof run. The steps: [Proof](../proof.md).
 
 ## A Proof round: make the test prove something
 
 A test file not proven is worth one more try. So Nightjar resumes the Ticket's Session in a **Proof round**: these tests pass without your change, so make them fail without it, or say why they cannot.
 
-After a round that changed files, your check runs, with its fix rounds, and then the Proof run once more. A file still not proven keeps the Session's reason in the draft. A good reason exists: a test of behaviour the base already has, say.
+After a round that changed files, your check runs, with its fix rounds, and then the Proof run once more. A file still not proven keeps the Session's reason beside it, in the Tests fold. A good reason exists: a test of behaviour the base already has, say.
 
 Proof never stops a build. A Proof round that fails is undone, and the Ticket keeps its green work from before the round. It changes no Signal.
 
@@ -103,7 +103,7 @@ Proof never stops a build. A Proof round that fails is undone, and the Ticket ke
 
 A criterion can look met on tests that prove nothing. Proof tells the [Review](the-review.md) when that is so.
 
-When the repo has [`tests`](../reference/factory-json.md#tests), each Ticket's Session names the acceptance criterion each of its test files shows. The draft's Proof section shows it beside the file. Then, when Spec calls a criterion `met`, but every test that names it is not proven, the criterion counts as `unverified`. As the [verdict](the-review.md#the-verdict-nightjar-decides-not-the-model) goes, that is an `agent` issue, and a Review round adds a test that shows it.
+When the repo has [`tests`](../reference/factory-json.md#tests), each Ticket's Session names the acceptance criterion each of its test files shows. The draft shows it beside the file. Then, when Spec calls a criterion `met`, but every test that names it is not proven, the criterion counts as `unverified`. As the [verdict](the-review.md#the-verdict-nightjar-decides-not-the-model) goes, that is an `agent` issue, and a Review round adds a test that shows it.
 
 A criterion with a proven test, or with no test that names it, adds no issue.
 
@@ -120,7 +120,7 @@ A **Tripwire** is a change no Ticket asked for to what judges the branch. Two th
 
 Nightjar's own code looks for them on every push. No Session decides it, so nothing in the diff can talk Nightjar out of one.
 
-A Tripwire refuses nothing. The push goes up, the Review runs, and the draft lists each Tripwire. Then the Feature gets [needs a person](signals-and-the-go.md#needs-info-and-needs-a-person-nightjar-hands-it-back), with the Cause **Tripwire** ([Five families](the-cause.md#five-families-what-kind-of-move)). The draft is never Published while one holds.
+A Tripwire refuses nothing. The push goes up, the Review runs, and the draft's Your move has a line for each Tripwire, with the full list in its Build fold. Then the Feature gets [needs a person](signals-and-the-go.md#needs-info-and-needs-a-person-nightjar-hands-it-back), with the Cause **Tripwire** ([Five families](the-cause.md#five-families-what-kind-of-move)). The draft is never Published while one holds.
 
 A Ticket or the Feature that names the file lifts its Tripwire. Every guarded file, and the ways to lift one: [Tripwires](../pull-request.md#tripwires). Why it was built this way: [ADR 0050](../../adr/0050-a-tripwire-holds-a-feature-for-a-person.md).
 

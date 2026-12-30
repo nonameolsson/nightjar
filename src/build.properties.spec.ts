@@ -37,9 +37,9 @@ const script = fc.record({
 const each = (problems: Iterable<string>) => [...new Set(problems)].sort();
 const problemsOf = (issues: readonly ReviewIssue[] = []) => each(issues.map((i) => i.problem));
 
-// the problems a section of the draft's Review lists, one a line
+// the problems a section of the draft on its Review lists, one a line, whatever the level of its heading
 const listed = (body: string, heading: string): string[] => {
-	const from = body.indexOf(`### ${heading}\n`);
+	const from = body.indexOf(`## ${heading}\n`);
 	if (from === -1) return [];
 	const section = body.slice(from + 4).split(/\n###? |\n<details>/)[0] ?? '';
 	return section.match(/Problem \d\./g) ?? [];
@@ -115,7 +115,7 @@ describe('the Review rounds of a build', () => {
 					const body = world.host.pulls[0]?.body ?? '';
 					const open = problemsOf(held.at(-1));
 					expect(listed(body, 'Also noticed').sort()).toEqual(each(noticed));
-					expect(each(listed(body, 'Still open'))).toEqual(open);
+					expect(each(listed(body, 'Review issues still open'))).toEqual(open);
 					expect(publishMarkOf(body)?.approved).toBe(open.length === 0);
 					const page = noticedOf(
 						reviewOf(passesOf(world.logbook.read('1') ?? []), { handed: null, live: null })

@@ -1,6 +1,6 @@
 // Tripwires (GLOSSARY.md, docs/adr/0050): a change no Ticket or the Feature asked for to a guarded file or pattern, found here by Nightjar's code and never by a Session. It refuses nothing; the build hands the Feature to a person and Publish leaves the draft while one holds. Pure: the build reads the branch and the Logbook and passes them in.
 import { posix } from 'node:path';
-import { costStart } from './build-cost.js';
+import { withBuildSection } from './draft-folds.js';
 import { termLink } from './footer.js';
 import { guardedPattern } from './guarded-lines.js';
 import type { LogbookEntry } from './logbook.js';
@@ -202,16 +202,13 @@ export function tripwireLine(t: Tripwire): string {
 // The draft's `## Tripwires` section, to its next heading or hidden mark.
 const SECTION = /\n\n## Tripwires\n\n[\s\S]*?(?=\n\n## |\n\n<!--|$)/;
 
-// The body of a draft a round pushed to, with the Tripwires that round found: its `## Tripwires` section made or replaced, before the Cost section when it is new, and the Publish mark saying one holds. A round that finds none leaves the body as it is.
+// The body of a draft a round pushed to, with the Tripwires that round found: its `## Tripwires` section made, in the Build fold, or replaced, and the Publish mark saying one holds. A round that finds none leaves the body as it is.
 export function withTripwires(body: string, found: readonly Tripwire[]): string {
 	const section = tripwiresSection(found);
 	if (section === null) return body;
-	const cost = costStart(body);
 	const placed = SECTION.test(body)
 		? body.replace(SECTION, () => `\n\n${section}`)
-		: cost < 0
-			? `${body}\n\n${section}`
-			: `${body.slice(0, cost)}\n\n${section}${body.slice(cost)}`;
+		: withBuildSection(body, section);
 	return withTripwireMark(placed, true);
 }
 

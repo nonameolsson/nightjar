@@ -1,6 +1,12 @@
 // What a draft pull request body says a green check passed on: the flaky tests and the Base failures. A build writes the sections, and a revisit pass's pushed fix adds to them.
 import type { BaseFailures } from './base-run.js';
-import { costStart } from './build-cost.js';
+import {
+	hasBuildFold,
+	withBuildSection,
+	withFlakyCount,
+	withOnBaseCount,
+	withTestsSection
+} from './draft-folds.js';
 import { withIncompleteMark } from './publish.js';
 import type { ItemId } from './tracker.js';
 
@@ -65,24 +71,24 @@ function listsOf(section: string): BaseFailures[] {
 	});
 }
 
-// `section` put before the first of `before` that the body has, else at its end.
-function inserted(body: string, section: string, before: readonly number[]): string {
-	const at = before.find((i) => i >= 0);
-	return at === undefined
-		? `${body}\n\n${section}`
-		: `${body.slice(0, at)}\n\n${section}${body.slice(at)}`;
+// The body with a new section on flaky tests: in its Tests fold, or in a body written before the folds, ahead of the Base failures, as a build listed them.
+function withFlakeSection(body: string, section: string): string {
+	if (hasBuildFold(body)) return withTestsSection(body, section);
+	const onBase = body.indexOf('\n\n## Red on the base too\n');
+	return onBase < 0
+		? withBuildSection(body, section)
+		: `${body.slice(0, onBase)}\n\n${section}${body.slice(onBase)}`;
 }
 
 function withFlaky(body: string, check: string, tests: readonly string[]): string {
 	const flaky = [{ ticket: null, tests }];
 	// no Ticket is named, so nothing is referred to
 	const ref = (id: ItemId) => id;
-	if (FLAKE.test(body)) return body.replace(FLAKE, (had) => `${had}\n${flakeLines(flaky, ref)}`);
-	// a build lists the flaky tests ahead of the Base failures
-	return inserted(body, flakeSection(check, flaky, ref), [
-		body.indexOf('\n\n## Red on the base too\n'),
-		costStart(body)
-	]);
+	const listed = FLAKE.test(body)
+		? body.replace(FLAKE, (had) => `${had}\n${flakeLines(flaky, ref)}`)
+		: withFlakeSection(body, flakeSection(check, flaky, ref));
+	const section = FLAKE.exec(listed)?.[0] ?? '';
+	return withFlakyCount(listed, section.split('\n  - ').length - 1);
 }
 
 function withOnBase(body: string, check: string, base: BaseFailures): string {
@@ -95,12 +101,15 @@ function withOnBase(body: string, check: string, base: BaseFailures): string {
 		check,
 		[...lists].map(([commit, tests]) => ({ commit, tests: [...tests] }))
 	);
-	return had === undefined
-		? inserted(body, section, [costStart(body)])
-		: body.replace(had, () => section);
+	const listed =
+		had === undefined ? withBuildSection(body, section) : body.replace(had, () => section);
+	return withOnBaseCount(
+		listed,
+		[...lists.values()].reduce((n, tests) => n + tests.size, 0)
+	);
 }
 
-// The body with what a pushed fix's check passed on added to its sections, each made before the Cost section when the body has none yet. Base failures also mark the pull request not complete; a check that passed cleanly leaves the body as it is.
+// The body with what a pushed fix's check passed on added to its sections, each made when the body has none yet: the flaky tests in the Tests fold, the Base failures in the Build fold, and each counted in its fold's title. Base failures also mark the pull request not complete; a check that passed cleanly leaves the body as it is.
 export function withPassedOn(body: string, check: string, passed: PassedOn): string {
 	if (passed.flaky === undefined && passed.base === undefined) return body;
 	// a body a person saved on the Code host's page has CRLF line ends, which no section is found in

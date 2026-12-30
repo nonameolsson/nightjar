@@ -56,7 +56,7 @@ Every Step costs money on every Feature, so take only the ones you need. Don't m
 
 ## `bug`: prove it, then fix it
 
-The agent writes a test that shows the bug and sees it fail. Then it fixes the code and sees the test pass. The draft names the test under "Test that shows the bug".
+The agent writes a test that shows the bug and sees it fail. Then it fixes the code and sees the test pass. The draft's Tests fold names the test under "Test that shows the bug".
 
 The whole entry, from [`bug.json`](../../templates/workflows/bug.json):
 

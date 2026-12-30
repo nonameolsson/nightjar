@@ -14,24 +14,40 @@ With several drafts open, one merge can give the others conflicts. The Board of 
 
 ## Read the body
 
-Start with **Your move**, what the build left for you to do. Then read **Check these choices**, where the agent guessed. The body has these parts, in order:
+What you can see at once is what asks something of you. The rest is a record, in three folds at the end. A part with nothing to say is left out, so a small change has a short body.
 
-1. **Why the build ended**, in one line, and at which commit. The Status note on the Feature says where it stands now ([why the body does not](../adr/0049-the-pull-request-body-records-the-build-and-never-says-the-features-state.md)).
-2. **[Your move](#your-move)**, a box with what is left for you. There is none when the build left you nothing.
-3. **The summary**, a table: **Built** names the Tickets, **Check** says whether it passed, **Review** counts what it found, and **Cost** is an estimate.
-4. **Check these choices**, each Ticket's [Assumptions](learn/one-build.md#assumptions-where-the-agent-guessed).
-5. **Tests no Ticket asked to change**, each existing test the branch edits or deletes unasked. It stops nothing, so check that each one still tests what it did.
-6. **The Workflow**, when the Feature ran one: how each Step ended, and [what it left for you](workflows.md#see-what-a-step-left-for-you).
-7. **The Review**, when it is on: its last summary and the acceptance criteria, then up to three lists. The rest is folded under **Review history**.
-   - **Still open**: the issues left.
-   - **Also noticed**: [advisory issues](learn/the-review.md#the-review-after-a-round-checks-that-round), which nothing waits on.
-   - **Settled**: the issues you picked a Choice on.
-8. **[Tripwires](#tripwires)**, when there are any.
-9. **Cost**, folded, for each Ticket, Step and Review.
+Start with **Your move**, what the build left for you to do. Then read **Check these choices**, where the agent guessed. The parts in view, in order:
 
-A check that failed or could not run has a section of its own. A Conflict fix adds one named **Conflicts**. The first use of a term links to [Words](words.md).
+1. **Why the build ended**, in one line, and at which commit. When every Ticket is built and the check passed, it also says what the Review came to.
+2. **Your move**, [a box](#your-move) with what is left for you.
+3. **Check these choices**, each Ticket's [Assumptions](learn/one-build.md#assumptions-where-the-agent-guessed).
+4. **The check fails**, with the names of the failing tests, and the end of its output in a fold. A check that could not start is under **The check could not run**.
+5. **Waiting**, the Tickets not built, and what each waits on.
+6. **A note, not code**, when the Workflow wrote a note for you to read.
+7. **Review issues still open**, each issue the last Review left.
+8. **Tests not proven**, each test file that passes without the change too, when no Session said why ([Proof](proof.md#when-a-test-is-not-proven)).
 
-On Azure Repos, a description has no box and no folds. Your move is a plain quote there, and it always fits within the 4000 characters a description can hold.
+The body records the build. The Status note on the Feature says where it stands now ([why the body does not](../adr/0049-the-pull-request-body-records-the-build-and-never-says-the-features-state.md)).
+
+Then come the folds. Each title gives the result, such as "Review: approved after 2 Reviews, 9 of 9 criteria met", so open one only when you want its details:
+
+- **Tests**: what the build's tests show:
+  - the [Proof](proof.md) of each test file, a test that shows a bug, and flaky tests;
+  - **Tests no Ticket asked to change**, each existing test the branch edits or deletes unasked. It stops nothing, so check that each one still tests what it did.
+- **Review**: its last summary and the acceptance criteria, and what no longer asks anything of you:
+  - **Also noticed**: [advisory issues](learn/the-review.md#the-review-after-a-round-checks-that-round), which nothing waits on.
+  - **Settled**: the issues you picked a Choice on.
+  - **Review history**: each Review and round before the last.
+- **Build**: what was built, and how:
+  - the Tickets, and [how each Step ended](workflows.md#see-what-a-step-left-for-you);
+  - each Conflict fix, Pull-check fix and Feedback round;
+  - the Takes, the [Tripwires](#tripwires) in full, and the tests that are red on the base too;
+  - a pause, and the [Evidence](running-app.md);
+  - the cost, an estimate, for each Ticket, Step and Review.
+
+A fix that runs after the build adds its record and its cost to the Build fold, never above Your move. A link in the box may not open a closed fold, so its line names the fold too. The first use of a term links to [Words](words.md).
+
+On Azure Repos, a description has no box and no folds. Your move is a plain quote there, and it always fits within the 4000 characters a description can hold. Each fold's title is a line in bold above what it holds.
 
 ### Your move
 
@@ -49,7 +65,7 @@ The last line says how to hand the Feature back, such as "remove [`ready-for-hum
 
 ## Tripwires
 
-A Tripwire holds the Feature for you when its branch changes what judges it, and no Ticket asked for that ([why](learn/trusting-the-check.md#a-tripwire-the-branch-changed-what-judges-it)). The Feature gets [`ready-for-human`](reference/signals.md#ready-for-human), and the draft's **Tripwires** section lists each file or line.
+A Tripwire holds the Feature for you when its branch changes what judges it, and no Ticket asked for that ([why](learn/trusting-the-check.md#a-tripwire-the-branch-changed-what-judges-it)). The Feature gets [`ready-for-human`](reference/signals.md#ready-for-human), and Your move has a line for each file or added line. The draft's Build fold lists them in full, under **Tripwires**.
 
 **To lift one**, open the Feature's page in [`nightjar ui`](reference/cli.md#nightjar-ui), then its **To settle** tab and the Tripwire's step. Press a button for each file ([A Feature's page: its steps](feature-page.md#settle-its-steps)):
 
@@ -79,7 +95,7 @@ Without the page, you can also:
 
 A file that is the same as on the base branch now never trips one, even when the base got it after the branch was cut.
 
-Guard more files with [`tripwires`](configure.md#tripwires-guard-more-of-your-files). An edit to an existing test is never a Tripwire: it is listed under **Tests no Ticket asked to change**.
+Guard more files with [`tripwires`](configure.md#tripwires-guard-more-of-your-files). An edit to an existing test is never a Tripwire: the draft's Tests fold lists it under **Tests no Ticket asked to change**.
 
 ## A secret the Code host refuses
 

@@ -1,11 +1,11 @@
-// The opening of a draft pull request body, after its ended line (docs/adr/0049): the Your move box, one line for each thing the build left to a person and how to hand the Feature back, then the summary: the Feature's title and a table of what was built, the check, the Review and the cost. Each line names the action and links to the section of the body, or the Review thread, where the person acts; the full sections stay further down. Like the ended line, it describes the commit the build ended at, never the Feature's state now. Plain lists, no checkboxes: a rebuild rewrites the body, and a person's ticks would be lost.
+// The opening of a draft pull request body, after its ended line (docs/adr/0049): the Your move box, one line for each thing the build left to a person and how to hand the Feature back. Each line names the action and links to the section of the body, or the Review thread, where the person acts, and names the fold the section is in, as a link may not open a closed fold; the full sections stay further down. Like the ended line, it describes the commit the build ended at, never the Feature's state now. Plain lists, no checkboxes: a rebuild rewrites the body, and a person's ticks would be lost.
+import { hasBuildFold } from './draft-folds.js';
 import { termLink, withoutTermLinks } from './footer.js';
 import { bareLabel, type ReviewCriterion, type ReviewIssue } from './prompt.js';
-import type { ReviewSession } from './review-section.js';
+import { OPEN_ISSUES } from './review-section.js';
 import { NOTES_FOLDER } from './settings.js';
 import type { SignalNames } from './signals.js';
 import type { Tripwire } from './tripwires.js';
-import { dollars } from './view-text.js';
 
 // The box's first two lines: GitHub's alert, then its name.
 export const YOUR_MOVE = '> [!IMPORTANT]\n> **Your move**';
@@ -28,6 +28,10 @@ const section = (heading: string) =>
 		.toLowerCase()
 		.replaceAll(/[^\p{L}\p{N}\s_-]/gu, '')
 		.replaceAll(' ', '-')})`;
+
+// A section inside one of the body's folds, which the words name.
+const folded = (heading: string, fold: 'Build' | 'Review') =>
+	`${section(heading)} in the ${fold} fold`;
 
 // The most waiting Tickets a line names; more are counted.
 const MOST_NAMED = 3;
@@ -86,12 +90,13 @@ const linker = (before = ''): Once => {
 	};
 };
 
-function tripwireLine(t: Tripwire, once: Once): string {
+// `where`: the Tripwires section, as a link.
+function tripwireLine(t: Tripwire, where: string, once: Once): string {
 	const what =
 		t.kind === 'path'
 			? `the branch changed ${code(t.file)}, and no Ticket names it`
 			: `${code(`${t.file}:${String(t.line)}`)} added ${code(t.pattern)}, and no Ticket names the file`;
-	return `**${once('Tripwire')}**: ${what}; keep it or undo it (${section('Tripwires')}).`;
+	return `**${once('Tripwire')}**: ${what}; keep it or undo it (${where}).`;
 }
 
 function issueLine(p: PersonIssue, posted: string | undefined, once: Once): string {
@@ -105,7 +110,7 @@ function issueLine(p: PersonIssue, posted: string | undefined, once: Once): stri
 			? `[its thread](${p.url})`
 			: posted !== undefined
 				? `[the posted review](${posted})`
-				: section('Review');
+				: section(OPEN_ISSUES);
 	const choices = issue.choices ?? [];
 	const advised = choices.find((c) => c.recommended);
 	if (choices.length < 2 || advised === undefined)
@@ -134,9 +139,9 @@ function handBackLine(o: LeftToAPerson, once: Once): string {
 
 // The lines of the box, one for each thing the build left to a person, in the order a person acts on them: what holds the draft, the Review's calls, what the Workflow's Steps left, then what stopped the build.
 export function yourMoveLines(o: LeftToAPerson, once: Once = linker()): string[] {
-	const review = o.posted === undefined ? section('Review') : `[the posted review](${o.posted})`;
+	const review = o.posted === undefined ? section(OPEN_ISSUES) : `[the posted review](${o.posted})`;
 	const lines = [
-		...o.tripwires.map((t) => tripwireLine(t, once)),
+		...o.tripwires.map((t) => tripwireLine(t, folded('Tripwires', 'Build'), once)),
 		...o.issues.map((p) => issueLine(p, o.posted, once)),
 		...(o.unfixed > 0
 			? [
@@ -145,12 +150,12 @@ export function yourMoveLines(o: LeftToAPerson, once: Once = linker()): string[]
 			: []),
 		...o.unverified.map(
 			(c) =>
-				`Check by hand that #${String(c.ticket)} meets “${clause(c.criterion)}”: the Review could not verify it (${section('Review')}).`
+				`Check by hand that #${String(c.ticket)} meets “${clause(c.criterion)}”: the Review could not verify it (${folded('Review', 'Review')}).`
 		)
 	];
 	if (o.steps !== null)
 		lines.push(
-			`Look at ${plural(o.steps.left, 'item')} the ${once('Workflow')}'s ${once('Step', 'Steps')} left for you (${section(`Workflow ${code(o.steps.workflow)}`)}).`
+			`Look at ${plural(o.steps.left, 'item')} the ${once('Workflow')}'s ${once('Step', 'Steps')} left for you (${folded(`Workflow ${code(o.steps.workflow)}`, 'Build')}).`
 		);
 	if (o.red !== null) {
 		const at = `after ${o.red.ticket}, at ${code(shortCommit(o.red.commit))}`;
@@ -162,7 +167,7 @@ export function yourMoveLines(o: LeftToAPerson, once: Once = linker()): string[]
 	}
 	if (o.onBase > 0)
 		lines.push(
-			`${plural(o.onBase, 'test')} failed on the base commit too; fix ${o.onBase === 1 ? 'it' : 'them'} on the base branch (${section('Red on the base too')}).`
+			`${plural(o.onBase, 'test')} failed on the base commit too; fix ${o.onBase === 1 ? 'it' : 'them'} on the base branch (${folded('Red on the base too', 'Build')}).`
 		);
 	if (o.waiting.length > 0) {
 		const named = o.waiting.length <= MOST_NAMED ? `: ${either(o.waiting, 'and')}` : '';
@@ -175,12 +180,9 @@ export function yourMoveLines(o: LeftToAPerson, once: Once = linker()): string[]
 			`Read the note the Workflow ${code(o.note)} wrote under ${code(`${NOTES_FOLDER}/`)} (${section('A note, not code')}).`
 		);
 	if (o.paused !== null)
-		lines.push(`The run paused because ${clause(o.paused)} (${section('Paused')}).`);
+		lines.push(`The run paused because ${clause(o.paused)} (${folded('Paused', 'Build')}).`);
 	return lines;
 }
-
-// How many of the Review's issues the box hands a person: each of a person's still open, and the agent's the rounds left; the summary's Review row counts these.
-export const issuesLeft = (o: LeftToAPerson): number => o.issues.length + o.unfixed;
 
 // The Your move box: GitHub's alert, with a line for each thing the build left to a person and how to hand the Feature back; null when it left nothing.
 export function yourMove(o: LeftToAPerson): string | null {
@@ -196,17 +198,18 @@ export type PassLeft =
 	| { readonly kind: 'pullChecks' }
 	| { readonly kind: 'conflicts'; readonly base: string; readonly section: boolean };
 
-function passLines(left: PassLeft, once: Once): string[] {
+// `at` links a section the pass wrote, in the words the body's layout has for it.
+function passLines(left: PassLeft, at: (heading: string) => string, once: Once): string[] {
 	switch (left.kind) {
 		case 'tripwires':
-			return left.tripwires.map((t) => tripwireLine(t, once));
+			return left.tripwires.map((t) => tripwireLine(t, at('Tripwires'), once));
 		case 'pullChecks':
 			return [
-				`Make the failing ${once('Pull checks')} green on the branch, or review the pull request yourself (${section('Pull checks')}).`
+				`Make the failing ${once('Pull checks')} green on the branch, or review the pull request yourself (${at('Pull checks')}).`
 			];
 		case 'conflicts':
 			return [
-				`Merge ${code(left.base)} into the branch and resolve the conflicts, or review the pull request yourself${left.section ? ` (${section('Conflicts')})` : ''}.`
+				`Merge ${code(left.base)} into the branch and resolve the conflicts, or review the pull request yourself${left.section ? ` (${at('Conflicts')})` : ''}.`
 			];
 	}
 }
@@ -238,7 +241,9 @@ export function withYourMove(
 	const once = linker(kept.join('\n'));
 	// a line the box holds already, whether or not it links its terms, is not written twice
 	const said = new Set(kept.map(withoutTermLinks));
-	const added = passLines(left, once).filter((l) => !said.has(withoutTermLinks(l)));
+	// a body written before the folds has its sections in view, and its box names no fold
+	const at = hasBuildFold(body) ? (heading: string) => folded(heading, 'Build') : section;
+	const added = passLines(left, at, once).filter((l) => !said.has(withoutTermLinks(l)));
 	const facts: LeftToAPerson = {
 		feature: o.feature,
 		signals: o.signals,
@@ -259,79 +264,4 @@ export function withYourMove(
 	const [first = '', ...rest] = lines;
 	const after = rest.join('\n').replace(/^\n+/, '');
 	return after === '' ? `${first}\n\n${box}` : `${first}\n\n${box}\n\n${after}`;
-}
-
-// What the summary table reads.
-export interface SummaryFacts {
-	// the Feature, as the Tracker names it, and its title
-	readonly feature: string;
-	readonly title: string;
-	// the Tickets built, as the Tracker names them, in Build order
-	readonly built: readonly string[];
-	// how many Tickets were left waiting
-	readonly waiting: number;
-	// the commit the build ended at
-	readonly head: string;
-	readonly red: {
-		readonly ticket: string;
-		readonly commit: string;
-		readonly broken: boolean;
-	} | null;
-	// how many tests failed on the base commit too
-	readonly onBase: number;
-	readonly reviews: readonly ReviewSession[] | 'off';
-	// how many of the Review's issues the Your move box hands a person (`issuesLeft`), so the row and the box agree: an advisory Review's issues, or the agent's while rounds are left, are not counted
-	readonly issuesLeft: number;
-	readonly spent: number;
-}
-
-const cell = (text: string) => text.replaceAll('|', '\\|');
-
-function builtRow(f: SummaryFacts): string {
-	if (f.built.length === 0) return 'No Ticket';
-	const every = f.waiting === 0 && f.red === null;
-	return `${f.built.join(', ')}${every ? ', every Ticket' : f.waiting > 0 ? `; ${plural(f.waiting, 'Ticket')} waiting` : ''}`;
-}
-
-function checkRow(f: SummaryFacts): string {
-	if (f.red !== null) {
-		const at = `after ${f.red.ticket}, at ${code(shortCommit(f.red.commit))}`;
-		return f.red.broken ? `Could not run ${at}` : `Red ${at}`;
-	}
-	if (f.built.length === 0) return 'Not run';
-	const base = f.onBase === 0 ? '' : `, but for ${plural(f.onBase, 'test')} red on the base too`;
-	return `Green at ${code(shortCommit(f.head))}${base}`;
-}
-
-function reviewRow(f: SummaryFacts): string {
-	if (f.reviews === 'off') return 'Did not run';
-	const reviews = f.reviews.filter((s) => s.kind === 'review');
-	const last = reviews.at(-1);
-	if (last === undefined) return 'Did not run';
-	const rounds = f.reviews.length - reviews.length;
-	const counts = `${plural(reviews.length, 'Review')}, ${plural(rounds, 'round')}.`;
-	if (last.review === null) return `Did not finish: ${counts}`;
-	const verdict = last.review.verdict === 'approve' ? 'Approved' : 'Changes asked';
-	const criteria = last.review.criteria ?? [];
-	const met = criteria.filter((c) => c.status === 'met').length;
-	const left = f.issuesLeft;
-	return [
-		`${verdict}: ${counts}`,
-		...(criteria.length === 0
-			? []
-			: [`${String(met)} of ${String(criteria.length)} criteria met.`]),
-		...(left === 0 ? [] : [`${plural(left, 'issue')} left to a person.`])
-	].join(' ');
-}
-
-// The summary: the Feature's title, then a table of what was built, the check, the Review and the cost.
-export function summary(f: SummaryFacts): string {
-	const rows: [string, string][] = [
-		['Built', builtRow(f)],
-		['Check', checkRow(f)],
-		['Review', reviewRow(f)],
-		['Cost', dollars(f.spent)]
-	];
-	const table = rows.map(([name, text]) => `| ${name} | ${cell(text)} |`).join('\n');
-	return `**${f.feature} ${f.title}**\n\n| | |\n|---|---|\n${table}`;
 }

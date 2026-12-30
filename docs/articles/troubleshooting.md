@@ -96,7 +96,7 @@ A Ticket blocked by another Feature's Ticket waits until that Ticket closes, whi
 
 ## The check stayed red after a Ticket
 
-The Feature has [`needs-info`](reference/signals.md#needs-info), and Nightjar's comment opens **The check still fails after Ticket #N**. The draft's **The check fails** section names the commit and quotes the output. With no draft, the comment does. When the section says a test is [red on the base too](red-check.md#the-base-run), the fault is older than the Feature.
+The Feature has [`needs-info`](reference/signals.md#needs-info), and Nightjar's comment opens **The check still fails after Ticket #N**. The draft's **The check fails** section names the commit and the failing tests, with the output in a fold. With no draft, the comment does. When the section says a test is [red on the base too](red-check.md#the-base-run), the fault is older than the Feature.
 
 1. Run the check on that branch, fix what fails, and push the fix.
 2. Take [`needs-info`](reference/signals.md#needs-info) off the Feature and give it the Go. Nightjar goes on from your push.
@@ -116,7 +116,7 @@ If the repo has no [`setup`](configure.md#setup-install-what-the-build-needs) co
 
 Run your check on a clean checkout of the base branch. If it fails there, fix it first, then give the Go again.
 
-A draft with a **Red on the base too** section is this case: the same tests fail without the Feature's change ([The Base run](red-check.md#the-base-run)).
+A draft with a **Red on the base too** section in its Build fold is this case: the same tests fail without the Feature's change ([The Base run](red-check.md#the-base-run)).
 
 ## The agent couldn't run a command
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { costPart, foldOf } from './draft-folds.js';
 import { withPullRound, type PullRound } from './pull-checks-section.js';
 
 const round = (n: number, over: Partial<PullRound> = {}): PullRound => ({
@@ -27,6 +28,24 @@ describe('withPullRound', () => {
 		const got = withPullRound(`Opening.\n\n${fold}`, round(1));
 		expect(got.startsWith('Opening.\n\n<!-- nightjar-pull-checks-section -->')).toBe(true);
 		expect(got.endsWith(`<!-- /nightjar-pull-checks-section -->\n\n${fold}`)).toBe(true);
+	});
+
+	it('adds the section in the Build fold, below Your move, and counts each round in its title and its cost', () => {
+		const top = 'Ended.\n\n> **Your move**\n>\n> - Look.';
+		const fold = foldOf('build', 'Build: 1 Ticket, $2.00', [
+			'## Built',
+			costPart(['- Review: $2.00'])
+		]);
+		const once = withPullRound(`${top}\n\n${fold ?? ''}`, round(1));
+		expect(once.startsWith(`${top}\n\n<!-- nightjar-build -->`)).toBe(true);
+		expect(once).toContain('<summary>Build: 1 Ticket, 1 Pull-check fix, $3.50</summary>');
+		const twice = withPullRound(once, round(2));
+		expect(twice.match(/## Pull checks/g)).toHaveLength(1);
+		expect(twice).toContain('<summary>Build: 1 Ticket, 2 Pull-check fixes, $5.00</summary>');
+		expect(twice).toContain(
+			'- Review: $2.00\n- Pull-check fix 1: $1.50\n- Pull-check fix 2: $1.50\n\n</details>'
+		);
+		expect(twice.indexOf('## Pull checks')).toBeLessThan(twice.indexOf('## Cost'));
 	});
 
 	it('adds a later round to the section, the earlier ones as they were', () => {
