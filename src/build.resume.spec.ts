@@ -673,6 +673,37 @@ describe('a run that dies at any point', () => {
 		expect(end.signals[FEATURE]).toEqual([]);
 	});
 
+	it('builds a handed-back Feature on the same Go after a run died between taking needs info off and taking the Go off', async () => {
+		const w = world();
+		await w.tracker.addSignal(FEATURE, 'needsInfo');
+		const died = w.tracker.dies.at('addSignal');
+		void BUILDING.run(w);
+		await died;
+		expect(w.tracker.signalsOf(FEATURE)).toEqual(['go']);
+
+		expect(await BUILDING.run(w)).toBe('0');
+		const end = ending(w);
+		expect(end.pulls).toHaveLength(1);
+		expect(end.strandedAsks).toBe(0);
+		expect(end.signals[FEATURE]).toEqual([]);
+	});
+
+	it('takes in as Stranded a Feature that had needs info, whose Go a run moved from its Ticket, when that run died', async () => {
+		const w = world();
+		await w.tracker.removeSignal(FEATURE, 'go');
+		await w.tracker.addSignal(FEATURE, 'needsInfo');
+		w.tracker.giveGo('2', 'ann');
+		const died = w.agent.dies.at('build #2');
+		void BUILDING.run(w);
+		await died;
+		// the build took off what the hand-back left, as for a Go given on the Feature
+		expect(w.tracker.signalsOf(FEATURE)).toEqual(['working']);
+
+		await BUILDING.run(w);
+		expect(ending(w).strandedAsks).toBe(1);
+		expect(w.tracker.signalsOf(FEATURE)).toEqual(['needsInfo']);
+	});
+
 	it('takes in a Feature whose run died in a Pull-check fix or a Conflict fix before it fixes the draft again, with no hand from the person but the Go its ask asks for', async () => {
 		const fixes = POINTS.filter((p) => p.course === RED || p.course === CONFLICTING);
 		expect(fixes).toHaveLength(4);

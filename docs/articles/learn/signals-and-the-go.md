@@ -57,7 +57,7 @@ When Nightjar cannot go on, it **hands back** the work to you. It takes working 
 
 It comments on the Ticket to say why. When the run ends with a Ticket waiting, the Feature carries needs info too, so you see it from the Feature.
 
-Nightjar never takes needs info or needs a person off. You do, when you hand the work back to Nightjar. Until then no run builds the Feature.
+No run builds the Feature until you give it the Go again. The Go says the wait is over, so the build takes needs info and needs a person off the Feature as it starts. On a Ticket, you take them off yourself when you hand it back.
 
 ## The Next step
 

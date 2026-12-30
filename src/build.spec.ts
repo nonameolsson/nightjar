@@ -2261,6 +2261,84 @@ describe('buildFeature', () => {
 		});
 	});
 
+	describe('takes needs info and needs a person off a Feature at the Go', () => {
+		// the Signals the build put on (+) and took off (-) the Feature itself, in order
+		const changesOf = (world: World) =>
+			world.logbook
+				.all()
+				.flatMap((e) =>
+					e.kind === 'signal' && e.ticket === undefined ? [`${e.on ? '+' : '-'}${e.signal}`] : []
+				);
+		// a build of Feature 1, with the Signals the Feature carried as each Session started
+		async function built(world: World) {
+			const during: (readonly Signal[])[] = [];
+			world.settle = () => {
+				during.push(world.tracker.signalsOf('1'));
+				return undefined;
+			};
+			await buildFeature(deps(world), setup(world), '1');
+			return during;
+		}
+
+		it.each([
+			{ had: ['needsInfo'], off: ['-needsInfo'] },
+			{ had: ['human'], off: ['-human'] },
+			{ had: ['needsInfo', 'human'], off: ['-needsInfo', '-human'] }
+		] as const)(
+			'takes $had off before the Go, and the Feature carries neither while it builds or after',
+			async ({ had, off }) => {
+				const world = makeWorld();
+				for (const signal of had) await world.tracker.addSignal('1', signal);
+
+				const during = await built(world);
+
+				expect(changesOf(world)).toEqual([...off, '+working', '-go', '-working']);
+				expect(during.length).toBeGreaterThan(0);
+				for (const signals of during) expect(signals).toEqual(['working']);
+				expect(world.tracker.signalsOf('1')).toEqual([]);
+			}
+		);
+
+		it('writes no more Signals than before on a Feature that carries neither', async () => {
+			const world = makeWorld();
+			await built(world);
+			expect(changesOf(world)).toEqual(['+working', '-go', '-working']);
+		});
+
+		it('puts on the Signal of its own hand-back when the build ends in one', async () => {
+			const world = makeWorld();
+			world.acts['3'] = 'ask';
+			await world.tracker.addSignal('1', 'human');
+			await built(world);
+			expect(world.tracker.signalsOf('1')).toEqual(['needsInfo']);
+		});
+
+		it('leaves the Signals on its Tickets', async () => {
+			const world = makeWorld();
+			await world.tracker.addSignal('1', 'needsInfo');
+			await world.tracker.removeSignal('3', 'ready');
+			await world.tracker.addSignal('3', 'needsInfo');
+			await built(world);
+			expect(world.tracker.signalsOf('2')).toEqual(['ready']);
+			expect(world.tracker.signalsOf('3')).toEqual(['needsInfo']);
+		});
+
+		it('builds a Lone issue handed back with needs info', async () => {
+			const world = makeWorld();
+			world.tracker.add({
+				id: '9',
+				title: 'Fix the typo',
+				assignees: ['ann'],
+				signals: ['needsInfo', 'go']
+			});
+			expect(await buildFeature(deps(world), setup(world), '9')).toMatchObject({
+				kind: 'pull',
+				built: ['9']
+			});
+			expect(world.tracker.signalsOf('9')).toEqual([]);
+		});
+	});
+
 	describe('the Nightjar mark', () => {
 		it('is on the Feature a build took, and on none of its Tickets', async () => {
 			const world = makeWorld();
@@ -13973,6 +14051,16 @@ describe('a request for changes under --watch', () => {
 		expect(world.tracker.signalsOf('1')).toEqual([]);
 	});
 
+	it('starts a round on a Feature that had needs info when it got the Go, once that build ended with nothing for the person to answer', async () => {
+		const world = makeWorld();
+		await world.tracker.addSignal('1', 'needsInfo');
+		const { pull, run } = await opened(world);
+		const id = ask(world, pull);
+
+		await run();
+		expect(rounds(world).map((r) => r.feedback.map((f) => f.id))).toEqual([[id]]);
+	});
+
 	it('starts no second round on the same request, as its commit is later than it', async () => {
 		const world = makeWorld();
 		const { pull, run } = await opened(world);
@@ -20088,6 +20176,19 @@ describe('a Tripwire', () => {
 				);
 				expect(comment).toContain('](http://127.0.0.1:4545/features/1)');
 				expect(comment).toContain('Then hand it back:');
+			});
+
+			it('takes neither needs info nor needs a person off for a Go it refuses', async () => {
+				const { world, go, builds } = await handedBackThen();
+				await world.tracker.addSignal('1', 'needsInfo');
+
+				await go();
+
+				expect(builds()).toBe(1);
+				expect([...world.tracker.signalsOf('1')].sort()).toEqual(['human', 'needsInfo']);
+				expect(loggedOf(world, 'signal').filter((e) => !e.on && e.signal !== 'working')).toEqual([
+					expect.objectContaining({ signal: 'go' })
+				]);
 			});
 
 			it('spends nothing on it and records it in the Logbook', async () => {

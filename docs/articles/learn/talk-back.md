@@ -146,7 +146,7 @@ You merge the pull request. Its `Closes` lines close the Tickets ([The draft pul
 - the Status note says **Merged**, with a link to the pull request, and that nothing is left to do;
 - needs info, needs a person, working and the Go come off the Feature.
 
-That is the one time Nightjar takes needs info or needs a person off by itself. The work is on your base branch, so nothing waits on anyone, and you have nothing to hand back. A Feature you close without merging is not Merged.
+You need not give the Go for that. The work is on your base branch, so nothing waits on anyone, and you have nothing to hand back. A Feature you close without merging is not Merged.
 
 Which pull requests count, and how often the run looks: [When you merge the pull request](../the-go.md#when-you-merge-the-pull-request).
 

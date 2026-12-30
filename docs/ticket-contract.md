@@ -118,7 +118,7 @@ The names below are the defaults. You give the Go, and Nightjar sets the rest.
 | [`nightjar create`](articles/reference/cli.md#nightjar-create) makes them | none | [`ready-for-agent`](articles/reference/signals.md#ready-for-agent) on |
 | You assign the Feature to yourself and give the Go | [`factory-go`](articles/reference/signals.md#factory-go) on | |
 | A trusted person gave a Ticket the Go, and a run [moves it](articles/the-go.md#a-go-on-a-ticket) | [`factory-go`](articles/reference/signals.md#factory-go) on | [`factory-go`](articles/reference/signals.md#factory-go) off |
-| Nightjar takes it | [`agent-working`](articles/reference/signals.md#agent-working) on, [`factory-go`](articles/reference/signals.md#factory-go) off | |
+| Nightjar takes it | [`agent-working`](articles/reference/signals.md#agent-working) on. [`factory-go`](articles/reference/signals.md#factory-go), [`needs-info`](articles/reference/signals.md#needs-info) and [`ready-for-human`](articles/reference/signals.md#ready-for-human) off | |
 | You give the Go while [a step is still open](articles/the-go.md#a-go-while-a-step-is-still-open) | [`ready-for-human`](articles/reference/signals.md#ready-for-human) on, [`factory-go`](articles/reference/signals.md#factory-go) off, and nothing is built | |
 | The Feature breaks the contract as Nightjar takes it | [`needs-info`](articles/reference/signals.md#needs-info) on, [`agent-working`](articles/reference/signals.md#agent-working) off | |
 | A Ticket is being built | | [`agent-working`](articles/reference/signals.md#agent-working) on |
@@ -146,7 +146,11 @@ A built Ticket keeps [`ready-for-agent`](articles/reference/signals.md#ready-for
 
 ### Handing work back
 
-Nightjar takes [`needs-info`](articles/reference/signals.md#needs-info) and [`ready-for-human`](articles/reference/signals.md#ready-for-human) off only when the pull request merges. Otherwise you do that, and then give the Go again. Each comment that hands work back ends with a **Next step** that names what to change. When the draft waits for you, its **Your move** box says it instead.
+To hand a Feature back, give it the Go again. The build takes [`needs-info`](articles/reference/signals.md#needs-info) and [`ready-for-human`](articles/reference/signals.md#ready-for-human) off the Feature as it starts, also when a run moved the Go there from a Ticket. They come off when the pull request merges too.
+
+On a Ticket that carries one, you take it off yourself, and put [`ready-for-agent`](articles/reference/signals.md#ready-for-agent) back on before you give the Go.
+
+Each comment that hands work back ends with a **Next step** that names what to change. When the draft waits for you, its **Your move** box says it instead.
 
 Signals are labels or tags, and never your Tracker's states. With [`issueStatus`](articles/reference/factory-json.md#issuestatus) on, Nightjar also shows its progress in the issue's status, but never reads it.
 
