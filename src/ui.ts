@@ -5067,11 +5067,16 @@ function placedFeatures(
 		pullsElsewhere: (card) => {
 			const named = card.repo ?? repoOfItem(card.id);
 			if (named === null || sameRepo(named, home)) return undefined;
-			const other = fleet.repos.find((r) => r.root !== root && namesRepo(named, r.name));
-			return other === undefined ? undefined : fleet.pullsOf?.(other.root, other.name);
+			return pullsNamed(root, fleet, named);
 		}
 	});
 	return { lists, all: withSettled(root, home, code, all) };
+}
+
+// The pull requests of the repo `named` names among those the Fleet lists besides the Home repo; undefined where it lists none by that name, or the page does not read its Code host
+function pullsNamed(root: string, fleet: FleetOptions, named: string): PullsView | undefined {
+	const other = fleet.repos.find((r) => r.root !== root && namesRepo(named, r.name));
+	return other === undefined ? undefined : fleet.pullsOf?.(other.root, other.name);
 }
 
 // The replies the page posted on a Feature's Open issues that still answer its last hand-back
@@ -5292,6 +5297,8 @@ function drawPanels(
 `
 	);
 	const counts = sideCountsOf(view, all, lists, repos, fleet);
+	const home = homeNameOf(root, fleet);
+	const elsewhere = repoElsewhere(home, tracker?.last);
 	const panels = joinHtml(
 		[
 			header(
@@ -5328,8 +5335,9 @@ function drawPanels(
 			shortlistTab(readNewestShortlist(root), {
 				now: fleet.now,
 				tracker,
-				pulls: code?.cache ?? null,
-				home: homeNameOf(root, fleet),
+				pullsOf: (repo) =>
+					(sameRepo(repo, home) ? code : pullsNamed(root, fleet, repo))?.cache ?? null,
+				repoOf: (id) => elsewhere(id) ?? home,
 				links,
 				standingOf: (id) => all.placeOf(id).standing,
 				giveGo: (issue) => giveTheGo(issue, links),

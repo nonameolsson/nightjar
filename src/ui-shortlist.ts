@@ -2,7 +2,6 @@
 import { browserScript, joinScripts, serverValues } from './browser-script.js';
 import { causeWords, type Cause } from './cause.js';
 import { escape, html, joinHtml, type Html } from './html.js';
-import { sameRepo } from './repo-line.js';
 import { shortlistFile, type ShortlistFile, type ShortlistRead } from './shortlist-file.js';
 import type { Signal } from './signals.js';
 import type { Standing } from './standing.js';
@@ -78,10 +77,10 @@ export interface ShortlistNow {
 	readonly now: Date;
 	// undefined on a page that reads no Tracker
 	readonly tracker: TrackerLists | undefined;
-	// the Home repo's pull requests as its Code host last gave them; null when none were read
-	readonly pulls: PullsCache | null;
-	// the Home repo's name
-	readonly home: string;
+	// a repo's pull requests as its Code host last gave them, by the repo's name; null when none were read
+	readonly pullsOf: (repo: string) => PullsCache | null;
+	// the repo a Feature builds in: the Home repo, unless the Feature names another
+	readonly repoOf: (feature: ItemId) => string;
 	readonly links: Links;
 	readonly standingOf: (feature: ItemId) => Standing | null;
 	// Give the Go as the rest of the page draws it
@@ -92,17 +91,18 @@ export interface ShortlistNow {
 export const NOTHING_KNOWN: ShortlistNow = {
 	now: new Date(0),
 	tracker: undefined,
-	pulls: null,
-	home: '',
+	pullsOf: () => null,
+	repoOf: () => '',
 	links: NO_LINKS,
 	standingOf: () => null,
 	giveGo: () => html``,
 	closing: { can: NO_CLOSER, presses: noClosePresses() }
 };
 
-// What a row's issue or pull request came to since the Shortlist was made. `unread`: the page asked and could not tell.
+// What a row's issue or pull request came to since the Shortlist was made. `unread`: the page can't tell, and why.
 type Since =
-	| { readonly kind: 'merged' | 'closed' | 'unread' }
+	| { readonly kind: 'merged' | 'closed' }
+	| { readonly kind: 'unread'; readonly why: string }
 	| { readonly kind: 'changed'; readonly how: readonly string[] };
 
 const RUN = html`<code>nightjar shortlist</code>`;
@@ -165,10 +165,15 @@ function readSince(
 	return last !== null && after(last.at, s) ? (last.shortlisted ?? null) : null;
 }
 
-const mergedSince = (feature: ItemId, s: ShortlistFile, now: ShortlistNow) =>
-	Object.values(now.pulls?.settled ?? {}).some(
-		(p) => p.feature === feature && p.state === 'merged' && after(p.at, s)
+// Whether a pull request of the Feature merged since, in the repo it builds in or one the Shortlist found its pull request in: a closed Feature is on no list that says its repo.
+const mergedSince = (feature: ItemId, s: ShortlistFile, now: ShortlistNow) => {
+	const found = s.pulls.filter((p) => p.feature === feature).map((p) => p.repo);
+	return [...new Set([now.repoOf(feature), ...found])].some((repo) =>
+		Object.values(now.pullsOf(repo)?.settled ?? {}).some(
+			(p) => p.feature === feature && p.state === 'merged' && after(p.at, s)
+		)
 	);
+};
 
 const SIGNAL_GIVEN: Readonly<Record<Signal, string>> = {
 	go: 'it was given the Go',
@@ -220,7 +225,8 @@ function issueSince(row: Row, s: ShortlistFile, now: ShortlistNow): Since | null
 	const read = readSince(s, now);
 	if (read === null) return null;
 	const item = read.get(row.issue);
-	if (item === undefined) return { kind: 'unread' };
+	if (item === undefined)
+		return { kind: 'unread', why: 'The Tracker could not say how it stands now.' };
 	if (item.closed) return { kind: 'closed' };
 	const how = issueChanges(row.state, item);
 	return how.length === 0 ? null : { kind: 'changed', how };
@@ -252,7 +258,8 @@ function factsSince(pull: Pull, open: PullsCache['open'][number]): string[] {
 }
 
 function pullSince(pull: Pull, s: ShortlistFile, now: ShortlistNow): Since | null {
-	const settled = now.pulls?.settled[pull.url];
+	const pulls = now.pullsOf(pull.repo);
+	const settled = pulls?.settled[pull.url];
 	if (settled !== undefined) return { kind: settled.state };
 	const feature = pull.feature === null ? undefined : readSince(s, now)?.get(pull.feature);
 	const how = (feature?.signals ?? []).flatMap((signal) =>
@@ -260,14 +267,20 @@ function pullSince(pull: Pull, s: ShortlistFile, now: ShortlistNow): Since | nul
 			? [signal === 'go' ? 'its Feature was given the Go' : 'a run took its Feature']
 			: []
 	);
-	if (now.pulls !== null && after(now.pulls.readAt, s)) {
-		const open = now.pulls.open.find((p) => p.url === pull.url);
-		if (open !== undefined) how.push(...factsSince(pull, open));
-		// only the Home repo's list is read, so another repo's pull request is missing from it either way
-		else if (sameRepo(pull.repo, now.home)) return { kind: 'closed' };
+	const read = pulls !== null && after(pulls.readAt, s);
+	if (read) {
+		const open = pulls.open.find((p) => p.url === pull.url);
+		if (open === undefined) return { kind: 'closed' };
+		how.push(...factsSince(pull, open));
 	}
 	if (feature?.closed === true) return { kind: 'closed' };
-	return how.length === 0 ? null : { kind: 'changed', how };
+	if (how.length > 0) return { kind: 'changed', how };
+	return read
+		? null
+		: {
+				kind: 'unread',
+				why: 'The page has not read its repo’s pull requests since, so it may have merged or changed.'
+			};
 }
 
 const SINCE_WORDS: Readonly<Record<Since['kind'], string>> = {
@@ -283,7 +296,7 @@ function sinceHtml(since: Since | null): Html {
 		since.kind === 'changed'
 			? html`${COLON} ${escape(sentence(capital(since.how.join(', '))))}`
 			: since.kind === 'unread'
-				? html`${COLON} The Tracker could not say how it stands now.`
+				? html`${COLON} ${escape(since.why)}`
 				: html``;
 	return html`<p class="slsince" data-since="${since.kind}"><b>${escape(SINCE_WORDS[since.kind])}</b>${words}</p>`;
 }
@@ -308,11 +321,11 @@ function pullHtml(pull: Pull, since: Since | null, links: Links): Html {
 	);
 }
 
-// How it stood when the Shortlist was made: nothing for one that is over, and in the past for one that changed.
+// How it stood when the Shortlist was made: nothing for one that is over, and in the past for one that changed or that the page has not read since.
 function standingHtml(pull: Pull, since: Since | null): Html {
 	if (isOver(since)) return html``;
 	const waits = pull.standing.kind === 'waiting' ? sentence(pull.standing.for.join('; ')) : null;
-	if (since?.kind === 'changed') {
+	if (since !== null) {
 		const stood = waits === null ? 'ready to merge.' : `waiting on you: ${waits}`;
 		return html`<p class="slwhy"><b>When the Shortlist was made:</b> ${escape(stood)}</p>`;
 	}

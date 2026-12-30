@@ -102,7 +102,7 @@ const draw = (s: ShortlistFile, now: Partial<ShortlistNow> = {}) => {
 			{
 				...NOTHING_KNOWN,
 				now: NOW,
-				home: 'o/app',
+				repoOf: () => 'o/app',
 				links: LINKS,
 				giveGo: ({ id }) => html`<button data-cgo="${escape(id)}">Give the Go</button>`,
 				...now
@@ -170,8 +170,9 @@ describe('the Shortlist tab', () => {
 								handedBack: 2,
 								failed: 1,
 								costUsd: 6.5,
-								since: '2026-11-01T12:00:00Z',
-								until: '2026-11-20T12:00:00Z'
+								// local noon, so the page's local dates are these in any time zone
+								since: new Date(2026, 10, 1, 12).toISOString(),
+								until: new Date(2026, 10, 20, 12).toISOString()
 							}
 						}),
 						state: { ...row('30').state, milestone: 'Stability' },
@@ -181,7 +182,15 @@ describe('the Shortlist tab', () => {
 				],
 				close: [{ ...row('40'), as: 'replaced', why: 'Issue 41 took its place.' }],
 				dropped: [{ issue: '99', why: 'unknown <issue>' }]
-			})
+			}),
+			{
+				pullsOf: () => ({
+					readAt: NOW.toISOString(),
+					open: [1, 2].map((id) => ({ url: pull(id, null).url, id })),
+					unsettled: [],
+					settled: {}
+				})
+			}
 		);
 		expect(
 			[...doc.querySelectorAll('[data-shortlist]')].map((s) => s.getAttribute('data-shortlist'))
@@ -288,7 +297,7 @@ describe('the Shortlist tab', () => {
 					.map((p) => [p.url, { state: 'merged' as const, at: NOW.toISOString(), feature: '1' }])
 			);
 			const cache = { readAt: '', open: [], unsettled: [], settled };
-			return text(draw(shortlist({ pulls }), { pulls: cache }), '.slhead');
+			return text(draw(shortlist({ pulls }), { pullsOf: () => cache }), '.slhead');
 		};
 		expect(head(1)).toContain('1 of 3 rows closed, merged or changed since.');
 		expect(head(1)).not.toContain('nightjar shortlist');
@@ -560,6 +569,8 @@ describe('Close on an issue that looks done, replaced or doubled', () => {
 });
 
 describe('what changed since', () => {
+	const UNREAD =
+		'Not read: The page has not read its repo’s pull requests since, so it may have merged or changed.';
 	const since = (doc: Doc, key: string) =>
 		rows(doc, key).map((r) => r.querySelector('.slsince')?.textContent ?? null);
 
@@ -644,7 +655,10 @@ describe('what changed since', () => {
 			],
 			next: [{ ...row('10'), reason: 'Why.' }]
 		});
-		const doc = draw(s, { pulls: cache(NOW) });
+		const homeAt = (at: Date) => ({
+			pullsOf: (repo: string) => (repo === 'o/app' ? cache(at) : null)
+		});
+		const doc = draw(s, homeAt(NOW));
 		expect(since(doc, 'finished')).toEqual([
 			'Merged since',
 			'Closed since',
@@ -652,13 +666,19 @@ describe('what changed since', () => {
 			'Changed since: It conflicts with its base.',
 			'Changed since: Its conflict is gone.',
 			null,
-			// another repo's list is not read, so nothing is known of it
-			null
+			// a repo whose list is not read says so
+			UNREAD
 		]);
 		expect(since(doc, 'next')).toEqual(['Merged since']);
 		// a list read before the Shortlist says nothing of what changed since
-		const early = draw(s, { pulls: cache(new Date(MADE.getTime() - 1)) });
-		expect(since(early, 'finished').filter((w) => w !== null)).toEqual(['Merged since']);
+		const early = draw(s, homeAt(new Date(MADE.getTime() - 1)));
+		expect(since(early, 'finished')).toEqual([
+			'Merged since',
+			...new Array<string>(6).fill(UNREAD)
+		]);
+		expect(rows(early, 'finished')[2]?.querySelector('.slwhy')?.textContent).toBe(
+			'When the Shortlist was made: ready to merge.'
+		);
 		// how it stood is left out of a row that is over, and put in the past on one that changed
 		const stood = rows(doc, 'finished').map((r) => r.querySelector('.slwhy')?.textContent ?? null);
 		expect(stood.slice(0, 5)).toEqual([
@@ -672,6 +692,72 @@ describe('what changed since', () => {
 		expect(rows(doc, 'finished')[3]?.querySelector('h4')?.nextElementSibling.className).toBe(
 			'slsince'
 		);
+	});
+
+	it('reads the pull request of another repo, and its Feature, from that repo’s Code host', async () => {
+		const { tracker, rowOf } = await tracked(
+			{ id: '20', title: 'In lib', body: '**Repo:** o/lib', assignees: ['ann'] },
+			{ id: '21', title: 'In lib, on no list' },
+			{ id: '22', title: 'Here', assignees: ['ann'] }
+		);
+		const inLib = (n: number, feature: string | null) => ({
+			...pull(n, feature),
+			repo: 'o/lib',
+			url: `https://example.com/lib/pull/${String(n)}`
+		});
+		const s = shortlist({
+			pulls: [inLib(1, '21'), inLib(2, null), inLib(3, null)],
+			next: ['20', '21', '22'].map((id) => ({ ...rowOf(id), reason: 'Why.' }))
+		});
+		writeShortlistFile(root, MADE, s);
+		const merged = (feature: string) => ({
+			state: 'merged' as const,
+			at: NOW.toISOString(),
+			feature
+		});
+		const lib: PullsCache = {
+			readAt: NOW.toISOString(),
+			open: [
+				{ url: inLib(2, null).url, id: 2, checks: 'red' },
+				{ url: inLib(3, null).url, id: 3 }
+			],
+			unsettled: [],
+			settled: {
+				[inLib(1, '21').url]: merged('21'),
+				'https://example.com/lib/pull/9': merged('20'),
+				// lib's own issue 22, on a Tracker of its own
+				'https://example.com/lib/pull/8': merged('22')
+			}
+		};
+		const last = await readNow(tracker, s);
+		const drawn = (cache: PullsCache | null) => {
+			const { document } = new Window();
+			document.body.innerHTML = String(
+				renderPanels(root, readFactory(root), NO_LINKS, last, false, undefined, undefined, {
+					repos: [
+						{ name: 'o/app', root },
+						{ name: 'o/lib', root: join(root, 'lib') }
+					],
+					now: NOW,
+					pullsOf: (_root, name) =>
+						name === 'o/lib'
+							? { known: { reader: 'full', fault: null }, now: NOW, cache }
+							: undefined
+				})
+			);
+			return document;
+		};
+		const read = drawn(lib);
+		expect(since(read, 'finished')).toEqual([
+			'Merged since',
+			'Changed since: Its Pull checks are red.',
+			null
+		]);
+		expect(since(read, 'next')).toEqual(['Merged since', 'Merged since', null]);
+		expect(rows(read, 'finished')[0]?.textContent).not.toContain('Ready to merge');
+		const unread = drawn(null);
+		expect(since(unread, 'finished')).toEqual([UNREAD, UNREAD, UNREAD]);
+		expect(text(unread, '[data-shortlist="finished"]')).not.toContain('Ready to merge.');
 	});
 
 	it('says what the page could not tell, rather than show an issue as unchanged', async () => {

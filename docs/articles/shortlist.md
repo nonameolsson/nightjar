@@ -75,11 +75,11 @@ An issue that looks done is closed as done. One that looks replaced or doubled i
 
 ### See what changed since
 
-The page reads the Tracker again every minute, and marks each row that no longer stands as it did:
+The page reads the Tracker and the pull requests of each repo again every minute, and marks each row that no longer stands as it did:
 
 - **Merged since** or **Closed since**: there is nothing left to do.
 - **Changed since**: what changed follows, such as a new milestone or a new comment.
-- **Not read**: the Tracker could not say how the issue stands now.
+- **Not read**: the page can't tell how the issue or the pull request stands now. Open it to see.
 
 Once half the rows are marked, the top says to run [`nightjar shortlist`](reference/cli.md#nightjar-shortlist) again.
 
