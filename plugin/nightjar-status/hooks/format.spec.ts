@@ -6,6 +6,7 @@ import { fileSpend } from '../../../src/ledger.js';
 import type { Building, Status } from '../../../src/status-shape.js';
 import { StatusFile } from '../../../src/status.js';
 import { line, toast } from './format';
+import { readStatus } from './read';
 
 const NOW = new Date(2026, 9, 31, 10, 30).getTime();
 const at = (h: number, m: number) => new Date(2026, 9, 31, h, m).toISOString();
@@ -53,6 +54,36 @@ describe('the status line', () => {
 		const single = { ...base, builds: [one('12')] };
 		expect(line(single, NOW)).toBe('nightjar: #12 review · 0m · $14.00 today');
 		expect(line(base, NOW)).toBe('nightjar: #12 review · 0m · $14.00 today');
+	});
+
+	it('says what a build waits for, in the words the run wrote, for one build and for several', () => {
+		const wait = {
+			run: 'verifier',
+			on: 'turn',
+			since: at(10, 0),
+			words: "Waiting to run the Verifier's specs, 2 ahead"
+		} as const;
+		const one = {
+			kind: 'building',
+			feature: '12',
+			ticket: '13',
+			step: 'verify',
+			round: null,
+			rounds: null,
+			session: 's',
+			startedAt: at(10, 16),
+			wait
+		} as const;
+		// read back as the plugin reads the file
+		const seen = readStatus(JSON.stringify(status(one)));
+		expect(seen && line(seen, NOW)).toBe(
+			"nightjar: #12 › #13 Waiting to run the Verifier's specs, 2 ahead · 14m · $0.40 today"
+		);
+		const { wait: _wait, ...other } = { ...one, feature: '15' };
+		const two = readStatus(JSON.stringify({ ...status(one), builds: [one, other] }));
+		expect(two && line(two, NOW)).toBe(
+			"nightjar: building 2 · #12 #15 · #12: Waiting to run the Verifier's specs, 2 ahead · $0.40 of $60 today"
+		);
 	});
 
 	it('says no round for a first build and no Ticket for a review', () => {

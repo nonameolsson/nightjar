@@ -8,6 +8,7 @@ import { askedOf, baseTree, deps, setup, worldOf, type World } from './fakes/bui
 import { SetupFailure } from './fault.js';
 import { fixUntilGreen, quickUntilGreen, type FixContext } from './fix-rounds.js';
 import { noteFor, type LogbookEntry, type Note } from './logbook.js';
+import { turns } from './turns.js';
 import type { FixWork } from './workflow.js';
 
 const QUICK = 'npm run typecheck';
@@ -42,6 +43,7 @@ const checked = (run: 'work' | 'afterSetup' | 'flakeRerun', end: 'green' | 'red'
 	run,
 	end,
 	durationMs: CHECK_TOOK,
+	waitedMs: 0,
 	ticket: '2',
 	session: 'build-1'
 });
@@ -234,6 +236,57 @@ describe('fixUntilGreen', () => {
 				session: 'build-1'
 			}
 		]);
+	});
+
+	it('leaves the time a Base run waited for its Turn out of its length', async () => {
+		const { ctx, notes } = await fixing({
+			checks: [redOn(OUTSIDE), redOn(OUTSIDE)],
+			base: redOn(OUTSIDE)
+		});
+		let waited = 0;
+		const { deps: d } = ctx;
+		// each Turn in the base worktree comes an hour after it was asked for
+		const late: Deps = {
+			...d,
+			now: () => new Date(d.now().getTime() + waited),
+			turns: {
+				run: (ask, command) => {
+					if (ask.kind === 'baseWorktree') waited += 3_600_000;
+					return d.turns.run(ask, command);
+				}
+			}
+		};
+		await fixUntilGreen({ ...ctx, deps: late }, WORK);
+		expect(waited).toBe(3_600_000);
+		expect(notes.at(-1)).toMatchObject({ kind: 'baseRun', durationMs: BASE_TOOK });
+	});
+
+	it('starts nothing more once a person stops the run while the Base run waits for its Turn, and writes no entry for it', async () => {
+		const stop = new AbortController();
+		const { world, ctx, ran, notes } = await fixing({
+			checks: [redOn(OUTSIDE), redOn(OUTSIDE)],
+			setup: { signal: stop.signal }
+		});
+		const { deps: d } = ctx;
+		const one = turns(1);
+		void one.run({ kind: 'other' }, () => new Promise(() => undefined));
+		const d2: Deps = {
+			...d,
+			turns: {
+				run: (ask, command) => {
+					if (ask.kind !== 'baseWorktree') return d.turns.run(ask, command);
+					const got = one.run(ask, command);
+					stop.abort();
+					return got;
+				}
+			}
+		};
+		expect(await fixUntilGreen({ ...ctx, deps: d2 }, WORK)).toMatchObject({
+			halt: { kind: 'aborted' }
+		});
+		expect(ran).toEqual(['work', 'work']);
+		expect(askedOf(world, 'fix')).toEqual([]);
+		expect(notes.map((n) => n.kind)).toEqual(['check', 'check']);
 	});
 
 	it('gives the entry of a Base run another build started no length', async () => {
@@ -605,6 +658,38 @@ describe('setup again on a red check', () => {
 		expect(await fixUntilGreen(ctx, WORK)).toMatchObject({ rounds: 1 });
 		expect(setupsOf(world)).toEqual([]);
 		expect(shown).toEqual(['fix round 1 of 3']);
+	});
+
+	it('says nothing of the check after setup when a person stops the run while it waits for a Turn', async () => {
+		const stop = new AbortController();
+		const { world, ctx, ran, notes } = await fixing({
+			checks: [lint(1)],
+			setup: { ...WITH_SETUP, signal: stop.signal }
+		});
+		// the check after setup waits, and the stop comes then
+		const waits = turns(1);
+		void waits.run({ kind: 'other' }, () => new Promise(() => undefined));
+		let asked = 0;
+		const d: Deps = {
+			...ctx.deps,
+			turns: {
+				run: (ask, command) => {
+					asked += 1;
+					if (asked === 1) return command();
+					const got = waits.run(ask, command);
+					stop.abort();
+					return got;
+				}
+			}
+		};
+		const checks = branchCheck(d, ctx.setup, ctx.tree, ctx.note);
+		expect(await fixUntilGreen({ ...ctx, deps: d, checks }, WORK)).toMatchObject({
+			halt: { kind: 'aborted' }
+		});
+		expect(ran).toEqual(['work']);
+		expect(setupsOf(world)).toEqual(['npm ci']);
+		expect(notes.at(-1)).toMatchObject({ kind: 'setup', ok: true, again: 'check' });
+		expect(notes.at(-1)).not.toHaveProperty('checkAfter');
 	});
 
 	it('ends as a Machine problem when setup fails on the repeat, with no fix round', async () => {

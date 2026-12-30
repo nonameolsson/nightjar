@@ -19,6 +19,7 @@ import {
 	type ProofResult,
 	type ProofSeams
 } from './proof.js';
+import { LeftLine } from './turns.js';
 import { GitFailure, type BaseWorktree } from './worktree.js';
 
 const UNIT: TestsConfig = {
@@ -367,6 +368,32 @@ describe('proofRun', () => {
 		);
 		expect(ran).toEqual(["unit 'src/a.spec.ts' 'src/b.spec.ts'"]);
 		expect(got.results.map((r) => r.reason)).toEqual([NOT_RUN.broken, NOT_RUN.broken]);
+	});
+
+	it('ends on a stop while a command waits for a Turn, with the base worktree put back, and on one while it waits for that worktree', async () => {
+		const inBase = baseTurns();
+		let putBack = 0;
+		const tree: BaseWorktree = {
+			at: { folder: '/w/.base' },
+			setupStatus: () => Promise.resolve('done'),
+			markSetUp: () => Promise.resolve(),
+			copyIn: (_from, files) => Promise.resolve([...files]),
+			putBack: () => Promise.resolve(void (putBack += 1))
+		};
+		// a command that waits for a Turn until its work is stopped
+		const left = seams({
+			turns: inBase,
+			openBaseWorktree: () => Promise.resolve(tree),
+			runCheck: () => Promise.reject(new LeftLine())
+		});
+		await expect(proofRun(left, work)).rejects.toThrow(LeftLine);
+		expect(putBack).toBe(1);
+
+		const stop = new AbortController();
+		void inBase.take(() => new Promise(() => undefined));
+		const waiting = proofRun(seams({ turns: inBase, signal: stop.signal }), work);
+		stop.abort();
+		await expect(waiting).rejects.toThrow(LeftLine);
 	});
 
 	it('puts the base worktree back when a command throws, and waits for the turn before it', async () => {

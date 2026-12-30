@@ -1628,6 +1628,31 @@ describe('nightjar ui events', () => {
 });
 
 describe('nightjar ui board', () => {
+	it('reads a waiting build’s card with no Ticket as the wait alone, not as Building it', () => {
+		const file = status();
+		file.doing({
+			kind: 'building',
+			feature: '5',
+			title: 'Search',
+			ticket: null,
+			step: 'fix',
+			round: 1,
+			rounds: 3,
+			session: null,
+			startedAt: at.toISOString()
+		});
+		const card = () => {
+			const page = String(
+				renderPanels(root, readFactory(root, { alive: () => true, now: () => at }))
+			);
+			return page.split('<div class="board">')[1]?.split('<div class="table">')[0] ?? '';
+		};
+		expect(card()).toContain('<span class="sr">Building </span>');
+		file.waiting('5', { run: 'check', on: 'turn', ahead: 2 });
+		expect(card()).toContain('Waiting to run the check, 2 ahead');
+		expect(card()).not.toContain('<span class="sr">Building </span>');
+	});
+
 	it('opens on Today, and draws a Board of six Mats with a card per Feature, and keeps Overview', async () => {
 		const file = status();
 		file.doing({
@@ -6761,7 +6786,7 @@ describe('nightjar ui Session page', () => {
 			// written as of the page's read, so they read with no script; its Transcript was written just now, so it is not Stuck
 			expect(page).toMatch(
 				new RegExp(
-					`<span class="state" role="status">running</span><span class="alive">for <time data-since="${at.toISOString()}" datetime="${at.toISOString()}">[^<]+</time> · last line <time data-since="${wrote}" data-ago datetime="${wrote}" data-stuck="600000">just now</time></span><span class="stuck" role="status" data-minutes="10"></span>`
+					`<span class="state" role="status">running</span><span class="alive">for <time data-since="${at.toISOString()}" datetime="${at.toISOString()}">[^<]+</time> · last line <time data-since="${wrote}" data-ago datetime="${wrote}">just now</time></span><span class="stuck" role="status" data-minutes="10" data-quiet-since="${wrote}" data-limit="600000"></span>`
 				)
 			);
 			expect(page).toContain('Its outcome and cost are recorded once it ends.');
@@ -7597,6 +7622,21 @@ describe('nightjar ui Logbook page', () => {
 		expect(line).not.toContain('<details');
 	});
 
+	it('says on a check’s line how long it waited for its Turn, and nothing when it started at once', () => {
+		note(0, { kind: 'buildStarted', by: 'go', branch: 'factory/261-logbook', workflow: null });
+		note(0, { kind: 'ticketStarted', ticket: '266' });
+		const check = { kind: 'check', run: 'work', end: 'green', durationMs: 401_000 } as const;
+		note(4, { ...check, ticket: '266', waitedMs: 420_000 });
+		note(9, { ...check, ticket: '266', waitedMs: 0 });
+		const page = drawn();
+		const list = page.slice(page.indexOf('<ol class="book" aria-label="Logbook">'));
+		const [book = ''] = /^.*?<\/ol>/s.exec(list) ?? [];
+		const lines = book.match(/<li class="decision check">.*?<\/li>/gs) ?? [];
+		expect(lines).toHaveLength(2);
+		expect(lines[0]).toContain('took 6m 41s, after waiting 7m 00s for a Turn</p></li>');
+		expect(lines[1]).toContain('Check: green, took 6m 41s</p></li>');
+	});
+
 	it('says how many Logbook lines could not be read, and nothing when all were', () => {
 		seed();
 		const path = join(root, '.factory', 'logbook', '261.jsonl');
@@ -7968,6 +8008,21 @@ describe('nightjar ui Logbook page', () => {
 			expect(review).toContain('<dt>Axis</dt><dd>Standards</dd>');
 			expect(review).toContain('<summary>2 issues <small>2 lines</small></summary>');
 			expect(review).toContain('src/x.ts:3 two jobs');
+		});
+
+		it('folds what an axis also noticed apart from its issues, none marked as a person’s to settle', () => {
+			note(9, {
+				kind: 'review',
+				axis: 'spec',
+				verdict: 'approve',
+				summary: 'Fine.',
+				issues: [],
+				advisory: [{ file: 'src/x.ts', line: 7, problem: 'a typo', fix: 'person' }],
+				session: 'sess-spec'
+			});
+			expect(drawn()).toContain(
+				'<summary>Also noticed: 1 <small>1 line</small></summary><pre>src/x.ts:7 a typo</pre>'
+			);
 		});
 
 		it('shows a skipped axis as skipped, and the Review approved when the other approved', () => {

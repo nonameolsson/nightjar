@@ -80,6 +80,8 @@ Your Claude email and organization stay on your machine. Nightjar never writes t
 
 A machine has one building run at a time, with as many Features at once as it has [Slots](learn/watching.md#a-slot-one-feature-at-a-time). To build another Feature, give it the Go, and the run picks it up. A second [`--once`](reference/cli.md#nightjar-build), [`--watch`](reference/cli.md#nightjar-build) or `build` is refused, and names the run that holds the lock.
 
+Its checks take **Turns**, which are counted apart from its Slots: a Slot holds a whole build, and a Turn runs one check. Add Slots to build more at once, and lower your Turns if checks slow your machine ([Slots and Turns](settings.md#slots-and-turns)).
+
 If that run is no longer going, remove `~/.nightjar/run.lock` and start again. [`nightjar doctor`](reference/cli.md#nightjar-doctor), [`nightjar ui`](reference/cli.md#nightjar-ui) and other commands that build nothing work beside a run.
 
 ## When Nightjar needs you

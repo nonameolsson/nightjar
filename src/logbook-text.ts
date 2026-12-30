@@ -130,6 +130,10 @@ export const issuesText = (
 		.map((i) => `${i.file}${i.line === undefined ? '' : `:${String(i.line)}`} ${problemText(i)}`)
 		.join('\n');
 
+// A Review's Advisory issues, one to a line, with no mark that one is a person's to settle, as nothing waits on it.
+export const noticedText = (issues: Parameters<typeof issuesText>[0]) =>
+	issuesText(issues.map((i) => ({ ...i, fix: undefined })));
+
 // How one axis of a Review came out: approved, found issues, did not finish, was skipped (no Session ran), or was paused.
 export type AxisOutcome = 'approved' | 'changes' | 'unfinished' | 'skipped' | 'paused';
 
@@ -244,7 +248,10 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 			if (entry.skipped !== undefined)
 				return { line: `${CHECK_RUN[entry.run]}: skipped, as ${entry.skipped}` };
 			const took = entry.durationMs === undefined ? '' : `, took ${elapsed(entry.durationMs)}`;
-			return { line: `${CHECK_RUN[entry.run]}: ${CHECK_END[entry.end]}${took}` };
+			// under a second there is no time to say, and an older entry holds none
+			const ms = entry.waitedMs ?? 0;
+			const waited = ms < 1000 ? '' : `, after waiting ${elapsed(ms)} for a Turn`;
+			return { line: `${CHECK_RUN[entry.run]}: ${CHECK_END[entry.end]}${took}${waited}` };
 		}
 		case 'checkRed':
 			return {

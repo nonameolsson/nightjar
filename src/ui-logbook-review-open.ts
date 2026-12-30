@@ -5,6 +5,7 @@ import { isSessionId } from './logbook-reader.js';
 import { AXIS_NAMES, REVIEW_AXES } from './prompt.js';
 import {
 	fixLastOf,
+	noticedOf,
 	stepsOf,
 	type DeclinedIssue,
 	type ReviewFix,
@@ -43,6 +44,21 @@ function issueItem(i: RoundIssue): Html {
 	return html`<li data-fix="${i.fix}">${markIcon(person ? 'yours' : 'loop')}<span>${whereOf(i)}${escape(i.problem)}${person ? html` <small class="lb-yours-t">yours to decide</small>` : html``}</span></li>`;
 }
 
+// An Advisory issue, marked as nothing to act on, whoever would have cleared it.
+const noticedItem = (i: RoundIssue): Html =>
+	html`<li>${markIcon('dot')}<span>${whereOf(i)}${escape(i.problem)}</span></li>`;
+
+const noticedList = (issues: readonly RoundIssue[], label: string): Html =>
+	html`<ul class="lb-open lb-iss" aria-label="${escape(label)}">${joinHtml(issues.map(noticedItem))}</ul>`;
+
+// What the Review part's own panel lists of a Review's Advisory issues, apart from anything that waits on a person; empty with none.
+export function alsoNoticedHtml(model: ReviewModel): Html {
+	const noticed = noticedOf(model);
+	return noticed.length === 0
+		? html``
+		: html`<section class="lb-axis" aria-label="Also noticed"><h4>Also noticed</h4><p class="lb-sum">None of these holds the Review back: fix one or leave it.</p>${noticedList(noticed, 'Also noticed by the Review')}</section>`;
+}
+
 // A Session's two links: its page, and its Transcript, which is the page's heading of it.
 function sessionLinks(sessions: readonly LoggedSession[], from?: View): Html {
 	const found = sessions.filter((s) => isSessionId(s.id));
@@ -69,7 +85,7 @@ function axisSection(a: RoundAxis): Html {
 		a.issues.length === 0 && (a.state === 'approved' || a.state === 'changes')
 			? html`<p class="empty">No issues.</p>`
 			: html``;
-	return html`<section class="lb-axis" aria-label="${escape(AXIS_NAMES[a.axis])}"><h4>${escape(AXIS_NAMES[a.axis])} <span class="lb-ax-w">${markIcon(said.mark)}${escape(said.word)}</span></h4>${a.summary === null || a.summary === '' ? html`` : html`<p class="lb-sum">${escape(a.summary)}</p>`}${list(rest, `${AXIS_NAMES[a.axis]} issues`)}${criteria.length === 0 ? html`` : html`<h5>Unverified criteria</h5>${list(criteria, 'Unverified criteria')}`}${none}</section>`;
+	return html`<section class="lb-axis" aria-label="${escape(AXIS_NAMES[a.axis])}"><h4>${escape(AXIS_NAMES[a.axis])} <span class="lb-ax-w">${markIcon(said.mark)}${escape(said.word)}</span></h4>${a.summary === null || a.summary === '' ? html`` : html`<p class="lb-sum">${escape(a.summary)}</p>`}${list(rest, `${AXIS_NAMES[a.axis]} issues`)}${criteria.length === 0 ? html`` : html`<h5>Unverified criteria</h5>${list(criteria, 'Unverified criteria')}`}${none}${a.noticed.length === 0 ? html`` : html`<h5>Also noticed</h5>${noticedList(a.noticed, `${AXIS_NAMES[a.axis]} also noticed`)}`}</section>`;
 }
 
 const sessionsOfRound = (r: ReviewRoundOf) => REVIEW_AXES.flatMap((a) => r.axes[a].sessions);

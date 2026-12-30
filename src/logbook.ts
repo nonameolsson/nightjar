@@ -6,7 +6,7 @@ import { CAUSES } from './cause.js';
 import { STOP_CAUSES } from './fix-stop.js';
 import { handedBlockedShape, handedReviewShape, handedStepsShape } from './handed-review.js';
 import { MOVE_REASONS } from './login-moves.js';
-import { ISSUE_FIXERS, PREFLIGHT_ANSWERS, REVIEW_AXES } from './prompt.js';
+import { ISSUE_FIXERS, PREFLIGHT_ANSWERS, PRIOR_OUTCOMES, REVIEW_AXES } from './prompt.js';
 import { PROOF_VERDICTS } from './proof.js';
 import { SIGNALS } from './signals.js';
 import type { NoteState } from './status-note.js';
@@ -20,7 +20,9 @@ const Issue = z.object({
 	line: z.number().optional(),
 	problem: z.string(),
 	fix: z.enum(ISSUE_FIXERS).optional(),
-	axis: z.enum(REVIEW_AXES).optional()
+	axis: z.enum(REVIEW_AXES).optional(),
+	// why the Review after a round calls it still there
+	why: z.string().optional()
 });
 
 // The writes a run owes a Feature when the Tracker refuses them while it lets the Feature go, in the order it makes them.
@@ -124,7 +126,7 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		// `review.fixRounds` as this run saw it: the fixes its Review may make, so at most one more round than that; left out where the Review is off, and in an entry from before builds recorded it
 		reviewFixRounds: z.number().optional()
 	}),
-	// factory.json's setup command ran in a new worktree; with `again: 'check'` it ran again in the Feature's worktree because a red check named no failing test, at most once in a build, and `checkAfter` says whether the check then passed (`green`) or was still red; `checkAfter` is left out when the setup failed and no check ran
+	// factory.json's setup command ran in a new worktree; with `again: 'check'` it ran again in the Feature's worktree because a red check named no failing test, at most once in a build, and `checkAfter` says whether the check then passed (`green`) or was still red; `checkAfter` is left out when the setup failed and no check ran, or a person stopped the run before the check ended
 	z.object({
 		kind: z.literal('setup'),
 		command: z.string(),
@@ -174,12 +176,13 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		reason: z.string().optional(),
 		unjudged: z.string().optional()
 	}),
-	// one run of the check on the Feature's branch (src/branch-check.ts), whatever came of it: `run` says whether it was a check of the work, the repeat after `setup` ran again (`afterSetup`) or a Flake re-run, `end` how it ended (`broken` for a check that could not run), and `durationMs` how long it took. One that was skipped counts as `green`, and has why in `skipped` in place of `durationMs`. One a person's stop cut short writes none, and neither did a run from before checks were logged.
+	// one run of the check on the Feature's branch (src/branch-check.ts), whatever came of it: `run` says whether it was a check of the work, the repeat after `setup` ran again (`afterSetup`) or a Flake re-run, `end` how it ended (`broken` for a check that could not run), `durationMs` how long it took, and `waitedMs` how long it waited for its Turn before that, 0 when it started at once (entries from before the wait was recorded lack it). One that was skipped counts as `green`, and has why in `skipped` in place of both. One a person's stop cut short writes none, and neither did a run from before checks were logged.
 	z.object({
 		kind: z.literal('check'),
 		run: z.enum(['work', 'afterSetup', 'flakeRerun']),
 		end: z.enum(['green', 'red', 'broken']),
 		durationMs: z.number().optional(),
+		waitedMs: z.number().optional(),
 		skipped: z.string().optional()
 	}),
 	// the check failed, and `report`, the gate report as handed over, starts fix round `round` of `rounds`
@@ -279,7 +282,10 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		axis: z.enum(REVIEW_AXES).optional(),
 		verdict: z.enum(['approve', 'changes']).nullable(),
 		summary: z.string().nullable(),
-		issues: z.array(Issue)
+		issues: z.array(Issue),
+		// on a Review after a Review round: the last Review's issues, each fixed or still there, and its Advisory issues; left out of a Review of the whole branch, and of older entries
+		prior: z.array(Issue.extend({ outcome: z.enum(PRIOR_OUTCOMES) })).optional(),
+		advisory: z.array(Issue).optional()
 	}),
 	// a Review round `round` of the build, in the Session of the entry: how it ended, `why` for one thrown away, paused or stopped, and the issues it `declined`, each with the round's reason (empty when it declined none, or ended before it said). The issues it fixed are not listed: one missing from the next Review was fixed.
 	z.object({

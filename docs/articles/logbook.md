@@ -122,6 +122,8 @@ A Step with no `until` runs once, and is one box. A Step that runs after each Ti
 Click a round or a fix on the map, and its entries open under it. Press Esc or click it again to close it.
 
 - **A round** lists every issue from both sides, with its file and line. "yours to decide" marks one only you can settle, and "Unverified criteria" lists the acceptance criteria nothing shows yet.
+
+  A round after a fix can also have an "Also noticed" list of [advisory issues](learn/the-review.md#the-review-after-a-round-checks-that-round), which nothing waits on. Click the Review itself to see those of all its rounds together.
 - **A fix** lists the issues it was given, the ones it declined and why, and its commit.
 
 Both link to their Sessions and Transcripts. To send someone the round you have open, copy the page's address.
@@ -142,6 +144,12 @@ Flake re-run: green, took 6m 35s
 - **The repeat with no change between** is a Flake re-run: the check once more on the same commit ([when it runs](red-check.md#the-flake-re-run)).
 
 A check ends *green*, *red* or *could not run*. One you stopped has no line.
+
+A check that waited for its [Turn](settings.md#slots-and-turns) says how long, so you can tell a slow check from a long line. The length before it is the check's own time:
+
+```text
+Check: green, took 6m 41s, after waiting 13m 00s for a Turn
+```
 
 When no file changed since the check last passed, Nightjar skips it. The line then says so in place of a length ([when it skips one](red-check.md#when-nightjar-skips-the-check)):
 
@@ -217,7 +225,7 @@ Click a Session in the Logbook to open its page, `/sessions/<id>`. It shows the 
 
 - **The header** says what the Session was, how it ended, its cost, model and branch. With a [Login pool](unattended.md#use-more-than-one-claude-login) it names the login too.
 
-  A running Session says how long it has run, and shows **Stuck** once it has written nothing for a while ([`stuckMinutes`](settings.md#every-key)).
+  A running Session says how long it has run, and shows **Stuck** once it has written nothing for a while ([`stuckMinutes`](settings.md#every-key)). While its Build [waits to run a check](settings.md#slots-and-turns), it says so instead.
 - **Context**, above the timeline, shows the prompt the Session was given and the tools it was allowed. Read it to tell a bad instruction from a bad tool call.
 - **Results**, under the timeline, shows what the check said of the Session's work.
 

@@ -152,6 +152,12 @@ NIGHTJAR_GH_LIMIT=1 nightjar --watch
 
 Each look at GitHub then takes longer. The calls are counted by files in `~/.nightjar/gh-slots/`, which you never need to remove.
 
+## A build shows as Stuck
+
+**It has written nothing for your [Stuck time](settings.md#every-key).** Open its Logbook to see what it did last, and Stop it if it hangs.
+
+A build that waits for a Turn is not Stuck, however long it waits. It says so instead, such as `Waiting to run the check, 2 ahead`. The same goes for a wait for the base worktree, or for another build's Base run. See [Slots and Turns](settings.md#slots-and-turns).
+
 ## Nothing is happening, and the terminal says it paused
 
 **The daily limit, or your Claude plan's limit, was reached.** Nightjar [pauses](learn/spending-and-waiting.md#a-pause-the-run-waits-and-loses-nothing) and carries on by itself. The same page has a table of how to go on sooner.

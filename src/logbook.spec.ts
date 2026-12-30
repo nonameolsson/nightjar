@@ -114,6 +114,8 @@ describe.each(adapters)('the %s Logbook', (_name, make) => {
 			shared: false
 		};
 		const timed: LogbookEntry = { ...before, durationMs: 310_000 };
+		// `check` lacks `waitedMs`, as an entry from before the wait was recorded does
+		const waited: LogbookEntry = { ...check, waitedMs: 420_000 };
 		const skipped: LogbookEntry = {
 			...place,
 			kind: 'check',
@@ -121,8 +123,8 @@ describe.each(adapters)('the %s Logbook', (_name, make) => {
 			end: 'green',
 			skipped: 'no file changed since it last passed'
 		};
-		for (const entry of [check, before, timed, skipped]) logbook.write(entry);
-		expect(logbook.read('1')).toEqual([check, before, timed, skipped]);
+		for (const entry of [check, before, timed, waited, skipped]) logbook.write(entry);
+		expect(logbook.read('1')).toEqual([check, before, timed, waited, skipped]);
 	});
 
 	it('gives back an owed write with the Status note it would make, and the paid entry that clears it', () => {
@@ -426,6 +428,29 @@ describe('the Logbook file', () => {
 		logbook.write(titled);
 		appendFileSync(logbookPath(root, '1'), `${JSON.stringify({ ...untitled, title: 7 })}\n`);
 		expect(fileLogbook(root).read('1')).toEqual([untitled, titled]);
+	});
+
+	it("keeps a Review's prior and Advisory issues, and reads a Review logged before them as it was", () => {
+		const root = join(dir, 'app');
+		const logbook = fileLogbook(root);
+		const older = {
+			at: started.at,
+			feature: started.feature,
+			kind: 'review' as const,
+			axis: 'spec' as const,
+			verdict: 'approve' as const,
+			summary: null,
+			issues: []
+		};
+		const issue = { file: 'a.ts', problem: 'Twice.', fix: 'agent' as const };
+		const scoped = {
+			...older,
+			prior: [{ ...issue, outcome: 'fixed' as const }],
+			advisory: [{ ...issue, problem: 'A typo.' }]
+		};
+		logbook.write(older);
+		logbook.write(scoped);
+		expect(fileLogbook(root).read('1')).toEqual([older, scoped]);
 	});
 
 	it('keeps a move between two logins of the pool, reads a Logbook from before it as before, and skips a move whose reason it does not know', () => {

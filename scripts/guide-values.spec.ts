@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { APP_PORT } from '../src/app-command.js';
 import { LIMITS } from '../src/build.js';
+import { FIRST_TRY_MS } from '../src/capture.js';
 import { SECTION_BYTES } from '../src/case-file.js';
 import {
 	DEFAULT_CONFLICTS,
@@ -19,8 +20,10 @@ import { CHANGES_LISTED } from '../src/measures-window.js';
 import {
 	DEFAULT_DAILY_USD,
 	DEFAULT_PARALLEL,
+	DEFAULT_PARALLEL_CHECKS,
 	DEFAULT_POLL_SECONDS,
-	MAX_PARALLEL
+	MAX_PARALLEL,
+	MAX_PARALLEL_CHECKS
 } from '../src/person-config.js';
 import { PASSING_TRIES, waitAfter } from '../src/passing-retry.js';
 import { RETRO_DAYS } from '../src/retro.js';
@@ -76,6 +79,11 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 	['settings.md', 'DEFAULT_DAILY_USD', `| \`dailyUsd\` | \`${daily}\` |`],
 	['settings.md', 'DEFAULT_PARALLEL', `| \`parallel\` | \`${String(DEFAULT_PARALLEL)}\` |`],
 	['settings.md', 'MAX_PARALLEL', `from \`1\` to \`${maxParallel}\``],
+	[
+		'settings.md',
+		'DEFAULT_PARALLEL_CHECKS, MAX_PARALLEL_CHECKS',
+		`| \`parallelChecks\` | \`${String(DEFAULT_PARALLEL_CHECKS)}\` | How many checks to run at once, a whole number from \`1\` to \`${String(MAX_PARALLEL_CHECKS)}\``
+	],
 	['settings.md', 'DEFAULT_POLL_SECONDS', `| \`pollSeconds\` | \`${poll}\` |`],
 	['run.md', 'DEFAULT_POLL_SECONDS', `every ${String(DEFAULT_POLL_SECONDS / 60)} minutes`],
 	['run.md', 'LIMITS.ticketUsd, LIMITS.ticketMinutes', `up to ${ticket}`],
@@ -135,6 +143,11 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 		'preflight.md',
 		'DEFAULT_PREFLIGHT',
 		`By default it may spend $${String(DEFAULT_PREFLIGHT.usd)} and ${String(DEFAULT_PREFLIGHT.minutes)} minutes.`
+	],
+	[
+		'running-app.md',
+		'FIRST_TRY_MS',
+		`It takes up to ${String(FIRST_TRY_MS / 1000)} seconds longer`
 	],
 	['retro.md', 'RETRO_DAYS', `the last ${String(RETRO_DAYS)} days`],
 	['the-go.md', 'MERGED_DAYS', `with nothing kept it looks ${String(MERGED_DAYS)} days back`],

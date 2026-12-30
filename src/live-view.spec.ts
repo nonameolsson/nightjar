@@ -62,6 +62,19 @@ const done = (kind: 'pull' | 'failed', at: string, title: string | undefined, id
 			};
 
 describe('renderBlock', () => {
+	it('says what a build waits for in the place of its step', () => {
+		const wait = {
+			run: 'check',
+			on: 'turn',
+			ahead: 2,
+			since: iso(9, 20),
+			words: 'Waiting to run the check, 2 ahead'
+		} as const;
+		const lines = render(view(status(building({ wait }))));
+		expect(lines.join('\n')).toContain('Waiting to run the check, 2 ahead');
+		expect(lines.join('\n')).not.toContain('round 1/3');
+	});
+
 	it('shows a build: header, Feature with elapsed and cost, Ticket progress, newest session line, today', () => {
 		const s = status(building(), {
 			queue: [

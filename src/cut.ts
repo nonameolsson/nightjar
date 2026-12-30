@@ -9,7 +9,21 @@ const Issue = z.object({
 	line: z.number().optional(),
 	problem: z.string(),
 	fix: z.enum(ISSUE_FIXERS).default('agent'),
-	axis: z.enum(REVIEW_AXES).optional()
+	axis: z.enum(REVIEW_AXES).optional(),
+	// kept, as the Review after a resumed round carries a person's issue that is still there as it was
+	choices: z
+		.array(
+			z.object({
+				letter: z.string(),
+				label: z.string(),
+				consequence: z.string(),
+				recommended: z.boolean()
+			})
+		)
+		.readonly()
+		.optional(),
+	// why the Review before the round called it still there, so the resumed round is told too
+	why: z.string().optional()
 });
 
 const CutSchema = z.object({
@@ -34,7 +48,10 @@ const CutSchema = z.object({
 		.object({
 			round: z.number(),
 			issues: z.array(Issue),
-			declined: z.array(Issue.extend({ reason: z.string() }))
+			declined: z.array(Issue.extend({ reason: z.string() })),
+			// the Advisory issues noticed so far, and the axes the Review after the round reads whole; each left out when there are none
+			advisory: z.array(Issue).optional(),
+			whole: z.array(z.enum(REVIEW_AXES)).optional()
 		})
 		.optional()
 });

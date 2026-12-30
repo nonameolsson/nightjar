@@ -41,6 +41,7 @@ import {
 } from './fault.js';
 import {
 	allowanceOf,
+	askerOf,
 	byBase,
 	checkBase,
 	fixRoundEnd,
@@ -62,6 +63,8 @@ import {
 } from './tripwires.js';
 import type { BaseFailures, BaseRuns } from './base-run.js';
 import type { BaseTurns } from './base-turns.js';
+import { LeftLine, type Turns } from './turns.js';
+import { inTurn, waitTeller } from './check-wait.js';
 import {
 	flakeSection,
 	ownOnBaseText,
@@ -177,6 +180,11 @@ import {
 	type RoundTestNamed,
 	type GreenCheck,
 	type ReviewEvidence,
+	type RoundScope,
+	priorIssues,
+	REVIEW_AXES,
+	sameIssue,
+	unmetIssues,
 	verdictOf
 } from './prompt.js';
 import type { Serve } from './serve.js';
@@ -504,6 +512,8 @@ export interface Deps {
 	readonly baseRuns: BaseRuns;
 	// the turns in the repo's base worktree, which the Base runs take too: a Proof run takes one (src/proof.ts)
 	readonly baseTurns: BaseTurns;
+	// the run's Turns, which every repo it builds in shares (src/turns.ts): each command given to `runCheck` or `runProof` is run in one, and none given to `runQuick` or `runSetup`
+	readonly turns: Turns;
 	// writes the Verifier's specs into a folder of their own for a run; a folder under the machine's temp folder when left out (src/verifier.ts)
 	readonly stage?: StageFiles;
 	// whether the Feature's worktree already holds a file, which keeps a Verifier spec off that test's path; the disk when left out (src/verifier.ts)
@@ -2245,7 +2255,13 @@ class FeatureRun {
 		);
 		this.note = noteFor(deps.logbook, feature.id, deps.now);
 		this.signals = signalsOf(deps.tracker, feature.id, this.note);
-		this.checks = branchCheck(deps, setup, tree, this.note);
+		this.checks = branchCheck(
+			deps,
+			setup,
+			tree,
+			this.note,
+			waitTeller(deps, feature.id, hash(feature.id))
+		);
 	}
 
 	private get aborted() {
@@ -2378,9 +2394,15 @@ class FeatureRun {
 			const failing = check.failing ?? [];
 			const changed = new Set(await tree.branchFiles());
 			const base = await tree.baseCommit();
-			const run = failing.some((test) => inChange(test, changed))
-				? (deps.baseRuns.recorded(base) ?? null)
-				: (await deps.baseRuns.of(base, () => checkBase(deps, setup, base))).run;
+			let run = deps.baseRuns.recorded(base) ?? null;
+			if (!failing.some((test) => inChange(test, changed))) {
+				const got = await deps.baseRuns.of(
+					base,
+					(by) => checkBase(deps, setup, base, by),
+					askerOf(setup, this.checks.waits)
+				);
+				run = got?.run ?? null;
+			}
 			if (setup.signal?.aborted === true) return { kind: 'aborted' };
 			const { red, own, ownRed } = byBase(failing, run, changed);
 			if (own.length === 0) {
@@ -3744,6 +3766,7 @@ class FeatureRun {
 	): Promise<{ readonly fixed: FixEnd; readonly after?: Halt }> {
 		const first = await this.proofRunOf(ticket.id, before);
 		if (first === null) return { fixed };
+		if (first === 'stopped') return { fixed: { ...fixed, halt: { kind: 'aborted' } } };
 		const notProven = first.results.filter((r) => r.verdict === 'not proven').map((r) => r.file);
 		const keepFirst = (spent: number, after?: Halt) => {
 			this.noteProof(ticket.id, first.commit, first.results);
@@ -3853,6 +3876,7 @@ class FeatureRun {
 			return keepFirst(checked.spent, checked.halt);
 		}
 		const again = await this.proofRunOf(ticket.id, before);
+		if (again === 'stopped') return { fixed: { ...withRound(checked), halt: { kind: 'aborted' } } };
 		// a second run that gave nothing leaves the first run's verdicts standing
 		this.noteProof(
 			ticket.id,
@@ -3907,7 +3931,8 @@ class FeatureRun {
 	// A Review round's Proof run (GLOSSARY.md): the test files it added or changed, on the base, before the next Review. No Proof round follows.
 	private async proveRound(round: number, before: string): Promise<void> {
 		const run = await this.proofRunOf(this.feature.id, before, true);
-		if (run === null) return;
+		// the round is committed, so a stop is for the Review after it to end on
+		if (run === null || run === 'stopped') return;
 		const results = roundResults(
 			run.results,
 			await this.proofsFor(this.builtTickets()),
@@ -3951,15 +3976,16 @@ class FeatureRun {
 	// The winning Take's Proof run, with no Proof round.
 	private async prove(ticket: Ticket, before: string): Promise<void> {
 		const run = await this.proofRunOf(ticket.id, before);
-		if (run !== null) this.noteProof(ticket.id, run.commit, run.results);
+		// the Take is committed, so a stop is for the build loop to end on
+		if (run !== null && run !== 'stopped') this.noteProof(ticket.id, run.commit, run.results);
 	}
 
-	// The Proof run (src/proof.ts) of the work since `before`, its results under `ticket`; null when there is nothing to prove. A Review round's (`round`) runs its test files though it changed nothing else.
+	// The Proof run (src/proof.ts) of the work since `before`, its results under `ticket`; null when there is nothing to prove, and `stopped` when a person stopped the work while it waited for the base worktree or a Turn. A Review round's (`round`) runs its test files though it changed nothing else.
 	private async proofRunOf(
 		ticket: ItemId,
 		before: string,
 		round = false
-	): Promise<(ProofRunEnd & { readonly commit: string }) | null> {
+	): Promise<(ProofRunEnd & { readonly commit: string }) | 'stopped' | null> {
 		const tests = this.setup.tests ?? [];
 		if (!this.proves()) return null;
 		let commit: string;
@@ -3975,31 +4001,69 @@ class FeatureRun {
 			);
 			return null;
 		}
-		const ran = await proofRun(
-			{
-				openBaseWorktree: this.deps.openBaseWorktree,
-				runSetup: this.deps.runSetup,
-				runCheck: this.deps.runProof,
-				turns: this.deps.baseTurns,
-				say: this.deps.say
-			},
-			{
-				ticket,
-				tests,
-				changed,
-				...(round ? { testsAlone: true as const } : {}),
-				featureFiles,
-				from: this.tree.at.folder,
-				commit,
-				root: this.setup.root,
-				worktrees: this.setup.worktrees,
-				gitEnv: this.setup.env,
-				runEnv: envOf(this.setup),
-				...(this.setup.setupCommand === undefined ? {} : { setupCommand: this.setup.setupCommand }),
-				...(this.setup.loadFailure === undefined ? {} : { loadFailure: this.setup.loadFailure })
-			}
-		);
+		let ran: ProofRunEnd;
+		try {
+			ran = await proofRun(
+				{ ...this.inBaseWorktree('proofRun'), say: this.deps.say },
+				{
+					ticket,
+					tests,
+					changed,
+					...(round ? { testsAlone: true as const } : {}),
+					featureFiles,
+					from: this.tree.at.folder,
+					commit,
+					root: this.setup.root,
+					worktrees: this.setup.worktrees,
+					gitEnv: this.setup.env,
+					runEnv: envOf(this.setup),
+					...(this.setup.setupCommand === undefined
+						? {}
+						: { setupCommand: this.setup.setupCommand }),
+					...(this.setup.loadFailure === undefined ? {} : { loadFailure: this.setup.loadFailure })
+				}
+			);
+		} catch (fault) {
+			if (fault instanceof LeftLine) return 'stopped';
+			throw fault;
+		}
 		return ran.results.length === 0 ? null : { ...ran, commit };
+	}
+
+	// What a Proof run and the Verifier's specs (`run`) run on: the base worktree in its turn and, with it held, a Turn of the run's for each `tests` command and none for `setup`. A stop ends a wait for either, and each wait is told.
+	private inBaseWorktree(run: 'proofRun' | 'verifier') {
+		const { deps, setup } = this;
+		const { signal } = setup;
+		const tell = this.checks.waits;
+		const runCheck: RunCheck = (command, cwd, env) =>
+			inTurn(deps.turns, { kind: 'baseWorktree', signal }, run, tell, () =>
+				deps.runProof(command, cwd, env)
+			);
+		const turns: BaseTurns = {
+			take: async (use, stop) => {
+				try {
+					return await deps.baseTurns.take(
+						() => {
+							tell(null);
+							return use();
+						},
+						stop,
+						() => {
+							tell({ run, on: 'worktree' });
+						}
+					);
+				} finally {
+					tell(null);
+				}
+			}
+		};
+		return {
+			openBaseWorktree: deps.openBaseWorktree,
+			runSetup: deps.runSetup,
+			runCheck,
+			turns,
+			signal
+		};
 	}
 
 	// The Proof results of the Tickets built on the branch: this run's, and an earlier run's from the Logbook for a Ticket this run did not prove, with a Review round's in place of the one for its file, each with the criteria its file shows read back from the branch's trailers, so a Take's winner and an earlier run's commit show it too.
@@ -5044,7 +5108,9 @@ class FeatureRun {
 	private async review(
 		done: readonly Ticket[],
 		declined: readonly Declined[] = [],
-		evidence?: ReviewEvidence
+		evidence?: ReviewEvidence,
+		// what scopes an axis to the Review round before; an axis left out reads the whole branch
+		since: Scopes = {}
 	) {
 		this.place = { kind: 'review' };
 		// the Spec axis is shown the Proof results
@@ -5069,8 +5135,32 @@ class FeatureRun {
 			evidence,
 			proofs,
 			verified.results,
-			check
+			check,
+			since
 		);
+	}
+
+	// The scope of the Review after a round, on each axis but those in `whole`: the issues of the Review that asked for the round, how the round answered each, and what it changed from the commit `from` before it.
+	private async scopesAfter(o: {
+		readonly whole: readonly ReviewAxis[];
+		readonly issues: readonly ReviewIssue[];
+		readonly declined: readonly Declined[];
+		readonly noticed: readonly ReviewIssue[];
+		readonly from: string;
+	}): Promise<Scopes> {
+		const to = await this.tree.head();
+		const diff = await this.tree.diffSince(o.from, DIFF_CHARS);
+		const scopes: Partial<Record<ReviewAxis, RoundScope>> = {};
+		for (const axis of REVIEW_AXES.filter((a) => !o.whole.includes(a))) {
+			scopes[axis] = {
+				issues: priorIssues(o.issues, axis, o.declined, this.settled),
+				noticed: o.noticed.filter((i) => i.axis === undefined || i.axis === axis),
+				from: o.from,
+				to,
+				diff
+			};
+		}
+		return scopes;
 	}
 
 	// The Tickets the Verifier holds the branch to: those built, in the order built, or for a Lone issue the Feature itself.
@@ -5145,10 +5235,7 @@ class FeatureRun {
 		try {
 			results = await verifyRun(
 				{
-					openBaseWorktree: deps.openBaseWorktree,
-					runSetup: deps.runSetup,
-					runCheck: deps.runProof,
-					turns: deps.baseTurns,
+					...this.inBaseWorktree('verifier'),
 					holds: deps.holds ?? holdsFile,
 					stage: deps.stage ?? stageFiles,
 					say: deps.say
@@ -5169,6 +5256,8 @@ class FeatureRun {
 				}
 			);
 		} catch (fault) {
+			// the Review after it ends on the stop
+			if (fault instanceof LeftLine) return unverified('a person stopped the run first');
 			say(`Verifier: the run failed: ${why(fault)}`);
 			return unverified('the Verifier run failed');
 		}
@@ -5203,8 +5292,15 @@ class FeatureRun {
 		let declined: readonly Declined[] = from?.declined ?? [];
 		// the Review that asked for a cut or a carried round ran in a build before, so this run's list starts with the round
 		const asked = from?.issues ?? (carried.length > 0 ? [...carried] : undefined);
+		// the Advisory issues the build's Reviews noticed: each Review from here on carries them all
+		let noticed: readonly ReviewIssue[] = from?.advisory ?? [];
 		let review: Review | null =
 			asked === undefined ? first.review : { verdict: 'changes', summary: '', issues: asked };
+		// the axes the Review after the next round reads whole, as no Review of this build read them: both after a round on the issues an earlier build handed over (docs/adr/0077)
+		let whole: readonly ReviewAxis[] =
+			asked === undefined
+				? unread(review)
+				: (from?.whole ?? (carried.length > 0 ? REVIEW_AXES : []));
 		let ran = 0;
 		const sessions: ReviewSession[] =
 			asked === undefined ? [{ kind: 'review', review, usd: first.usd }] : [];
@@ -5256,7 +5352,13 @@ class FeatureRun {
 						work: 'reviewRound',
 						ticket: null,
 						...state,
-						review: { ...given, issues: [...given.issues], declined: [...given.declined] }
+						review: {
+							...given,
+							issues: [...given.issues],
+							declined: [...given.declined],
+							...(noticed.length === 0 ? {} : { advisory: [...noticed] }),
+							...(whole.length === 0 ? {} : { whole: [...whole] })
+						}
 					})
 			});
 			resumed = undefined;
@@ -5275,11 +5377,15 @@ class FeatureRun {
 			}
 			// what the round and its fix rounds cost
 			const usd = this.spentSince(before, 'reviewRound');
-			sessions.push(
-				end.kind === 'fixed'
-					? { kind: 'round', round, outcome: 'fixed', text: end.summary, usd }
-					: { kind: 'round', round, outcome: 'thrown away', text: end.why, usd }
-			);
+			sessions.push({
+				kind: 'round',
+				round,
+				...(end.kind === 'fixed'
+					? { outcome: 'fixed', text: end.summary }
+					: { outcome: 'thrown away', text: end.why }),
+				usd,
+				...(noticed.length === 0 ? {} : { advisory: noticed })
+			});
 			if (end.kind === 'failed') {
 				return {
 					review,
@@ -5295,11 +5401,23 @@ class FeatureRun {
 			// the next Review's Spec axis joins what the round's tests show
 			await this.proveRound(round, start);
 			const reviewed = this.costs.length;
-			const again = await this.review(done, declined);
+			const since = await this.scopesAfter({
+				whole,
+				issues: review.issues,
+				declined: end.declined,
+				noticed,
+				from: start
+			});
+			const again = await this.review(done, declined, undefined, since);
 			if (again !== null && 'paused' in again) {
 				return { review, sessions, paused: again.paused, stopped: false, open: null, declined };
 			}
 			review = again;
+			if (again !== null) {
+				noticed = noticedAfter(noticed, again);
+				if (noticed.length > 0) review = { ...again, advisory: noticed };
+				whole = unread(again);
+			}
 			sessions.push({ kind: 'review', review, usd: this.spentSince(reviewed, 'review') });
 		}
 		const open = rounds === 0 ? null : leftOpen(review, ran);
@@ -6245,7 +6363,13 @@ async function revisitRound(deps: Deps, setup: Setup, o: RevisitRun, pass: Revis
 		session = id;
 		where.run = { ...where.run, session: id };
 	};
-	const checks = branchCheck(deps, setup, tree, note);
+	const checks = branchCheck(
+		deps,
+		setup,
+		tree,
+		note,
+		waitTeller(deps, feature.id, hash(feature.id))
+	);
 	const before = await tree.head();
 	// Takes the branch back to `before`; what the round left is kept on its attempt branch, which the Logbook names with `why`.
 	const throwAway = async (why: string): Promise<string | null> => {
@@ -6254,7 +6378,9 @@ async function revisitRound(deps: Deps, setup: Setup, o: RevisitRun, pass: Revis
 		return side;
 	};
 	building(session);
-	const deadline = deps.now().getTime() + minutes * 60_000;
+	const due = deps.now().getTime() + minutes * 60_000;
+	// the pass's minutes leave out what the round waited for a Turn or the base (docs/adr/0069)
+	const deadline = () => due + checks.waited();
 	return {
 		// the Session the round is in now
 		session: () => session,
@@ -6266,7 +6392,7 @@ async function revisitRound(deps: Deps, setup: Setup, o: RevisitRun, pass: Revis
 				name,
 				reset: { to: 'commit', commit: before },
 				usd: cap,
-				deadline,
+				deadline: deadline(),
 				line: { step: pass.step, ticket: null },
 				building: (id, attempt) => {
 					inSession(id);
@@ -6353,7 +6479,7 @@ async function revisitRound(deps: Deps, setup: Setup, o: RevisitRun, pass: Revis
 		// Why the fix rounds stopped short of a green check: one of the round's own caps, else they ran out.
 		stillRed: (spent: number) => {
 			if (!allowanceOf(deps)(cap, spent).enough) return `it reached its cap of ${dollars(cap)}`;
-			if (deps.now().getTime() >= deadline) return `it ran past its ${String(minutes)} minutes`;
+			if (deps.now().getTime() >= deadline()) return `it ran past its ${String(minutes)} minutes`;
 			return `\`${setup.check}\` still fails after the fix rounds`;
 		},
 		// The green fix, committed, pushed: on the Code host, set aside because a person pushed first, or failed on a fault. A pushed one says what its check passed on, for the body.
@@ -6876,7 +7002,8 @@ async function reviewFeature(
 	// the Verifier's result for each acceptance criterion, when it ran; they join the Review as the Proof results do
 	verified: readonly VerifierResult[] = [],
 	// the check that passed on the commit under review, for the Spec axis alone
-	check: GreenCheck | null = null
+	check: GreenCheck | null = null,
+	since: Scopes = {}
 ): Promise<Review | null | { readonly paused: Pause }> {
 	const before = await tree.head();
 	const review = (axis: ReviewAxis) =>
@@ -6898,7 +7025,8 @@ async function reviewFeature(
 			proofs,
 			// Standards judges the code against the rules, never what the app looks like
 			...(axis === 'spec' && evidence !== undefined ? { evidence } : {}),
-			...(axis === 'spec' && check !== null ? { check } : {})
+			...(axis === 'spec' && check !== null ? { check } : {}),
+			...(since[axis] === undefined ? {} : { since: since[axis] })
 		});
 	const [standards, spec] = await Promise.all([review('standards'), review('spec')]);
 	if (standards.kind === 'paused') return { paused: standards.pause };
@@ -6927,6 +7055,7 @@ async function reviewAxis(o: {
 	readonly proofs: readonly ProofResult[];
 	readonly check?: GreenCheck;
 	readonly evidence?: ReviewEvidence;
+	readonly since?: RoundScope;
 }): Promise<AxisReview | { readonly kind: 'paused'; readonly pause: Pause }> {
 	const {
 		deps,
@@ -6943,8 +7072,11 @@ async function reviewAxis(o: {
 		axis
 	} = o;
 	const name = AXIS_NAMES[axis];
-	// each issue the axis found, tagged with the axis
-	const issuesOf = (review: Review) => review.issues.map((i) => ({ ...i, axis }));
+	// each issue the axis found, tagged with the axis, and on a scoped Review those Nightjar makes of the criteria it calls not met
+	const issuesOf = (review: Review) =>
+		[...review.issues, ...(o.since === undefined ? [] : unmetIssues(review.criteria ?? []))].map(
+			(i) => ({ ...i, axis })
+		);
 	const { answer: got, sessionId } = await runSession<ReviewOutcome>(runnerOf(deps, setup, tree), {
 		name: `${hash(feature.id)}: ${name} axis`,
 		start: {
@@ -6982,6 +7114,7 @@ async function reviewAxis(o: {
 				...(axis === 'spec' && o.proofs.length > 0 ? { proofs: o.proofs } : {}),
 				...(o.check === undefined ? {} : { check: o.check }),
 				...(o.evidence === undefined ? {} : { evidence: o.evidence }),
+				...(o.since === undefined ? {} : { since: o.since }),
 				...(minutes === undefined ? {} : { minutes }),
 				budgetUsd
 			}),
@@ -6992,7 +7125,7 @@ async function reviewAxis(o: {
 				// no Session ran, so the ledger has no line
 				case 'skipped':
 					return null;
-				// Nightjar's verdict on the axis, whatever the Coding agent's answer says: approve exactly when it found no issue
+				// Nightjar's verdict on the axis, whatever the Coding agent's answer says: approve exactly when no issue of it holds the Review back
 				case 'reviewed':
 					return { outcome: verdictOf(issuesOf(answer.review)), end: 'done' };
 				// a stopped review is one that did not finish: the run is past its last Ticket
@@ -7029,11 +7162,29 @@ async function reviewAxis(o: {
 			const issues = issuesOf(got.review);
 			// Nightjar's verdict, as the ledger line has it
 			const verdict = verdictOf(issues);
-			note({ kind: 'review', axis, verdict, summary, issues, session: sessionId });
+			const advisory = (got.review.advisory ?? []).map((i) => ({ ...i, axis }));
+			// only a scoped Review has prior issues, so their presence says it was one
+			const scoped =
+				o.since === undefined
+					? {}
+					: { prior: (got.review.prior ?? []).map((i) => ({ ...i, axis })) };
+			const also = advisory.length === 0 ? {} : { advisory };
+			note({
+				kind: 'review',
+				axis,
+				verdict,
+				summary,
+				issues,
+				...scoped,
+				...also,
+				session: sessionId
+			});
 			return {
 				kind: 'reviewed',
 				summary,
 				issues,
+				...scoped,
+				...also,
 				...(got.review.criteria === undefined ? {} : { criteria: got.review.criteria })
 			};
 		}
@@ -7377,6 +7528,22 @@ type ReviewLeftOpen =
 	| { readonly kind: 'exhausted'; readonly rounds: number }
 	// every issue the last Review left is a person's, which no round is given; `rounds` ran before it
 	| { readonly kind: 'person'; readonly rounds: number; readonly issues: number };
+
+// What scopes each axis of a Review to the Review round before it.
+type Scopes = Readonly<Partial<Record<ReviewAxis, RoundScope>>>;
+
+// The axes a Review did not read, so the Review after a round has nothing of theirs to check and reads the whole branch.
+const unread = (review: Review | null): readonly ReviewAxis[] =>
+	REVIEW_AXES.filter((a) => review?.axes !== undefined && review.axes[a].kind !== 'reviewed');
+
+// The Advisory issues of the build once `review` read the branch: the ones noticed before and its own, each once, less any it now holds against the branch.
+function noticedAfter(before: readonly ReviewIssue[], review: Review): ReviewIssue[] {
+	const all = [...before, ...(review.advisory ?? [])];
+	return all.filter(
+		(a, n) =>
+			all.findIndex((b) => sameIssue(a, b)) === n && !review.issues.some((i) => sameIssue(a, i))
+	);
+}
 
 // What the build's last Review leaves a person, once no round is to run: its issues, unless it found none or did not finish. `ran` is how many rounds ran.
 function leftOpen(review: Review | null, ran: number): ReviewLeftOpen | null {

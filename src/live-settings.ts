@@ -17,6 +17,7 @@ export const TAKEN_UP = [
 	'usageReserve',
 	'useOverage',
 	'parallel',
+	'parallelChecks',
 	'pollSeconds',
 	'pauseMinutes',
 	'backoffSeconds'
@@ -66,6 +67,7 @@ export function liveSettings(o: LiveSettingsOptions): LiveSettings {
 			dailyUsd: from.dailyUsd,
 			pollSeconds: flags.pollSeconds ?? from.pollSeconds,
 			parallel: slotsFor(flags.parallel, from),
+			parallelChecks: from.parallelChecks,
 			stuckMinutes: from.stuckMinutes,
 			costlyShare: from.costlyShare,
 			...(app === undefined ? {} : { app }),

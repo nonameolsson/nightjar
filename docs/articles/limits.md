@@ -74,6 +74,7 @@ For what happens when a Conflict fix does not work, see [A Conflict fix](learn/t
 - The agent never commits, pushes, switches branches, reaches the network, or runs `gh`. Nightjar does that, and `factory.json` cannot loosen it.
 - Every Session runs in Claude Code's [sandbox](learn/one-build.md#the-sandbox-what-the-agent-can-reach), with no network. The one opening is localhost, for the Steps of a Workflow with [`localNetwork`](reference/factory-json.md#workflowsnamelocalnetwork).
 - A run builds one Feature in each of its [Slots](learn/watching.md#a-slot-one-feature-at-a-time). It has one Slot until you set `parallel` in [Your own settings](settings.md#every-key).
+- Each check takes a **Turn**, and `parallelChecks` sets how many a run has, however many Slots it has. Slots limit builds and Turns limit checks: see [the default and how to choose both](settings.md#slots-and-turns).
 - On Azure DevOps Boards, a Removed work item counts as open ([On Azure DevOps Boards](the-go.md#on-azure-devops-boards)).
 - Merging a draft closes the Feature only when every Ticket is built ([How it closes your Tickets](pull-request.md#how-it-closes-your-tickets)).
 

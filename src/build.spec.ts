@@ -103,6 +103,7 @@ import {
 	untilText,
 	waitingOfNote
 } from './status-note.js';
+import { readStatus, StatusFile } from './status.js';
 import { tickSteps } from './step-ticks.js';
 import { foldBuilds } from './builds.js';
 import { STOPPED_BY } from './standing.js';
@@ -110,8 +111,11 @@ import { tripwireCallEntry } from './ui-tripwire.js';
 import {
 	QUESTIONS_MARK,
 	SKIPPED_TEXT,
+	readCriteria,
+	readReview,
 	type PreflightAnswer,
 	type Review,
+	type ReviewCriterion,
 	type ReviewIssue,
 	type Settled
 } from './prompt.js';
@@ -128,10 +132,12 @@ import {
 	type OpenWorktree
 } from './worktree.js';
 import { BASE_RED_MARKER, reportBaseRuns } from './base-report.js';
+import type { BaseRuns } from './base-run.js';
 import { noteFor, type LogbookEntry } from './logbook.js';
 import { decisionText } from './logbook-text.js';
 import { owedOf } from './owed.js';
 import { baseLine, botPullMarker } from './base-line.js';
+import { turns, type TurnKind, type Turns } from './turns.js';
 
 // What the pull request says of each axis when only Spec ran, as the base branch of these worlds has no rules file.
 const SPEC_ONLY = (summary: string) => `**Standards**: ${SKIPPED_TEXT}\n\n**Spec**: ${summary}`;
@@ -4234,6 +4240,39 @@ describe('buildFeature', () => {
 			const section = bodyOf(world).split('## Review\n\n')[1] ?? '';
 			expect(section).toContain('### Review 2: Approve');
 			expect(section).toContain('[Verifier, spec `verify/three.spec.ts`: met]');
+		});
+
+		it('logs Spec at changes when it calls a criterion not met that the Verifier does too, and gives the round one issue of it', async () => {
+			const world = makeWorld();
+			world.reviewAgent = (req) => {
+				const got = meetsBoth(req);
+				if (got.kind !== 'reviewed') return got;
+				const criteria = got.review.criteria?.map((c) =>
+					c.ticket === 3 ? { ...c, status: 'not met' as const } : c
+				);
+				return { ...got, review: { ...got.review, ...(criteria && { criteria }) } };
+			};
+			wrote(world, BOTH);
+			const d = sided(world, (side, file) => side === 'base' || file.includes('three'));
+
+			await buildFeature(
+				d,
+				setup(world, { tests: TESTS, verifier: ON, review: { fixRounds: 2 } }),
+				'1'
+			);
+
+			const scoped = world.logbook
+				.all()
+				.flatMap((e) => (e.kind === 'review' && e.axis === 'spec' ? [e] : []))[1];
+			expect(scoped).toMatchObject({ verdict: 'changes', issues: [{ file: '#3', fix: 'agent' }] });
+			expect(
+				ledger(world)
+					.filter((e) => e.step === 'review' && e.axis === 'spec')
+					.map((e) => e.outcome)[1]
+			).toBe('changes');
+			const round = askedOf(world, 'reviewRound')[1];
+			expect(round?.issues).toHaveLength(1);
+			expect(round?.issues[0]?.problem).toContain('`verify/three.spec.ts`');
 		});
 
 		it('never commits a spec: the branch, the Feature worktree and the base worktree hold none after the run', async () => {
@@ -8714,6 +8753,26 @@ const loggedOf = <K extends LogbookEntry['kind']>(world: World, kind: K) => {
 	return world.logbook.all().filter(of);
 };
 
+// Turns in which each command waits before it starts, while `pass` moves the clock
+const turnsAfter = (pass: () => void): Turns => ({
+	run: (ask, command) => {
+		ask.waiting?.(0);
+		pass();
+		return command();
+	}
+});
+
+// The Base runs of `world`, each asked for waiting for `on` first, while `pass` moves the clock
+const behindBase = (world: World, on: 'worktree' | 'baseRun', pass: () => void): BaseRuns => ({
+	...world.baseRuns,
+	of: (base, run, asker) => {
+		asker?.waiting?.({ run: 'baseRun', on });
+		pass();
+		asker?.waiting?.(null);
+		return world.baseRuns.of(base, run, asker);
+	}
+});
+
 describe('the limits of the Pull-check pass', () => {
 	const FAILURES = [
 		{ check: 'CI / test', job: 'test', step: 'Run npm test', logTail: 'Error: TZ is not set' },
@@ -9108,6 +9167,52 @@ describe('the limits of the Pull-check pass', () => {
 			'Pull-check fix 1 gave up: it ran past its 30 minutes.'
 		);
 	});
+
+	it.each<[string, (world: World, pass: () => void) => Partial<Deps>]>([
+		['nothing', () => ({})],
+		['a Turn', (_world, pass) => ({ turns: turnsAfter(pass) })],
+		['the base worktree', (world, pass) => ({ baseRuns: behindBase(world, 'worktree', pass) })],
+		[
+			'another build’s Base run',
+			(world, pass) => ({ baseRuns: behindBase(world, 'baseRun', pass) })
+		]
+	])(
+		'leaves an hour spent waiting for %s out of fixMinutes, and counts the time its own check ran',
+		async (_what, arrange) => {
+			const world = makeWorld();
+			await redDraft(world);
+			world.checkOk = false;
+			// the Feature's own failing test, which only the base can tell from a Base failure
+			world.checkOutput = ' FAIL  src/own.spec.ts > it > works\n Duration  1.0s';
+			world.baseOutput = ' FAIL  src/other.spec.ts > it > works\n Duration  1.0s';
+			let clock = new Date(2026, 9, 30, 9).getTime();
+			const waits = arrange(world, () => (clock += 60 * 60_000));
+			const { fixAgent } = world;
+			world.fixAgent = (req) => {
+				clock += (req.of.kind === 'pullChecks' ? 10 : 25) * 60_000;
+				return fixAgent(req);
+			};
+			const inner = deps(world);
+			await watch(world, {
+				deps: {
+					...waits,
+					now: () => new Date(clock),
+					runCheck: (command, cwd, env) => {
+						if (cwd !== baseTree(world)) clock += 5 * 60_000;
+						return inner.runCheck(command, cwd, env);
+					}
+				}
+			});
+			// 30 minutes, less the Session's 10 and the 5 of each of the two checks before the fix round
+			expect(fixes(world).map((f) => [f.of.kind, f.minutes])).toEqual([
+				['pullChecks', 30],
+				['build', 10]
+			]);
+			expect(withoutTermLinks(world.tracker.note('1') ?? '')).toContain(
+				'Pull-check fix 1 gave up: it ran past its 30 minutes.'
+			);
+		}
+	);
 
 	it('runs the round on fixUsd and fixMinutes as factory.json sets them', async () => {
 		const world = makeWorld();
@@ -10609,32 +10714,39 @@ describe('the Conflict fix in --watch', () => {
 		);
 	});
 
-	it('gives each Session what is left of fixMinutes, and stops a fix that runs past them as given up', async () => {
-		const world = makeWorld();
-		await conflictingDraft(world);
-		world.checkOk = false;
-		let clock = new Date(2026, 9, 30, 9).getTime();
-		const { conflictsAgent, fixAgent } = world;
-		// the Conflict fix's Session takes 10 minutes, the check's first fix round 25
-		world.conflictsAgent = (req) => {
-			clock += 10 * 60_000;
-			return conflictsAgent(req);
-		};
-		world.fixAgent = (req) => {
-			clock += 25 * 60_000;
-			return fixAgent(req);
-		};
-		const limits = { ...LIMITS, conflictFixUsd: 50 };
-		await queue(watch(world, { deps: { now: () => new Date(clock) }, setup: { limits } }), false);
+	it.each([
+		['started at once', 0],
+		['waited an hour for its Turn', 60]
+	])(
+		'gives each Session what is left of fixMinutes, and stops a fix that runs past them as given up, when its check %s',
+		async (_what, wait) => {
+			const world = makeWorld();
+			await conflictingDraft(world);
+			world.checkOk = false;
+			let clock = new Date(2026, 9, 30, 9).getTime();
+			if (wait > 0) world.turns = turnsAfter(() => (clock += wait * 60_000));
+			const { conflictsAgent, fixAgent } = world;
+			// the Conflict fix's Session takes 10 minutes, the check's first fix round 25
+			world.conflictsAgent = (req) => {
+				clock += 10 * 60_000;
+				return conflictsAgent(req);
+			};
+			world.fixAgent = (req) => {
+				clock += 25 * 60_000;
+				return fixAgent(req);
+			};
+			const limits = { ...LIMITS, conflictFixUsd: 50 };
+			await queue(watch(world, { deps: { now: () => new Date(clock) }, setup: { limits } }), false);
 
-		expect(askedOf(world, 'conflicts').map((r) => r.minutes)).toEqual([30]);
-		const onIt = askedOf(world, 'fix').filter((r) => r.at.branch === BRANCH);
-		expect(onIt.map((r) => r.minutes)).toEqual([20]);
-		expect(pushesOf(world)).toBe(1);
-		expect(withoutTermLinks(world.tracker.note('1') ?? '')).toContain(
-			'Conflict fix 1 gave up: it ran past its 30 minutes.'
-		);
-	});
+			expect(askedOf(world, 'conflicts').map((r) => r.minutes)).toEqual([30]);
+			const onIt = askedOf(world, 'fix').filter((r) => r.at.branch === BRANCH);
+			expect(onIt.map((r) => r.minutes)).toEqual([20]);
+			expect(pushesOf(world)).toBe(1);
+			expect(withoutTermLinks(world.tracker.note('1') ?? '')).toContain(
+				'Conflict fix 1 gave up: it ran past its 30 minutes.'
+			);
+		}
+	);
 
 	describe('a draft the Code host said conflicts that now merges clean', () => {
 		// the base moved on with a file of its own alone, and the Code host's word is stale
@@ -10657,6 +10769,19 @@ describe('the Conflict fix in --watch', () => {
 			expect(world.checks.filter((c) => c.cwd === tree())).toHaveLength(1);
 			expect(pushesOf(world)).toBe(2);
 			expect(world.host.branchMessages(BRANCH)?.at(-1)).toContain('Factory-Conflicts: 1');
+		});
+
+		it('gives the Session all of fixMinutes when the check before it waited an hour for its Turn', async () => {
+			const world = makeWorld();
+			await staleDraft(world);
+			world.checkOk = false;
+			let clock = new Date(2026, 9, 30, 9).getTime();
+			world.turns = turnsAfter(() => (clock += 60 * 60_000));
+			await queue(watch(world, { deps: { now: () => new Date(clock) } }), false);
+
+			expect(askedOf(world, 'conflicts').map((r) => r.minutes)).toEqual([
+				LIMITS.conflictFixMinutes
+			]);
 		});
 
 		it("gets a new Session when the check fails, given the check's output and no file, and is pushed once green", async () => {
@@ -12358,6 +12483,181 @@ describe('a Review round', () => {
 		expect(world.host.pushes).toHaveLength(1);
 		expect(world.host.pulls).toHaveLength(1);
 		expect(left(world)).toEqual([]);
+	});
+
+	describe('the Review after a round', () => {
+		const NEW: ReviewIssue = { ...ISSUE, line: 40, problem: 'It lost a space.' };
+		const found = (issue: ReviewIssue, inRound: boolean) => ({ ...issue, inRound });
+		const answered = (issue: number, outcome: 'fixed' | 'still there') => ({ issue, outcome });
+
+		// the Spec axis answers its `n`th Session with what `answers(n)` holds, read as a real Session's answer is
+		const answering = (
+			world: World,
+			answers: (n: number) => {
+				readonly issues?: readonly unknown[];
+				readonly prior?: readonly unknown[];
+				readonly criteria?: readonly unknown[];
+			}
+		) => {
+			let n = 0;
+			world.reviewAgent = (req) => {
+				const { criteria, ...answer } = answers((n += 1));
+				const review = readReview({ summary: 'Read.', issues: [], ...answer }, req.since?.issues);
+				if (review === null) throw new Error('the answer does not read');
+				return {
+					...reviewed(req, 'approve'),
+					review:
+						criteria === undefined
+							? review
+							: { ...review, criteria: readCriteria({ criteria }, review.prior) }
+				};
+			};
+		};
+		const specs = (world: World) => askedOf(world, 'review').filter((r) => r.axis === 'spec');
+		const given = (world: World) =>
+			askedOf(world, 'reviewRound').map((r) => r.issues.map((i) => i.problem));
+
+		it('approves where every new issue is away from the lines the round changed, and lists each as also noticed', async () => {
+			const world = makeWorld();
+			answering(world, (n) =>
+				n === 1
+					? { issues: [ISSUE] }
+					: { prior: [answered(1, 'fixed')], issues: [found(NEW, false)] }
+			);
+
+			await buildFeature(deps(world), setup(world), '1');
+
+			expect(kinds(world)).toEqual(['build', 'build', 'review', 'reviewRound', 'review']);
+			expect(world.tracker.signalsOf('1')).not.toContain('human');
+			expect(publishMarkOf(body(world))).toMatchObject({ approved: true });
+			expect(body(world)).toMatch(/### Also noticed\n\n.*\n\n- Spec: .*It lost a space\./);
+			expect(body(world)).not.toContain('### Still open');
+			expect(loggedOf(world, 'review').filter((e) => e.axis === 'spec')[1]).toMatchObject({
+				verdict: 'approve',
+				issues: [],
+				prior: [{ problem: ISSUE.problem, outcome: 'fixed' }],
+				advisory: [{ problem: NEW.problem }]
+			});
+		});
+
+		it('holds a new issue on lines the round changed, gives it to the next round, and keeps what it noticed', async () => {
+			const world = makeWorld();
+			const AWAY: ReviewIssue = { ...ISSUE, line: 90, problem: 'An old typo.' };
+			answering(world, (n) =>
+				n === 1
+					? { issues: [ISSUE] }
+					: n === 2
+						? { prior: [answered(1, 'fixed')], issues: [found(NEW, true), found(AWAY, false)] }
+						: { prior: [answered(1, 'fixed')] }
+			);
+
+			await buildFeature(deps(world), setup(world), '1');
+
+			expect(given(world)).toEqual([[ISSUE.problem], [NEW.problem]]);
+			expect(specs(world)[2]?.since?.noticed.map((i) => i.problem)).toEqual([AWAY.problem]);
+			expect(body(world)).toContain(AWAY.problem);
+			expect(publishMarkOf(body(world))).toMatchObject({ approved: true });
+		});
+
+		it('holds an issue of the last Review it says is still there', async () => {
+			const world = makeWorld();
+			answering(world, (n) =>
+				n === 1
+					? { issues: [ISSUE] }
+					: { prior: [{ ...answered(1, 'still there'), why: 'One copy is left.' }] }
+			);
+
+			await buildFeature(deps(world), setup(world, roundOf({ fixRounds: 2 })), '1');
+
+			expect(given(world)).toEqual([[ISSUE.problem], [ISSUE.problem]]);
+			// the second round is told why the first one's answer did not hold
+			expect(askedOf(world, 'reviewRound').map((r) => r.issues.map((i) => i.why))).toEqual([
+				[undefined],
+				['One copy is left.']
+			]);
+			expect(world.tracker.signalsOf('1')).toContain('human');
+		});
+
+		it('holds a criterion it calls not met, wherever it sits, though it lists no issue of it', async () => {
+			const world = makeWorld();
+			const unmet: ReviewCriterion = {
+				ticket: 2,
+				criterion: 'marks are escaped once',
+				status: 'not met',
+				evidence: 'src/old.ts:1'
+			};
+			answering(world, (n) =>
+				n === 1 ? { issues: [ISSUE] } : { prior: [answered(1, 'fixed')], criteria: [unmet] }
+			);
+
+			await buildFeature(deps(world), setup(world, roundOf({ fixRounds: 2 })), '1');
+
+			expect(given(world)[1]).toEqual([expect.stringContaining('is not met')]);
+			expect(world.tracker.signalsOf('1')).toContain('human');
+		});
+
+		it("gives no round a not met criterion that waits on a person's issue still there, and lists it once", async () => {
+			const world = makeWorld();
+			const unmet = {
+				ticket: 2,
+				criterion: 'marks are escaped once',
+				status: 'not met',
+				evidence: 'src/old.ts:1',
+				prior: 2
+			};
+			answering(world, (n) =>
+				n === 1
+					? { issues: [ISSUE, CALL] }
+					: { prior: [answered(1, 'fixed'), answered(2, 'still there')], criteria: [unmet] }
+			);
+
+			await buildFeature(deps(world), setup(world), '1');
+
+			expect(given(world)).toEqual([[ISSUE.problem]]);
+			const last = loggedOf(world, 'review').filter((e) => e.axis === 'spec')[1];
+			expect(last?.issues.map((i) => i.problem)).toEqual([CALL.problem]);
+			expect(world.tracker.signalsOf('1')).toContain('human');
+		});
+
+		it("is given the last Review's issues, how the round answered each and what it changed; the first is given none", async () => {
+			const world = makeWorld();
+			const OTHER: ReviewIssue = { ...ISSUE, line: 9, problem: 'It drops the last mark.' };
+			answering(world, (n) => (n === 1 ? { issues: [ISSUE, OTHER, CALL] } : {}));
+			world.reviewRoundAgent = (req) => ({
+				kind: 'fixed',
+				summary: 'Nothing to change.',
+				declined: req.issues.slice(1).map((i) => ({ ...i, reason: 'It is meant.' })),
+				sessionId: req.sessionId,
+				costUsd: 0.1
+			});
+
+			await buildFeature(deps(world), setup(world, roundOf({ fixRounds: 1 })), '1');
+
+			const [first, second] = specs(world);
+			expect(first).not.toHaveProperty('since');
+			expect(second?.since?.issues.map((p) => p.answer)).toEqual([
+				'fixed',
+				{ declined: 'It is meant.' },
+				'left'
+			]);
+			expect(second?.since?.diff.text).not.toContain('ticket-2.txt');
+		});
+
+		it('reads the whole branch after a round on the issues an earlier build handed over (docs/adr/0077)', async () => {
+			const world = makeWorld();
+			changesFor(world, 2);
+			const d = deps(world);
+			await buildFeature(d, setup(world, roundOf({ fixRounds: 1 })), '1');
+			world.asked.length = 0;
+			changesFor(world, 1, [NEW]);
+
+			await buildFeature(d, setup(world), '1');
+
+			expect(kinds(world)).toEqual(['reviewRound', 'review', 'reviewRound', 'review']);
+			const [afterCarried, afterOwn] = specs(world);
+			expect(afterCarried).not.toHaveProperty('since');
+			expect(afterOwn?.since?.issues.map((p) => p.issue.problem)).toEqual([NEW.problem]);
+		});
 	});
 
 	it('runs the quick command after a round, and a red one starts a Quick round in its Session before the check', async () => {
@@ -17875,6 +18175,34 @@ describe('a Session the usage limit cut off is resumed after the reset', () => {
 		expect(world.trees.messages(tree())[0]).toContain('Factory-Review');
 	});
 
+	it('keeps an Advisory issue on the draft when the resumed Review round fails, with no Review after it', async () => {
+		const world = makeWorld();
+		const noticed = { file: 'b.ts', problem: 'A typo.', fix: 'agent' as const };
+		let reviews = 0;
+		world.reviewAgent = (req) => {
+			const got = reviewed(req, 'changes');
+			if (got.kind !== 'reviewed' || (reviews += 1) === 1) return got;
+			return { ...got, review: { ...got.review, advisory: [noticed] } };
+		};
+		let rounds = 0;
+		world.settle = (req) =>
+			req.kind === 'reviewRound' && (rounds += 1) === 2 ? usageCut(req.sessionId) : undefined;
+		await buildFeature(runOf(world, 'a'), setup(world), '1');
+		expect(world.host.pulls[0]?.body).toContain(noticed.problem);
+		world.settle = () => undefined;
+		world.reviewRoundAgent = (req) => ({
+			kind: 'blocked',
+			summary: '',
+			blocker: 'It cannot be done.',
+			sessionId: req.sessionId,
+			costUsd: 0.1
+		});
+
+		await buildFeature(runOf(world, 'b'), setup(world), '1');
+
+		expect(world.host.pulls[0]?.body).toMatch(/### Also noticed\n\n.*\n\n- .*A typo\./);
+	});
+
 	it('resumes a Feedback round the limit cut off, answering the same feedback', async () => {
 		const world = makeWorld();
 		const d = runOf(world, 'a');
@@ -18294,6 +18622,368 @@ describe('a check skipped on files already green', () => {
 		expect(checks).toBe(4);
 		expect(skipped(world)).toHaveLength(1);
 		expect(world.host.pulls[0]?.body).toContain('src/other.spec.ts > other > works');
+	});
+});
+
+describe('the Turns', () => {
+	const TESTS = [{ files: ['**/*.spec.ts'], run: 'unit --run {files}' }];
+	// what a command prints when one test in `file` fails
+	const failing = (file: string) =>
+		` FAIL  ${file} > it > works\nAssertionError: no\n Duration  1.0s`;
+	// Waits, a step of the event loop at a time, until `held` is true.
+	const until = async (held: () => boolean) => {
+		for (let i = 0; i < 2000 && !held(); i += 1) await new Promise((done) => setImmediate(done));
+		expect(held()).toBe(true);
+	};
+	// Takes every one of `count` Turns, until `free` gives them back.
+	const allTaken = (count: number) => {
+		const on = turns(count);
+		const ends: (() => void)[] = [];
+		for (let i = 0; i < count; i += 1) {
+			void on.run({ kind: 'other' }, () => new Promise<void>((done) => ends.push(done)));
+		}
+		return { on, free: () => ends.forEach((end) => end()) };
+	};
+	// Turns whose commands in the base worktree wait until `free`, while every other command runs at once; `waits` counts those that have asked.
+	const baseHeld = () => {
+		const held = allTaken(1);
+		const others = turns(8);
+		let waits = 0;
+		const on: Turns = {
+			run: (ask, command) => {
+				if (ask.kind !== 'baseWorktree') return others.run(ask, command);
+				waits += 1;
+				return held.on.run(ask, command);
+			}
+		};
+		return { on, free: held.free, waits: () => waits };
+	};
+	// a second Feature, with one Ticket, on the same base
+	const second = (world: World) => {
+		world.tracker.add({
+			id: '4',
+			title: 'Two escape',
+			assignees: ['ann'],
+			signals: ['go'],
+			children: ['5']
+		});
+		world.tracker.add({ id: '5', title: 'Escape twice', signals: ['ready'] });
+	};
+	// the check red on a test outside every change, which the base fails too
+	const redBase = (world: World) => {
+		world.checkOk = false;
+		world.checkOutput = failing('src/date.spec.ts');
+		world.baseOutput = failing('src/date.spec.ts');
+	};
+	// #2 adds a test, which fails on the base
+	const proving = (world: World) => {
+		world.writes = { '2': ['src/marks.spec.ts'] };
+		world.proofOutput = () => failing('src/marks.spec.ts');
+	};
+	const verifying = (world: World) => {
+		world.verifyAgent = (req) => ({
+			kind: 'answered',
+			answer: {
+				specs: [
+					{ ticket: '2', criterion: 'it works', file: 'verify/two.spec.ts', content: 'test()' }
+				],
+				skipped: []
+			},
+			sessionId: req.sessionId,
+			costUsd: 0.3
+		});
+	};
+
+	it('gives the check, a Flake re-run, the Base run, the Proof run and the Verifier’s specs a Turn each, by kind, and quickCheck and setup none', async () => {
+		const world = makeWorld();
+		redBase(world);
+		proving(world);
+		verifying(world);
+		const inner = deps(world);
+		let turn: TurnKind | 'no Turn' = 'no Turn';
+		const ran = new Set<string>();
+		const seen =
+			(what: string, run: Deps['runCheck']): Deps['runCheck'] =>
+			(command, cwd, env) => {
+				ran.add(`${cwd === baseTree(world) ? 'base ' : ''}${what}: ${turn}`);
+				return run(command, cwd, env);
+			};
+		const one = turns(1);
+		const d: Deps = {
+			...inner,
+			turns: {
+				run: (ask, command) =>
+					one.run(ask, async () => {
+						turn = ask.kind;
+						try {
+							return await command();
+						} finally {
+							turn = 'no Turn';
+						}
+					})
+			},
+			runCheck: seen('check', inner.runCheck),
+			runProof: seen('tests', inner.runProof),
+			runQuick: seen('quickCheck', inner.runQuick),
+			runSetup: seen('setup', inner.runSetup)
+		};
+		const s = quickSetup(world, {
+			setupCommand: 'npm ci',
+			tests: TESTS,
+			verifier: { enabled: true }
+		});
+		expect(await buildFeature(d, s, '1')).toMatchObject({ kind: 'pull', built: ['2', '3'] });
+		expect([...ran].sort()).toEqual([
+			'base check: baseWorktree',
+			'base setup: no Turn',
+			'base tests: baseWorktree',
+			'check: flakeRerun',
+			'check: other',
+			'quickCheck: no Turn',
+			'setup: no Turn'
+		]);
+	});
+
+	it('goes on with Sessions, setup and quickCheck while every Turn is taken, and with the check once one is free', async () => {
+		const world = makeWorld();
+		second(world);
+		const { on, free } = allTaken(3);
+		world.turns = on;
+		const d = deps(world);
+		const s = quickSetup(world, { setupCommand: 'npm ci' });
+		const both = Promise.all([buildFeature(d, s, '1'), buildFeature(d, s, '4')]);
+		await until(() => world.quicks.length === 2);
+		expect(world.setups).toHaveLength(2);
+		expect(askedOf(world, 'build').map((b) => b.ticket.id)).toEqual(['2', '5']);
+		expect(world.checks).toEqual([]);
+		free();
+		expect(await both).toMatchObject([{ kind: 'pull' }, { kind: 'pull' }]);
+		expect(world.checks).toHaveLength(3);
+	});
+
+	it('gives a Ticket whose check waited an hour the minutes for its fix rounds that one whose check started at once gets, and logs the wait', async () => {
+		const ticket = async (wait: number) => {
+			const world = makeWorld();
+			let clock = new Date(2026, 9, 30, 9).getTime();
+			if (wait > 0) world.turns = turnsAfter(() => (clock += wait * 60_000));
+			world.checkOk = false;
+			const { fixAgent } = world;
+			world.fixAgent = (req) => {
+				world.checkOk = true;
+				return fixAgent(req);
+			};
+			const d: Deps = { ...deps(world), now: () => new Date(clock) };
+			await buildFeature(d, setup(world), '1');
+			return {
+				minutes: askedOf(world, 'fix').map((f) => f.minutes),
+				waited: loggedOf(world, 'check').map((e) => e.waitedMs)
+			};
+		};
+		const atOnce = await ticket(0);
+		const later = await ticket(60);
+
+		expect(atOnce.minutes).toHaveLength(1);
+		expect(later.minutes).toEqual(atOnce.minutes);
+		expect(atOnce.waited).toEqual(atOnce.waited.map(() => 0));
+		expect(later.waited).toEqual(atOnce.waited.map(() => 3_600_000));
+	});
+
+	it('gives a Step and a Review round whose checks waited an hour, and their fix rounds, the minutes those whose checks started at once get', async () => {
+		const minutes = async (wait: number) => {
+			const world = makeWorld();
+			let clock = new Date(2026, 9, 30, 9).getTime();
+			let waits = 0;
+			if (wait > 0)
+				world.turns = turnsAfter(() => {
+					waits += 1;
+					clock += wait * 60_000;
+				});
+			const feature = world.tracker.items.get('1');
+			if (feature) world.tracker.items.set('1', { ...feature, body: '**Workflow:** w' });
+			const polish = { name: 'polish', prompt: 'polish it', point: 'afterAllTickets' } as const;
+			// the Step and the Review round each leave the check red, and a fix round puts it right
+			world.stepAgent = (req) => {
+				write(world, req.at.folder, 'polish.txt');
+				world.checkOk = false;
+				return stepDone(req);
+			};
+			let reviews = 0;
+			world.reviewAgent = (req) => reviewed(req, (reviews += 1) === 1 ? 'changes' : 'approve');
+			const { fixAgent, reviewRoundAgent } = world;
+			world.reviewRoundAgent = (req) => {
+				world.checkOk = false;
+				return reviewRoundAgent(req);
+			};
+			world.fixAgent = (req) => {
+				world.checkOk = true;
+				return fixAgent(req);
+			};
+			const d: Deps = { ...deps(world), now: () => new Date(clock) };
+			await buildFeature(d, setup(world, { workflows: { w: { steps: [polish] } } }), '1');
+			return {
+				waits,
+				step: askedOf(world, 'step').map((r) => r.minutes),
+				reviewRound: askedOf(world, 'reviewRound').map((r) => r.minutes),
+				fix: askedOf(world, 'fix').map((r) => r.minutes)
+			};
+		};
+		const { waits: none, ...atOnce } = await minutes(0);
+		const { waits, ...later } = await minutes(60);
+
+		expect(none).toBe(0);
+		expect(waits).toBeGreaterThan(0);
+		expect(atOnce.step).toHaveLength(1);
+		expect(atOnce.reviewRound).toHaveLength(1);
+		expect(atOnce.fix).toHaveLength(2);
+		expect(later).toEqual(atOnce);
+	});
+
+	it('ends a build stopped while its check waits at once, as one stopped during the check: nothing kept, and the check never run', async () => {
+		const world = makeWorld();
+		const { on, free } = allTaken(1);
+		world.turns = on;
+		const stop = new AbortController();
+		const got = buildFeature(deps(world), quickSetup(world, { signal: stop.signal }), '1');
+		await until(() => world.quicks.length === 1);
+		stop.abort();
+		// while the Turn is still taken
+		expect(await got).toEqual({ kind: 'stopped' });
+		expect(left(world)).toEqual([]);
+		expect(subjects(world).join('\n')).not.toContain('#2');
+		expect(askedOf(world, 'fix')).toEqual([]);
+		free();
+		expect(world.checks).toEqual([]);
+		expect(loggedOf(world, 'check')).toEqual([]);
+	});
+
+	it('ends a Feature stopped while its Base run waits at once, and runs that Base run for the other Feature that waits for it', async () => {
+		const world = makeWorld();
+		redBase(world);
+		second(world);
+		const held = baseHeld();
+		world.turns = held.on;
+		const run = shown(world, deps(world));
+		const stop = new AbortController();
+		const first = buildFeature(run.deps, setup(world, { signal: stop.signal }), '1');
+		await until(() => held.waits() === 1);
+		const other = buildFeature(run.deps, setup(world), '4');
+		// its check and its Flake re-run are red, so it waits for the same Base run
+		await until(() => run.waitOf('4') === "Waiting for another build's Base run");
+		stop.abort();
+		expect(await first).toEqual({ kind: 'stopped' });
+		expect(world.baseChecks).toEqual([]);
+		held.free();
+		expect(await other).toMatchObject({ kind: 'pull', built: ['5'] });
+		expect(world.baseChecks).toHaveLength(1);
+		expect(loggedOf(world, 'baseRun').map((e) => e.feature)).toEqual(['4']);
+	});
+
+	it('ends a build stopped while its Proof run waits, keeping nothing of the Ticket it could not prove', async () => {
+		const world = makeWorld();
+		proving(world);
+		const held = baseHeld();
+		world.turns = held.on;
+		const stop = new AbortController();
+		const got = buildFeature(deps(world), setup(world, { tests: TESTS, signal: stop.signal }), '1');
+		await until(() => held.waits() === 1);
+		stop.abort();
+		expect(await got).toEqual({ kind: 'stopped' });
+		expect(world.proofRuns).toEqual([]);
+		expect(left(world)).toEqual([]);
+		expect(loggedOf(world, 'proof')).toEqual([]);
+		expect(loggedOf(world, 'ticketBuilt')).toEqual([]);
+	});
+
+	// `d` with a status file of its own and its output kept, so a spec reads what a build says it waits for
+	const shown = (world: World, d: Deps) => {
+		const path = join(world.root, '.factory', 'status.json');
+		const status = new StatusFile({ path, spend: d.spend, now: d.now, pid: 42, dailyUsd: 60 });
+		const said: string[] = [];
+		const waitOf = (feature: string) =>
+			readStatus(path)?.builds?.find((b) => b.feature === feature)?.wait?.words;
+		return { said, waitOf, deps: { ...d, status, say: (line: string) => said.push(line) } };
+	};
+
+	it('says how many are ahead of a waiting check as others finish, in the status file and the output, and drops the wait as the check starts', async () => {
+		const world = makeWorld();
+		const on = turns(1);
+		const ends: (() => void)[] = [];
+		for (let i = 0; i < 2; i += 1) {
+			void on.run({ kind: 'other' }, () => new Promise<void>((done) => ends.push(done)));
+		}
+		world.turns = on;
+		const run = shown(world, deps(world));
+		const atStart: (string | undefined)[] = [];
+		const d: Deps = {
+			...run.deps,
+			runCheck: (command, cwd, env) => {
+				atStart.push(run.waitOf('1'));
+				return run.deps.runCheck(command, cwd, env);
+			}
+		};
+		const got = buildFeature(d, setup(world), '1');
+		await until(() => run.waitOf('1') === 'Waiting to run the check, 1 ahead');
+		ends[0]?.();
+		await until(() => run.waitOf('1') === 'Waiting to run the check, next in line');
+		ends[1]?.();
+		expect(await got).toMatchObject({ kind: 'pull' });
+		expect(atStart).toEqual([undefined, undefined]);
+		expect(run.said.filter((line) => line.includes('Waiting'))).toEqual([
+			'#1: Waiting to run the check, 1 ahead',
+			'#1: Waiting to run the check, next in line'
+		]);
+	});
+
+	it('tells a build that waits for another build’s Base run so, while the one in line says it waits to run it', async () => {
+		const world = makeWorld();
+		redBase(world);
+		second(world);
+		const held = baseHeld();
+		world.turns = held.on;
+		const run = shown(world, deps(world));
+		const first = buildFeature(run.deps, setup(world), '1');
+		await until(() => held.waits() === 1);
+		const other = buildFeature(run.deps, setup(world), '4');
+		await until(() => run.waitOf('4') === "Waiting for another build's Base run");
+		expect(run.waitOf('1')).toBe('Waiting to run the Base run, next in line');
+		held.free();
+		expect(await Promise.all([first, other])).toMatchObject([{ kind: 'pull' }, { kind: 'pull' }]);
+		expect([run.waitOf('1'), run.waitOf('4')]).toEqual([undefined, undefined]);
+		expect(run.said).toContain("#4: Waiting for another build's Base run");
+	});
+
+	it.each<[string, (world: World) => void, Partial<Setup>]>([
+		['the Base run', redBase, {}],
+		['the Proof run', proving, { tests: TESTS }],
+		['the Verifier\u0027s specs', verifying, { verifier: { enabled: true }, tests: TESTS }]
+	])('says that %s waits for the base worktree', async (what, arrange, over) => {
+		const world = makeWorld();
+		arrange(world);
+		let free = () => {};
+		void world.baseTurns.take(() => new Promise<void>((done) => (free = done)));
+		const run = shown(world, deps(world));
+		const got = buildFeature(run.deps, setup(world, over), '1');
+		await until(() => run.waitOf('1') === `Waiting for the base worktree to run ${what}`);
+		free();
+		expect(await got).toMatchObject({ kind: 'pull' });
+		expect(run.waitOf('1')).toBeUndefined();
+	});
+
+	it('ends every Base run, Proof run and Verifier run that wants the one base worktree, with one Turn', async () => {
+		const world = makeWorld();
+		redBase(world);
+		proving(world);
+		verifying(world);
+		second(world);
+		world.turns = turns(1);
+		const d = deps(world);
+		const s = setup(world, { tests: TESTS, verifier: { enabled: true } });
+		const got = await Promise.all([buildFeature(d, s, '1'), buildFeature(d, s, '4')]);
+		expect(got).toMatchObject([{ kind: 'pull' }, { kind: 'pull' }]);
+		expect(world.baseChecks).toHaveLength(1);
+		const ran = world.proofRuns.map((r) => r.command).join('\n');
+		expect(ran).toContain('src/marks.spec.ts');
+		expect(ran).toContain('verify/two.spec.ts');
 	});
 });
 

@@ -472,6 +472,16 @@ describe('the Steps of a Workflow', () => {
 		expect(section).toBe('## Workflow `w`\n\n- `critique`: done\n- `polish`: done');
 	});
 
+	it('gives a Step’s fix rounds no deadline, so a check that waits leaves them the same minutes', async () => {
+		const b = bench();
+		const steps = await open(b, { steps: [critique] });
+		await steps.runAt('afterAllTickets', null);
+		// the Ticket's minutes bound the round's Session alone, and no check runs within it
+		expect(b.asked.map((a) => a.minutes)).toEqual([60]);
+		expect(b.fixes).toHaveLength(1);
+		expect(b.fixes[0]).not.toHaveProperty('deadline');
+	});
+
 	it('starts a Step again from its first round when its cut Session cannot be resumed', async () => {
 		const b = bench();
 		const counts = { spent: 2, rounds: 0, quickRounds: 0, summaries: ['started'] };

@@ -267,6 +267,7 @@ async function play(s: Scenario) {
 		note,
 		checks: branchCheck(ctxDeps, ctxSetup, tree, note)
 	};
+	const due = s.deadline === undefined ? undefined : d.now().getTime() + s.deadline * 60_000;
 	const work: FixWork = {
 		ticket: '2',
 		name: '#2',
@@ -276,7 +277,7 @@ async function play(s: Scenario) {
 		of: { kind: 'build' },
 		...(given === undefined ? {} : { check: given }),
 		...(s.resumed === undefined ? {} : { resumed: s.resumed }),
-		...(s.deadline === undefined ? {} : { deadline: d.now().getTime() + s.deadline * 60_000 })
+		...(due === undefined ? {} : { deadline: () => due })
 	};
 
 	let end: FixEnd | undefined;

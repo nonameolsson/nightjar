@@ -8,6 +8,7 @@ import type { Env } from './git.js';
 import type { LogbookEntry } from './logbook.js';
 import { criterionKey } from './prompt.js';
 import type { ItemId } from './tracker.js';
+import { LeftLine } from './turns.js';
 import { GitFailure, type OpenBaseWorktree, type TestShown, type TicketTest } from './worktree.js';
 
 export const PROOF_VERDICTS = ['proven', 'not proven', 'not run'] as const;
@@ -219,10 +220,12 @@ const NOTHING: ProofRunEnd = { results: [], commands: [] };
 export interface ProofSeams {
 	readonly openBaseWorktree: OpenBaseWorktree;
 	readonly runSetup: RunCheck;
-	// runs an entry's command as the check runs, reading a red one with the repo's gate, and keeping a green one's output as its report too
+	// runs an entry's command as the check runs, in one of the run's Turns, reading a red one with the repo's gate, and keeping a green one's output as its report too
 	readonly runCheck: RunCheck;
 	// the base worktree's turns, which the Base runs take too
 	readonly turns: BaseTurns;
+	// stops the work the Proof run is for
+	readonly signal?: AbortSignal | undefined;
 	readonly say: (line: string) => void;
 }
 
@@ -249,7 +252,7 @@ export interface ProofWork {
 	readonly loadFailure?: string;
 }
 
-// The Proof run of a Ticket or a Review round, in its turn in the base worktree, which is put back before the next turn.
+// The Proof run of a Ticket or a Review round, in its turn in the base worktree, which is put back before the next turn. It throws LeftLine when a stop ended the work while it waited for the worktree or a Turn.
 export async function proofRun(seams: ProofSeams, work: ProofWork): Promise<ProofRunEnd> {
 	const groups = (work.testsAlone === true ? testsByEntry : testsToProve)(work.changed, work.tests);
 	if (groups.length === 0) return NOTHING;
@@ -314,13 +317,14 @@ export async function proofRun(seams: ProofSeams, work: ProofWork): Promise<Proo
 		try {
 			return await inTurn();
 		} catch (fault) {
+			if (fault instanceof LeftLine) throw fault;
 			// Proof never stops a build: a fault past the base worktree's opening (a copy, a command, the put back) is said, and its files are not run
 			seams.say(
 				`proof ${short}: the Proof run failed: ${fault instanceof Error ? fault.message : String(fault)}`
 			);
 			return none(NOT_RUN.fault);
 		}
-	});
+	}, seams.signal);
 }
 
 // What a Proof round is handed: each command that ran a file not proven, with its report on the base.

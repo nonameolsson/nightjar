@@ -48,6 +48,27 @@ describe('what the build leaves open', () => {
 	});
 });
 
+describe('what the Review also noticed', () => {
+	const typo: ReviewIssue = { file: 'b.ts', problem: 'A typo.', fix: 'person', axis: 'spec' };
+	const noted: Review = { ...approve, advisory: [typo] };
+
+	it('is listed apart, with nothing to settle, and is not open', () => {
+		const section = reviewSection([review(changes), fixed, review(noted)]);
+		expect(section).toMatch(/### Also noticed\n\n.*\n\n- Spec: `b.ts`: A typo\.\n/);
+		expect(section).not.toContain('Still open');
+		expect(section).not.toContain("a person's to settle");
+		expect(stillOpen([review(noted)])).toEqual([]);
+	});
+
+	it('is still listed when the Review after it did not finish', () => {
+		expect(reviewSection([review(noted), fixed, review(null)])).toContain('A typo.');
+	});
+
+	it('is no heading where there is none', () => {
+		expect(reviewSection([review(approve)])).not.toContain('Also noticed');
+	});
+});
+
 describe('the first sentence of a text', () => {
 	it('ends at the first full stop that a new sentence follows, on one line', () => {
 		expect(firstSentence('It escapes twice.\nSee src/a.ts. It is old.')).toBe('It escapes twice.');

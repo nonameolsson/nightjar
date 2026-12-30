@@ -211,6 +211,7 @@ describe('loadPersonConfig', () => {
 			dailyUsd: 60,
 			pollSeconds: 120,
 			parallel: 1,
+			parallelChecks: 3,
 			stuckMinutes: 10,
 			costlyShare: 0.8
 		});
@@ -246,12 +247,28 @@ describe('loadPersonConfig', () => {
 		}
 	});
 
+	it('gives 3 Turns when parallelChecks is left out, reads a whole number from 1 to 8, and refuses the rest with what is allowed', () => {
+		write(join(dir, '.config'), { parallel: 5 });
+		expect(loadPersonConfig({ HOME: dir }).parallelChecks).toBe(3);
+		for (const good of [1, 8]) {
+			write(join(dir, '.config'), { parallelChecks: good });
+			expect(loadPersonConfig({ HOME: dir }).parallelChecks).toBe(good);
+		}
+		for (const bad of [0, 9, 1.5, '3']) {
+			write(join(dir, '.config'), { parallelChecks: bad });
+			expect(() => loadPersonConfig({ HOME: dir }), String(bad)).toThrow(
+				/config\.json: parallelChecks: a whole number from 1 to 8$/
+			);
+		}
+	});
+
 	it('reads the daily spend cap and whose Features to build', () => {
 		write(join(dir, '.config'), { dailyUsd: 25, assignee: 'zed' });
 		expect(loadPersonConfig({ HOME: dir })).toEqual({
 			dailyUsd: 25,
 			pollSeconds: 120,
 			parallel: 1,
+			parallelChecks: 3,
 			stuckMinutes: 10,
 			costlyShare: 0.8,
 			assignee: 'zed'
@@ -264,6 +281,7 @@ describe('loadPersonConfig', () => {
 			dailyUsd: 60,
 			pollSeconds: 120,
 			parallel: 1,
+			parallelChecks: 3,
 			stuckMinutes: 10,
 			costlyShare: 0.8,
 			profile: 'work'
@@ -341,6 +359,7 @@ describe('loadPersonConfig', () => {
 			dailyUsd: 10,
 			pollSeconds: 120,
 			parallel: 1,
+			parallelChecks: 3,
 			stuckMinutes: 10,
 			costlyShare: 0.8
 		});

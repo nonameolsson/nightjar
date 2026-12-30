@@ -898,6 +898,42 @@ describe('the review', () => {
 		}
 	);
 
+	it('asks a Review after a Review round for the prior issues and whether the round made each new one, and reads them', async () => {
+		const prior = { file: 'b.ts', problem: 'named twice', fix: 'agent' as const };
+		const { sent, session } = fakeSession(
+			done({
+				summary: 'Fixed.',
+				prior: [{ issue: 1, outcome: 'fixed' }],
+				issues: [{ file: 'a.ts', problem: 'a typo', fix: 'agent', inRound: false }],
+				criteria: [
+					{ ticket: 2, criterion: 'c', status: 'not met', evidence: 'Which?', fix: 'person' }
+				]
+			})
+		);
+		const got = await codingAgent(SETUP, session).review({
+			...reviewRequest('spec'),
+			since: {
+				issues: [{ issue: prior, answer: 'fixed' }],
+				noticed: [],
+				from: 'aaa',
+				to: 'bbb',
+				diff: { text: '+once', truncated: false }
+			}
+		});
+		expect(sent[0]?.prompt).toContain('git diff aaa bbb');
+		expect(sent[0]?.schema).toHaveProperty('required', ['summary', 'prior', 'issues', 'criteria']);
+		expect(got).toMatchObject({
+			kind: 'reviewed',
+			review: {
+				verdict: 'approve',
+				issues: [],
+				advisory: [{ problem: 'a typo' }],
+				prior: [{ problem: 'named twice', outcome: 'fixed' }],
+				criteria: [{ criterion: 'c', fix: 'person' }]
+			}
+		});
+	});
+
 	it('gives the Spec axis the Feature and its Tickets, and none of the rules', async () => {
 		const { sent, session } = fakeSession(done(verdict));
 		await codingAgent({ ...SETUP, readBase: baseWith({ 'CLAUDE.md': 'Tabs.' }) }, session).review(

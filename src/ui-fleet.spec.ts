@@ -11,7 +11,8 @@ import { fileSpend, ledgerPath, record } from './ledger.js';
 import { fileLogbook, type Decision } from './logbook.js';
 import { STOPPED_BY_A_PERSON } from './standing.js';
 import { causeWords } from './cause.js';
-import type { Build } from './builds.js';
+import { readBuilds, type Build } from './builds.js';
+import { readFactory } from './status-reader.js';
 import type { Standing, StandingReason } from './standing.js';
 import type { Placed } from './ui-reasons.js';
 import {
@@ -22,6 +23,7 @@ import {
 	reposByName,
 	toLookAtByRepo,
 	toLookAtOf,
+	troublesOf,
 	stampHtml,
 	stampText,
 	type FleetInput,
@@ -1007,6 +1009,33 @@ describe('the Fleet', () => {
 		expect(book).not.toContain('id="build-3"');
 		// a decision that opens none has no anchor
 		expect(book).not.toMatch(/<li class="decision pullOpened" id=/);
+	});
+});
+
+describe('a Build that waits to run a command', () => {
+	it('is never Stuck while it waits, and is Stuck only 10 minutes after the wait ends with nothing said', () => {
+		let clock = new Date(at.getTime() - 5 * 3_600_000);
+		const file = new StatusFile({
+			path: join(root, '.factory', 'status.json'),
+			spend: fileSpend(ledgerPath(root)),
+			now: () => clock,
+			pid: 42,
+			dailyUsd: 20
+		});
+		file.doing({ ...building('1', null), startedAt: clock.toISOString() });
+		const troubles = (now: Date) =>
+			readBuilds(root, readFactory(root, { now: () => now, alive: () => true }), {}).flatMap((b) =>
+				troublesOf(b, now, DEFAULT_FLEET_LIMITS)
+			);
+		expect(troubles(at)).toEqual(['stuck']);
+
+		file.waiting('1', { run: 'check', on: 'turn', ahead: 2 });
+		expect(troubles(new Date(at.getTime() + 24 * 3_600_000))).toEqual([]);
+
+		clock = at;
+		file.waiting('1', null);
+		expect(troubles(new Date(at.getTime() + 9 * 60_000))).toEqual([]);
+		expect(troubles(new Date(at.getTime() + 10 * 60_000))).toEqual(['stuck']);
 	});
 });
 

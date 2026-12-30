@@ -29,7 +29,7 @@ Words are in [GLOSSARY.md](../GLOSSARY.md), and decisions in [docs/adr/](adr/).
 5. **The Workflow's Steps** (`src/workflow.ts`), after each Ticket or after them all, with `serve` up (`src/serve.ts`).
 6. **Feedback round** (`src/feedback-round.ts`), when the open pull request has unanswered trusted feedback.
 7. **Evidence** (`src/evidence.ts`, `src/capture.ts`), on a complete Feature. ADR 0025.
-8. **Verifier** (`src/verifier.ts`, `src/verifier-session.ts`), then the **Review**, then Review rounds (`src/review-round.ts`) while an issue is the agent's to fix. The test files a round changed get a Proof run (`src/proof.ts`) before the next Review reads the branch. Nightjar decides the verdict: approve exactly when there is no issue. ADR 0058, ADR 0020.
+8. **Verifier** (`src/verifier.ts`, `src/verifier-session.ts`), then the **Review**, then Review rounds (`src/review-round.ts`) while an issue is the agent's to fix. The test files a round changed get a Proof run (`src/proof.ts`) before the next Review reads the branch, and that Review is scoped to the round (`scopesAfter` in `src/build.ts`). Nightjar decides the verdict: approve exactly when no issue holds it back. ADR 0058, ADR 0020, ADR 1376.
 9. **Push and draft.** `pullBody` writes the body, and `src/tripwires.ts` may hold the Feature for a person. `src/guarded-lines.ts` owns the guarded patterns and tells which one an added line holds as code. It imports nothing, so a spec can load it in a worker. ADR 0049, ADR 0050.
 10. **Let go.** `letGo` is the only code that takes the working Signal off a Feature, and it runs last. A write the Tracker refuses is owed (`src/owed.ts`). ADR 0024.
 
@@ -68,6 +68,8 @@ A stop leaves by one of three ways: a hand-back with a Cause (`src/cause.ts`), a
 - `src/branch-check.ts` is the one place that runs the check on a Feature's branch, writes its Logbook entry, and skips it on files already green. It also tells the Review's Spec axis of a check that passed on the commit it reads. The Base run, the Proof run, `nightjar init` and `nightjar doctor` do not go through it. ADR 0070.
 - `src/fix-rounds.ts` is the loop on a red check: Quick rounds, a second run for a flake, the fix rounds, and the judgement by the Base run. A Base failure excuses no test in a file the branch changed. The build and the revisit passes call it. ADR 0029, ADR 0070.
 - `src/base-run.ts` runs the check on a base commit once per run, so a test that fails there too is not the Feature's fault. `src/base-turns.ts` queues the use of the one base worktree, and `src/base-report.ts` keeps a Feature that says the base is red. ADR 0029.
+- `src/turns.ts` holds the run's Turns: how many checks run at once, and the line the rest wait in. A run makes one, and all its repos share it. The check, the Base run, the Proof run and the Verifier's specs take a Turn for each command, and `quickCheck` and `setup` take none. Work in the base worktree gets that worktree first and asks for a Turn after, so the two queues cannot block each other. ADR 0069.
+- `src/check-wait.ts` words what a build waits for before such a command. The status file holds the wait on the Slot's build, where every view reads it, and a build that waits is never Stuck. It also adds up how long each build waited, which a fix's minutes leave out and each check's Logbook entry says.
 - `src/base-rules.ts` reads the Review's rules from the base branch, never from the branch under review.
 - `src/touched-tests.ts` flags an edited test no Ticket named. It changes no Signal.
 
@@ -117,7 +119,7 @@ A stop leaves by one of three ways: a hand-back with a Cause (`src/cause.ts`), a
 ## Config
 
 - `src/config.ts` is `factory.json`. `schema/factory.schema.json` is generated from it. `src/config-edit.ts` changes a `factory.json`'s text one key at a time and leaves the rest as written, or gives the schema's faults. `src/repo-settings.ts` saves such a change as a draft pull request, or as one more commit on the open one, from a throwaway worktree, so the person's checkout is never touched. Each commit of a save names its own tree in a `Factory-Settings` trailer. A commit on the branch without it, or with another tree, is someone else's, and the page then saves nothing there. The pull requests the checkout still waits for are in `.settings-pulls.json`, beside its worktrees. A merged one waits until the checkout holds its values and the run going there, if any, started with them (`factoryAtStart` in status.json). ADR 0067.
-- `src/person-config.ts` is the person's own `config.json`. A key that spends or limits a person's money belongs there, where no repo can set it. `src/live-settings.ts` is those settings as a `--watch` run holds them: it rereads the file, takes up the limits and the pace, and keeps the last good values while the file does not load. ADR 0067.
+- `src/person-config.ts` is the person's own `config.json`. A key that spends or limits a person's money belongs there, where no repo can set it, and so does what the person's machine can carry (`parallel`, `parallelChecks`). `src/live-settings.ts` is those settings as a `--watch` run holds them: it rereads the file, takes up the limits and the pace, and keeps the last good values while the file does not load. ADR 0067.
 - `src/workflow-templates.ts` reads the shipped Workflows from `templates/workflows/`.
 
 ## Where things are kept
