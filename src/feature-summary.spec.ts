@@ -15,7 +15,7 @@ import type { Building, OpenIssue } from './status-shape.js';
 
 const PULL = 'https://github.com/o/app/pull/240';
 
-type Place = Pick<LogbookEntry, 'ticket' | 'session'>;
+type Place = Pick<LogbookEntry, 'ticket' | 'session' | 'whileHandedBack'>;
 type Logged = Decision & Place;
 
 const t = (minute: number) => new Date(Date.UTC(2026, 9, 30, 9, minute)).toISOString();
@@ -233,6 +233,21 @@ describe('a Feature built over several Builds', () => {
 			builds: 4,
 			soFar: false
 		});
+	});
+
+	it('stands as handed back after a Conflict fix beside the hand-back, and credits the Go after it (docs/adr/1601)', () => {
+		const beside: Logged = { ...conflictFix, whileHandedBack: true };
+		const review = [go, ...smooth('1'), asked, opened(), handedReview(question)];
+		const before = summary({ entries: logged(review) });
+		const after = summary({ entries: logged(review, [beside]) });
+		expect(before.status?.toSettle).toBe(1);
+		expect(after.status).toEqual(before.status);
+		// the question is still left; the conflict is the one solved
+		expect(problems(after)).toEqual({ left: 1, solved: 1 });
+
+		const ticket = [go, starts('4'), red('4', 1), handedTicket('4')];
+		const again = summary({ entries: logged(ticket, [beside], [go, starts('4'), built('4')]) });
+		expect(story(again)[0]).toContain('Built in the 3rd, after your Go.');
 	});
 
 	it('counts an issue the next Review raises again as the same problem, still left', () => {

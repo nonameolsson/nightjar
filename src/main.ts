@@ -891,7 +891,8 @@ async function runBuild(
 			},
 			{
 				name: work.name,
-				testMerges: (pulls, before) => testMerges(work.root, work.baseBranch, pulls, env, before)
+				testMerges: (pulls, before) => testMerges(work.root, work.baseBranch, pulls, env, before),
+				logbook: work.deps.logbook
 			}
 		);
 	const conflictsAcross = revisitAcross(conflictsOf);

@@ -19,7 +19,9 @@ import { FLEET_SCRIPT } from './ui-fleet.js';
 import {
 	fromAnotherSite,
 	lineOffers,
+	newestBuilds,
 	NOT_OFFERED,
+	recordTakeOver,
 	ACTION_WORDS,
 	STOP_ENDED,
 	stillOffered,
@@ -346,6 +348,18 @@ describe('the Fleet’s Give the Go and Take over', () => {
 		expect(mine.signalsOf('6')).toEqual(['human']);
 		expect((await post('/fleet/takeOver?feature=1')).status).toBe(200);
 		expect(mine.signalsOf('1')).toEqual(['human']);
+	});
+
+	it('records a Take over in the Logbook of the Feature, and none for a Feature never built', async () => {
+		world();
+		await open(tracker());
+		expect((await post('/fleet/takeOver?feature=2')).status).toBe(200);
+		expect((await post('/fleet/takeOver?feature=6')).status).toBe(200);
+		expect(fileLogbook(root).read('2')?.at(-1)).toMatchObject({
+			kind: 'takenOver',
+			at: at.toISOString()
+		});
+		expect(fileLogbook(root).read('6')).toBeNull();
 	});
 
 	it('assigns no one, comments nothing and moves no state: the Feature is the person’s, open and uncommented', async () => {
@@ -1268,6 +1282,34 @@ describe('what the Fleet offers past a line’s own buttons', () => {
 		const gone = { ...repo, conflictGone: () => true };
 		expect(stillOffered('giveGo', '8', [gone], new Set())).toBe(false);
 		expect(stillOffered('takeOver', '8', [gone], new Set())).toBe(true);
+	});
+
+	it('records a Take over in each repo whose Logbook holds the Feature, and in no other', () => {
+		const other = mkdtempSync(join(tmpdir(), 'nightjar-fleet-taken-'));
+		try {
+			started('8', 0);
+			recordTakeOver([root, other, root], '8', 'ann', at);
+			expect(fileLogbook(root).read('8')?.slice(1)).toEqual([
+				{ kind: 'takenOver', by: 'ann', at: at.toISOString(), feature: '8' }
+			]);
+			expect(fileLogbook(other).read('8')).toBeNull();
+		} finally {
+			rmSync(other, { recursive: true, force: true });
+		}
+	});
+
+	it('offers what a hand-back asks after a Conflict fix left it as it was (docs/adr/1601)', () => {
+		const handed: Build = { ...failed('8'), state: 'handedBack' };
+		const fix: Build = { ...failed('8'), kind: 'conflictFix', state: 'draftOpened', nth: 2 };
+		const repo = (build: Build) => ({
+			builds: [handed, build],
+			standingOf: () => ({ standing: 'pull' })
+		});
+		const beside = repo({ ...fix, besideHandBack: true });
+		expect(newestBuilds(beside.builds)).toEqual([handed]);
+		expect(stillOffered('giveGo', '8', [beside], new Set())).toBe(true);
+		// one on a draft in line is the latest, as before
+		expect(stillOffered('giveGo', '8', [repo(fix)], new Set())).toBe(false);
 	});
 
 	it('takes the notice’s Give the Go on a Feature a Take over took off the Fleet: no Build, waiting on the person, no Go', () => {

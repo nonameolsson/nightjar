@@ -536,6 +536,10 @@ describe('decisionText', () => {
 				'ann asked to undo the change to package.json: the next build reverts it to its base'
 			],
 			[
+				{ kind: 'takenOver', by: 'ann' },
+				'ann took it over: the Go is off, and it waits on them with `ready-for-human`'
+			],
+			[
 				{ kind: 'tripwireUndone', file: 'package.json', commit: 'c0ffee5' },
 				'Reverted package.json to its base, as asked, in c0ffee5'
 			],

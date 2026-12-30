@@ -427,6 +427,8 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		call: z.enum(TRIPWIRE_CALLS),
 		by: z.string()
 	}),
+	// a person, `by`, took the Feature over with Take over in `nightjar ui` or over `nightjar mcp`: needs a person on, the Go off. It holds until the next `buildStarted`, whatever a build that still ran then handed back for (docs/adr/1601). One taken over by hand on the Tracker writes none.
+	z.object({ kind: z.literal('takenOver'), by: z.string() }),
 	// the build reverted `file` to its base on the branch, as a person's call to undo it asked, before anything else it did: `commit` is the short id of the commit that did it, left out where the file already stood as its base
 	z.object({
 		kind: z.literal('tripwireUndone'),

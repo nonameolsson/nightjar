@@ -491,6 +491,10 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 						? `${entry.by} kept the change to ${entry.file}: its Tripwire is lifted while the file stays as it is`
 						: `${entry.by} asked to undo the change to ${entry.file}: the next build reverts it to its base`
 			};
+		case 'takenOver':
+			return {
+				line: `${entry.by} took it over: the Go is off, and it waits on them with \`${signals.human}\``
+			};
 		case 'tripwireUndone':
 			return {
 				line:

@@ -102,6 +102,7 @@ Why it was built this way: [ADR 0011](../../adr/0011-nightjar-merges-the-base-in
 - **The fix does none of your steps.** A file you have to look at may change in the merge. That does not count as your change, so a Go is still refused while the step is open.
 - **It counts only when every step does.** A Feature handed back for its Review and a failed check together gets no Conflict fix.
 - **These are left alone:** a Feature handed back for any other Cause, such as a merge conflict, a failed check or a secret found. So is one you stopped or took over, and one with no hand-back in this machine's Logbook.
+- **To keep a Feature for yourself**, press [Take over](../fleet.md#stop-give-the-go-take-over), which its Logbook records. Nightjar cannot tell Signals you change by hand on the Tracker from its own hand-back.
 - **Two such drafts** are fixed one after the other, by the Merge order's rules. Neither waits for the other to be merged.
 - [`nightjar doctor`](../reference/cli.md#nightjar-doctor) says which one is next, and why each other one waits or is left alone.
 

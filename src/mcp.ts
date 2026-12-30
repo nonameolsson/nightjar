@@ -15,6 +15,7 @@ import {
 	newestBuilds,
 	NOT_OFFERED_NOW,
 	performAction,
+	recordTakeOver,
 	stillOffered,
 	type ActionRepo,
 	stopBuild,
@@ -23,6 +24,7 @@ import {
 } from './ui-fleet-actions.js';
 import { BUILD_STATE_WORDS } from './ui-fleet.js';
 import { linksFor } from './ui-links.js';
+import { caller } from './ui-tripwire.js';
 import { requestWake } from './stop-request.js';
 import { dollars, idText, runState } from './view-text.js';
 
@@ -254,6 +256,13 @@ export async function signalAction(
 	} catch (fault) {
 		return failure(`${ACTION_WORDS[action].failed}: ${why(fault)}`);
 	}
+	if (action === 'takeOver')
+		recordTakeOver(
+			[deps.root, ...deps.repos()],
+			feature,
+			caller(deps.env),
+			deps.now?.() ?? new Date()
+		);
 	if (action === 'giveGo') {
 		// the run that builds the Feature looks for work now, not on its next poll; a wake that fails is no fault, as the run finds the Go then
 		for (const root of wakeRoots([deps.root, ...deps.repos()], feature)) {

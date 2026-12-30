@@ -8099,6 +8099,31 @@ describe('nightjar ui Logbook page', () => {
 			);
 		});
 
+		it('says and lists the same after a Conflict fix pushed beside the hand-back (docs/adr/1601)', () => {
+			seed();
+			handed({
+				cause: 'review',
+				open: [{ axis: 'standards', text: 'Pick a cache size.', fix: 'person' }],
+				steps: [
+					{ cause: 'review', issues: [0] },
+					{ cause: 'tripwire', tripwires: [{ file: 'package.json', content: 'blob-1' }] }
+				]
+			});
+			const before = drawn();
+			expect(settleOf(before)?.label).toBe('To settle 2 answers needed');
+			note(20, {
+				kind: 'conflictFix',
+				round: 1,
+				rounds: 6,
+				conflicting: ['src/a.ts'],
+				end: 'pushed',
+				whileHandedBack: true
+			});
+			const after = drawn();
+			expect(settleOf(after)).toEqual(settleOf(before));
+			expect(boxOf(after)).toEqual(boxOf(before));
+		});
+
 		it('takes To settle away once a build takes the Feature, and the box says it is building', () => {
 			seed();
 			handed({ open: [{ axis: 'spec', text: 'Pick a scope.', fix: 'person' }] });

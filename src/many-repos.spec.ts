@@ -8,6 +8,7 @@ import { AzureDevOpsApi } from './azure-devops/api.js';
 import { AzureReposCodeHost } from './azure-devops/code-host.js';
 import { FakeAzureDevOps } from './azure-devops/fake-azure-devops.js';
 import { machine, type Machine } from './fakes/machine.js';
+import { fileLogbook } from './logbook.js';
 import { runNightjar, type Host } from './main.js';
 import { readRepos, readRun } from './run.js';
 import { readStatus, statusPath } from './status.js';
@@ -583,6 +584,47 @@ describe('the ports of each repo', () => {
 		const fixing = lines(join(home(), 'ports.txt')).slice(built);
 		expect(fixing.length).toBeGreaterThan(0);
 		for (const line of fixing) expect(line).toMatch(/^other-app app=\d+ api=\d+ home=$/);
+	});
+
+	it('gives a handed-back draft in another repo its Conflict fix, as the Logbook of that repo says why it waits', async () => {
+		world({ 'factory.json': json(config('other-app', { conflicts: { enabled: true } })) });
+		const id = feature('One escape', '**Repo:** other-app');
+		expect(await run(['--once'], { bootedAt: 0 })).toBe(0);
+		expect(draftsOn('other-app')).toHaveLength(1);
+
+		// its Review handed it back, then the base moved on
+		const book = fileLogbook(clone(OTHER));
+		book.write({
+			at: new Date().toISOString(),
+			feature: String(id),
+			kind: 'handed',
+			to: 'human',
+			why: 'its Review still asks for changes',
+			cause: 'review'
+		});
+		ado.tag(id, 'ready-for-human', ANN);
+		const seed = join(m.base, 'seed', 'other-app');
+		writeFileSync(join(seed, 'NEWS.md'), 'news\n');
+		git(seed, 'add', '.');
+		git(seed, 'commit', '-q', '-m', 'news');
+		git(seed, 'push', '-q', join(m.base, 'ado', 'other-app'), 'main');
+		ado.setMergeStatus(101, 'conflicts');
+
+		// the run ends on its first wait, with nothing left to do
+		const idle = new AbortController();
+		await run(['--watch'], {
+			bootedAt: 0,
+			stopRun: idle.signal,
+			sleep: () => {
+				idle.abort();
+				return Promise.resolve();
+			}
+		});
+		expect(err).toEqual([]);
+		expect(book.read(String(id))).toContainEqual(
+			expect.objectContaining({ kind: 'conflictFix', end: 'pushed', whileHandedBack: true })
+		);
+		expect(ado.tagsOf(id)).toEqual(['nightjar', 'ready-for-human']);
 	});
 
 	it("waits as a Slot does when the repo's block is not free, and builds nothing", async () => {

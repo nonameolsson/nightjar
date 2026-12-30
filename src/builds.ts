@@ -44,6 +44,8 @@ export interface Build {
 	// of `costUsd`, what Conflict fix Sessions cost, and how the Conflict fix that ran in it ended: what `conflictWork` reads
 	readonly conflictUsd?: number;
 	readonly conflictFix?: ConflictFixEnd;
+	// set on a Conflict fix that left its Feature's hand-back as it was (`FoldedBuild.besideHandBack`)
+	readonly besideHandBack?: true;
 	// the branch its Feature's branch is cut from, where the Logbook names it
 	readonly base: string | null;
 	// the Feature's branch, where the Logbook names it
@@ -155,6 +157,12 @@ function conflictFixIn(piece: Piece, before: Piece | undefined): ConflictFixEnd 
 		return undefined;
 	return { gaveUp: false, conflicting: [] };
 }
+
+// Whether a piece is a Conflict fix that left its Feature's hand-back as it was. One that gave up wrote a hand-back that holds the earlier steps too, so it stands in that one's place.
+const leftHandBack = ({ kind, opener, entries }: Piece): boolean =>
+	kind === 'conflictFix' &&
+	opener?.whileHandedBack === true &&
+	!entries.some((e) => e.kind === 'handed');
 
 const fixKindOf = (e: FixEntry): FixKind => (e.kind === 'pullFix' ? 'pullCheckFix' : 'conflictFix');
 
@@ -495,6 +503,8 @@ export interface FoldedBuild {
 	readonly conflictUsd?: number;
 	// set on a Build in which a Conflict fix ran, one that faulted in its round too (`conflictFixIn`)
 	readonly conflictFix?: ConflictFixEnd;
+	// set on a Conflict fix that ended while its Feature was handed back and wrote no hand-back of its own (docs/adr/1601): the Feature still waits on the hand-back before it, so `standingBuild` passes over it
+	readonly besideHandBack?: true;
 	readonly reason: string | null;
 	// set on a Failed Build whose fault the Logbook marks as passing (GLOSSARY.md: Passing fault)
 	readonly passingFault?: true;
@@ -623,6 +633,7 @@ export function foldBuilds(feature: FeatureRecord): FoldedBuild[] {
 			costUsd: lines.reduce((sum, s) => sum + s.costUsd, 0),
 			...(conflictUsd > 0 ? { conflictUsd } : {}),
 			...(conflictFix === undefined ? {} : { conflictFix }),
+			...(!live && leftHandBack(piece) ? { besideHandBack: true as const } : {}),
 			reason,
 			...(passing ? { passingFault: true as const } : {}),
 			...(handed === undefined ? {} : { handed }),
@@ -682,13 +693,18 @@ export function foldEvery(
 	return every;
 }
 
-// Each Feature's latest Build, for the surfaces that say how a Feature's last Build ended: the Standing rule and the Logbook page's standing line, so they say what the Fleet says.
+// The Build of `builds`, one Feature's in the order they began, that says how the Feature stands: the last, but for a Conflict fix that left the hand-back before it as it was (docs/adr/1601).
+export const standingBuild = <B extends Pick<Build, 'besideHandBack'>>(
+	builds: readonly B[]
+): B | undefined => builds.findLast((b) => b.besideHandBack !== true) ?? builds.at(-1);
+
+// Each Feature's latest Build (`standingBuild`), for the surfaces that say how a Feature's last Build ended: the Standing rule and the Logbook page's standing line, so they say what the Fleet says.
 export function latestBuilds(
 	every: ReadonlyMap<ItemId, readonly FoldedBuild[]>
 ): Map<ItemId, LatestBuild> {
 	const latest = new Map<ItemId, LatestBuild>();
 	for (const [feature, folded] of every) {
-		const last = folded.at(-1);
+		const last = standingBuild(folded);
 		if (last === undefined) continue;
 		const { kind, state, startedAt, endedAt, reason, pullUrl, unended, handed, cause } = last;
 		const { handBackSteps } = last;
@@ -762,6 +778,7 @@ export function readBuilds(root: string, view: FactoryView, o: BuildsOptions): B
 				costUsd: b.costUsd,
 				...(b.conflictUsd === undefined ? {} : { conflictUsd: b.conflictUsd }),
 				...(b.conflictFix === undefined ? {} : { conflictFix: b.conflictFix }),
+				...(b.besideHandBack ? { besideHandBack: true as const } : {}),
 				base: b.base,
 				branch: b.branch,
 				lastStep: live ? lastStepOf(slot.lastCall, entries, signals) : null,

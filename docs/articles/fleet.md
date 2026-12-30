@@ -23,6 +23,8 @@ Each line is one Feature, on its repo's shelf. It names two states: how Nightjar
 - **Cost**: `~` marks an estimate that includes the Session in flight. "—" means no Session has a cost yet.
 - **Pull request** and the Feature's id: each opens in a new tab.
 
+A Conflict fix can run while a Feature waits on you. Once it ends, the line still shows the hand-back as the latest Build, as your steps are the same. The fix is in the Builds history. One that gave up is the latest Build, as it adds a step.
+
 When you build in more than one repo, the sidebar lists them under **Repos**, with how many Features to look at in each. Pick one to see only its Features.
 
 ### When a Feature leaves the Fleet
@@ -101,6 +103,8 @@ Each button acts on the Feature's latest Build, and asks for a second press. Pre
 A Stop keeps the Tickets already committed. The unfinished Ticket's work moves to an attempt branch. No draft opens, even when the Stop comes during the Review.
 
 The stopped Feature gets [`ready-for-human`](reference/signals.md#ready-for-human). To go on, press **Give the Go**. Or follow the Next step in the Status note: remove [`ready-for-human`](reference/signals.md#ready-for-human) and add the Go. A Stop of a Pull-check fix or a Conflict fix leaves the Status note as it was.
+
+A [Conflict fix](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in) can run on a Feature that already waits on you. Stop that one, and the Feature keeps the Signal it had: one with [`needs-info`](reference/signals.md#needs-info) keeps that, and gets no [`ready-for-human`](reference/signals.md#ready-for-human). Your steps stay the same.
 
 If your Tracker refuses the change, the run tries again the next time it looks for work. Until then the Feature keeps [`agent-working`](reference/signals.md#agent-working), and no Build takes it.
 

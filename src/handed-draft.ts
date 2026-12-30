@@ -30,7 +30,11 @@ const NO_RECORD = "no hand-back on record in this machine's Logbook says why it 
 // The hand-back a Feature's latest Build ended in, the Conflict fixes made while it was handed back left out but for the steps they added, or why there is none to fix beside.
 export function handedDraftOf(entries: readonly LogbookEntry[]): HandedDraft {
 	let read = leftAlone(NO_RECORD);
+	// a build that still ran when a person took the Feature over may hand it back after, and it is theirs all the same
+	let taken = false;
 	for (const e of entries) {
+		if (e.kind === 'takenOver') taken = true;
+		else if (e.kind === 'buildStarted') taken = false;
 		if (e.kind === 'handed' && e.ticket === undefined) {
 			const steps = stepsOf(e);
 			read = steps.every((s) => FIXABLE.includes(s.cause))
@@ -43,7 +47,7 @@ export function handedDraftOf(entries: readonly LogbookEntry[]): HandedDraft {
 		else if (e.kind === 'buildStarted' || e.kind === 'pullFix' || e.kind === 'conflictFix')
 			read = leftAlone(NO_RECORD);
 	}
-	return read;
+	return taken ? leftAlone('a person took it over') : read;
 }
 
 // The Signal a Feature was handed back with, when that is all it carries (a stray ready, and working where `held`, count as nothing); null when it carries none, or the Go or working too. Needs a person comes first where a person put on both.

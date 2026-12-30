@@ -227,6 +227,8 @@ describe('give_go and take_over', () => {
 		const a = await signalAction(depsWith(tracker), 'takeOver', '5');
 		expect(a.text).toBe('Taken over: #5.');
 		expect(tracker.items.get('5')?.signals).toEqual(['human']);
+		// recorded, so a Conflict fix leaves its draft alone (docs/adr/1601)
+		expect(fileLogbook(root).read('5')?.at(-1)).toMatchObject({ kind: 'takenOver' });
 	});
 
 	it('says why where there is no Tracker to write to', async () => {

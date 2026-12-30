@@ -1,6 +1,6 @@
-// What the Fleet lets the person do to a Build from its row, and the Session page from its header on the Session's Build (docs/adr/0021): Stop ends a Building Build, Give the Go gives its Feature the Go again, Take over puts needs a person on it. Each is made only when they press its button. Give the Go and Take over are Signal writes in the person's own name, through the Tracker the page holds; Stop is a request to the run that holds the Build's Slot (src/stop-request.ts), which ends it and puts needs a person on. The page never assigns, comments or moves a Tracker state (docs/adr/0002).
+// What the Fleet lets the person do to a Build from its row, and the Session page from its header on the Session's Build (docs/adr/0021): Stop ends a Building Build, Give the Go gives its Feature the Go again, Take over puts needs a person on it. Each is made only when they press its button. Give the Go and Take over are Signal writes in the person's own name, through the Tracker the page holds, and Take over is recorded in the Feature's Logbook too; Stop is a request to the run that holds the Build's Slot (src/stop-request.ts), which ends it and puts needs a person on. The page never assigns, comments or moves a Tracker state (docs/adr/0002).
 import type { IncomingHttpHeaders } from 'node:http';
-import type { Build, BuildState } from './builds.js';
+import { standingBuild, type Build, type BuildState } from './builds.js';
 import type { Cause } from './cause.js';
 import { fileLogbook } from './logbook.js';
 import { readFactory } from './status-reader.js';
@@ -205,14 +205,13 @@ export function goOffers(
 		});
 }
 
-// The latest Build of each Feature among `builds`, those of one repo
+// The latest Build of each Feature among `builds`, those of one repo, as `standingBuild` picks it: a Conflict fix that left a hand-back as it was is passed over, so the actions of that hand-back stay offered
 export function newestBuilds(builds: readonly Build[]): Build[] {
-	const newest = new Map<ItemId, Build>();
-	for (const b of builds) {
-		const seen = newest.get(b.feature);
-		if (seen === undefined || b.nth > seen.nth) newest.set(b.feature, b);
-	}
-	return [...newest.values()];
+	const own = new Map<ItemId, Build[]>();
+	for (const b of builds) own.set(b.feature, [...(own.get(b.feature) ?? []), b]);
+	return [...own.values()].flatMap(
+		(of) => standingBuild([...of].sort((a, b) => a.nth - b.nth)) ?? []
+	);
 }
 
 // The latest Build of each Feature in each repo, as the Fleet's shelves hold them, and what the Fleet knows of the Features beside them
@@ -322,18 +321,36 @@ function holdsSlot(root: string, feature: ItemId, alive?: (pid: number) => boole
 	}
 }
 
-// The repos among `roots` whose Logbooks hold a Build of the Feature: the row Give the Go was pressed on is one of those Builds, which has ended by then, so its repo's run is the one to wake. With none that does, the first of `roots`, the Home repo.
-export function wakeRoots(roots: readonly string[], feature: ItemId): string[] {
-	const all = [...new Set(roots)];
-	const found = all.filter((root) => {
+// The repos among `roots` whose Logbooks hold the Feature
+const loggedRoots = (roots: readonly string[], feature: ItemId): string[] =>
+	[...new Set(roots)].filter((root) => {
 		try {
 			return fileLogbook(root).read(feature) !== null;
 		} catch {
 			return false;
 		}
 	});
-	const home = all[0];
-	return found.length > 0 || home === undefined ? found : [home];
+
+// The repos among `roots` whose Logbooks hold a Build of the Feature: the row Give the Go was pressed on is one of those Builds, which has ended by then, so its repo's run is the one to wake. With none that does, the first of `roots`, the Home repo.
+export function wakeRoots(roots: readonly string[], feature: ItemId): string[] {
+	const found = loggedRoots(roots, feature);
+	return found.length > 0 ? found : roots.slice(0, 1);
+}
+
+// Writes that `by` took the Feature over to its Logbook in each of `roots` that has one, once the Signals are on: they alone read as the hand-back before them, and a Conflict fix would run on the draft (docs/adr/1601). A Feature with no Logbook has no hand-back to tell it from.
+export function recordTakeOver(
+	roots: readonly string[],
+	feature: ItemId,
+	by: string,
+	at: Date
+): void {
+	for (const root of loggedRoots(roots, feature)) {
+		try {
+			fileLogbook(root).write({ kind: 'takenOver', by, at: at.toISOString(), feature });
+		} catch {
+			// the Signals are on the Feature, so it was taken over all the same
+		}
+	}
 }
 
 export interface StopAnswer {

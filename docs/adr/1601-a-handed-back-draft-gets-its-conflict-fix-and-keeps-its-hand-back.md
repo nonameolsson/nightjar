@@ -10,7 +10,9 @@ Under ADR 0011 and ADR 0079 a Conflict fix runs only on a draft whose Feature ca
 - **The fix does none of the person's steps.** A Tripwire or a Review question can count as done when its file changed since the hand-back. The files are compared across each Conflict fix's merge commit, so what the fix changed does not count.
 - **A run that dies in the fix** leaves working beside the hand-back's Signal. The next run takes working off, and does not hand the Feature back as Stranded.
 
-Each entry such a fix writes to the Logbook says it was made while the Feature was handed back. That is what tells its end from the hand-back's.
+Each entry such a fix writes to the Logbook says it was made while the Feature was handed back. That is what tells its end from the hand-back's. `nightjar ui` goes by it too: the hand-back stays the Feature's latest Build there, with its steps to settle, unless the fix gave up.
+
+Take over writes an entry to the Feature's Logbook, from the page and from `nightjar mcp`. Its Signals alone look like the hand-back before them: a Feature handed back for its Review, given the Go and taken over in the Queue carries needs a person again, and nothing else says it is the person's. The entry holds until the next build begins.
 
 This amends ADR 0011, where a Conflict fix that gives up hands the Feature back afresh, and ADR 0079, where a handed-back Feature gets none. The rest of both stands: `conflicts.fixRounds` counts the fixes that worked, no Review runs after a fix, and a draft a person engaged with is left alone (ADR 0004).
 
@@ -24,3 +26,4 @@ This amends ADR 0011, where a Conflict fix that gives up hands the Feature back 
 
 - A clean draft nobody merges holds these fixes back too, as ADR 0079 has it for the others.
 - A hand-back made on another machine gets no fix here, as its Logbook is not here.
+- A person who takes a Feature over by hand on the Tracker leaves no entry, so its draft can still get a fix.

@@ -409,6 +409,8 @@ export interface MergeLine {
 	// what the Code host says of a pull request that is no longer a draft; left out when it cannot say
 	readonly conflicts?: (pull: Pull) => Promise<ConflictState>;
 	readonly testMerges: TestMergesOf;
+	// the repo's own Logbook, which says why a handed-back Feature built there waits; left out, the run's
+	readonly logbook?: Pick<Logbook, 'read'>;
 }
 
 // The Conflict fix pass: one Conflict fix on the draft whose turn it is, by the Merge order of the repo it is in.
@@ -440,7 +442,7 @@ export function conflictsPass(
 	conflicts: { readonly enabled?: boolean | undefined } | undefined,
 	codeHost: CodeHost,
 	fix: ConflictsPass['fix'],
-	repo: { readonly name: string; readonly testMerges: TestMergesOf }
+	repo: { readonly name: string } & Pick<MergeLine, 'testMerges' | 'logbook'>
 ): ConflictsPass | null {
 	const pass = draftsPass(conflicts, codeHost, fix);
 	if (pass === null) return null;
@@ -450,7 +452,8 @@ export function conflictsPass(
 		repo: repo.name,
 		...(pulls === null ? {} : { pulls }),
 		...(said === undefined ? {} : { conflicts: said }),
-		testMerges: repo.testMerges
+		testMerges: repo.testMerges,
+		...(repo.logbook === undefined ? {} : { logbook: repo.logbook })
 	};
 	return { ...pass, line: () => line };
 }
@@ -1127,7 +1130,11 @@ type LinePlace =
 	| (Exclude<DraftPlace, { readonly kind: 'out' }> & { readonly feature: ItemId })
 	| { readonly kind: 'out' };
 
-type PlaceOf = (open: Pick<OpenPull, 'pull' | 'body'>) => Promise<LinePlace>;
+// `line` is the repo the pull request is in, whose Logbook says why its Feature was handed back.
+type PlaceOf = (
+	open: Pick<OpenPull, 'pull' | 'body'>,
+	line: Pick<MergeLine, 'logbook'>
+) => Promise<LinePlace>;
 
 // Whose turn it is in one repo: the draft to fix, null while a clean pull request is there to merge, and the drafts held back.
 interface ConflictTurn {
@@ -1224,7 +1231,7 @@ async function turnOf(
 	const takeable: RevisitedDraft[] = [];
 	const handed: RevisitedDraft[] = [];
 	for (const open of [...listed, ...published].sort(byNumber)) {
-		const place = await placeOf(open);
+		const place = await placeOf(open, line);
 		const { pull, branch } = open;
 		const draft = drafts.get(pull.id);
 		if (place.kind === 'handedBack' && draft !== undefined && mayTake(draft))
@@ -1269,7 +1276,7 @@ async function* conflictTurns(
 	for (const draft of listed.filter(mayTake)) {
 		const line = pass.line(draft);
 		if (looked.has(line.repo)) continue;
-		const { kind } = await placeOf(draft);
+		const { kind } = await placeOf(draft, line);
 		if (kind !== 'inLine' && kind !== 'handedBack') continue;
 		looked.add(line.repo);
 		const own = listed.filter((d) => pass.line(d).repo === line.repo);
@@ -1283,16 +1290,20 @@ function linePlaces(
 	busy: ReadonlySet<ItemId>
 ): PlaceOf {
 	const read = new Map<ItemId, LinePlace>();
-	const placed = async (feature: ItemId, pull: Pull): Promise<LinePlace> => {
+	const placed = async (
+		feature: ItemId,
+		pull: Pull,
+		logbook: Pick<Logbook, 'read'> | undefined
+	): Promise<LinePlace> => {
 		const standing = await ownStanding(deps, feature, pull);
 		if (standing === null || standing.closed === true) return { kind: 'out' };
-		const place = draftPlace(standing.signals, () => deps.logbook?.read(feature) ?? []);
+		const place = draftPlace(standing.signals, () => logbook?.read(feature) ?? []);
 		return place.kind === 'out' ? place : { ...place, feature };
 	};
-	return async ({ pull, body }) => {
+	return async ({ pull, body }, line) => {
 		const feature = featureOfBody(body);
 		if (feature === undefined || busy.has(feature)) return { kind: 'out' };
-		const place = read.get(feature) ?? (await placed(feature, pull));
+		const place = read.get(feature) ?? (await placed(feature, pull, line.logbook ?? deps.logbook));
 		read.set(feature, place);
 		return place;
 	};
@@ -2559,7 +2570,7 @@ async function resolvable(
 	}
 	for (const draft of [...listed].sort(byNumber)) {
 		if (draft.conflicts !== 'yes' || found.some((f) => f.draft === draft)) continue;
-		const place = await placeOf(draft);
+		const place = await placeOf(draft, pass.line(draft));
 		if (place.kind !== 'handedBack' && place.kind !== 'leftAlone') continue;
 		await add({ draft, feature: place.feature }, { alone: aloneWhy(draft, place) });
 	}

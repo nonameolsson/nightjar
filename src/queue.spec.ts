@@ -1709,6 +1709,10 @@ describe('the Conflict fix of a draft that was handed back (docs/adr/1601)', () 
 		],
 		['a build the person stopped', [{ kind: 'stopped' }]],
 		[
+			'the person who took it over while it was queued again after its Review',
+			[...steps('review'), { kind: 'takenOver', by: 'ann' }]
+		],
+		[
 			'a fault',
 			[{ kind: 'fault', place: 'in the Review', why: 'w', passing: false, cause: 'machine' }]
 		],
@@ -1821,6 +1825,35 @@ describe('the Conflict fix of a draft that was handed back (docs/adr/1601)', () 
 		expect(w.tracker.said('20')).toEqual([]);
 		expect(w.happened.filter((e) => e.kind === 'needs-info')).toEqual([]);
 		expect(w.lines.some((l) => l.includes('stopped on a fault: no space left'))).toBe(true);
+	});
+
+	it("goes by the Logbook of the repo its draft is in, not the run's own", async () => {
+		const { w, c, handed } = setUp();
+		// this repo's Logbook holds a hand-back that would count; the draft's own repo says it failed its check
+		await handed('20', steps('review'));
+		c.done('22', { signals: ['human'] });
+		await c.conflicting('22');
+		const own = memoryLogbook();
+		const at = '2026-12-03T14:00:00.000Z';
+		for (const [feature, cause] of [
+			['20', 'check'],
+			['22', 'review']
+		] as const)
+			for (const e of [BUILT, ...steps(cause)]) own.write({ at, feature, ...e });
+		const elsewhere = conflictsPass({ enabled: true }, c.host, c.pass.fix, {
+			name: 'o/other',
+			testMerges: c.merges.of,
+			logbook: own
+		});
+		if (elsewhere === null) throw new Error('no Conflict fix pass');
+		w.deps = { ...w.deps, conflicts: elsewhere };
+		await dryRun(w.deps);
+		expect(w.lines.filter((l) => l.includes('resolve conflicts on'))).toEqual([
+			expect.stringMatching(/^would resolve conflicts on #22 /),
+			expect.stringMatching(/^would not resolve conflicts on #20 .*Check failed$/)
+		]);
+		await queue(w.deps, false);
+		expect(c.resolved).toEqual(['22']);
 	});
 
 	it('is listed by doctor when it is its turn, or with why it waits or is left alone', async () => {

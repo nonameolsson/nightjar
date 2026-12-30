@@ -33,6 +33,16 @@ describe('the hand-back a Conflict fix may run beside (docs/adr/1601)', () => {
 		});
 	});
 
+	it('is none once a person took the Feature over, though its running build hands back after, until the next one begins', () => {
+		const taken: Decision = { kind: 'takenOver', by: 'ann' };
+		const theirs = { kind: 'leftAlone', why: 'a person took it over' };
+		expect(handedDraftOf(log(BUILT, handed('review'), taken))).toEqual(theirs);
+		expect(handedDraftOf(log(BUILT, taken, handed('review')))).toEqual(theirs);
+		expect(handedDraftOf(log(BUILT, taken, BUILT, handed('review')))).toMatchObject({
+			kind: 'fixable'
+		});
+	});
+
 	it('stands through a Conflict fix made beside it that stopped or faulted, and ends once one gives up', () => {
 		const beside = (e: Decision): Decision & Place => ({ ...e, whileHandedBack: true });
 		const stood = log(

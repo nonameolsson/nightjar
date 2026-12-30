@@ -1,5 +1,5 @@
 // The summary of a whole Feature, across every Build: how it stands (src/feature-status.ts), its figures and its story, one row for each Ticket, each Workflow Step that ran, the Review and the pull request, with what went wrong on the way and whether it was settled. A build in flight adds the part it works in and the parts it has not started; a stop, a Pause or a lost run, where it ended and the parts it never reached. Worked out on reading from the Builds the one fold gives (docs/adr/0030) and the Logbook entries and ledger lines behind them, and the run's status for a build in flight: it reads no file, draws nothing, and takes how a Build ended from the fold alone. The Logbook page's Summary tab draws it (src/ui-logbook-summary.ts).
-import type { FoldedBuild } from './builds.js';
+import { standingBuild, type FoldedBuild } from './builds.js';
 import { stepsOf, type Cause } from './cause.js';
 import { because, closed, statusOf, type FeatureStatus, type PageKnows } from './feature-status.js';
 import type { Spent } from './ledger.js';
@@ -774,7 +774,7 @@ class Telling {
 	private goGiven(): boolean {
 		const { nth } = this;
 		if (nth === null) return false;
-		const before = this.input.builds[nth - 2];
+		const before = standingBuild(this.input.builds.slice(0, nth - 1));
 		return (
 			this.input.builds[nth - 1]?.kind === 'build' &&
 			before !== undefined &&
@@ -1603,7 +1603,7 @@ export function featureSummary(input: SummaryInput): FeatureSummary {
 	const merged = input.merged === true;
 	const telling = new Telling(input);
 	telling.tell();
-	const last = builds.at(-1);
+	const last = standingBuild(builds);
 	if (!merged && last !== undefined && last.state !== 'building') telling.pullNow(input.page?.pull);
 	if (!merged) telling.answersNow(input.page?.settled?.picked);
 	if (!merged && input.page?.conflictGone === true) telling.conflictGone();

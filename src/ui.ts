@@ -97,6 +97,7 @@ import {
 	handedForConflict,
 	queuedOnly,
 	readBuilds,
+	standingBuild,
 	type Build,
 	type BuildState,
 	type FoldedBuild
@@ -320,6 +321,7 @@ import {
 	newestBuilds,
 	NOT_OFFERED,
 	performAction,
+	recordTakeOver,
 	ACTION_WORDS,
 	goOffers,
 	stillOffered,
@@ -1354,16 +1356,9 @@ interface LastBuild {
 	readonly state: BuildState;
 }
 
-// The latest Build of each Feature among a repo's Builds: the one with the highest number
-function lastBuildsOf(builds: readonly Build[]): ReadonlyMap<string, LastBuild> {
-	const latest = new Map<string, LastBuild>();
-	for (const b of builds) {
-		const held = latest.get(b.feature);
-		if (held === undefined || b.nth > held.nth)
-			latest.set(b.feature, { nth: b.nth, state: b.state });
-	}
-	return latest;
-}
+// The latest Build of each Feature among a repo's Builds, the one the Fleet's line speaks for
+const lastBuildsOf = (builds: readonly Build[]): ReadonlyMap<string, LastBuild> =>
+	new Map(newestBuilds(builds).map(({ feature, nth, state }) => [feature, { nth, state }]));
 
 // Every card of `all` marked with its Feature's latest Build, so each view says it the same way; a Feature with no Build keeps its card as it is
 function withLastBuilds(all: Features, latest: ReadonlyMap<string, LastBuild>): Features {
@@ -6521,7 +6516,8 @@ export function logbookMain(
 	);
 	const doing = liveBuild(view, book.feature);
 	const folded = buildsIn(book, doing === null ? null : aliveOf(doing));
-	const red = redCheckOf(folded.at(-1));
+	const last = standingBuild(folded);
+	const red = redCheckOf(last);
 	// only the Entries tab holds the anchors, as a part's entries show the same decisions again
 	const itemHtml = (item: LogbookView['items'][number], key: string, anchored = false) => {
 		if (item.kind === 'session')
@@ -6611,7 +6607,6 @@ export function logbookMain(
 		latest !== undefined &&
 		handedForConflict(latest) &&
 		mergesSince(read, code, latest.endedAt);
-	const last = folded.at(-1);
 	const placed = features(view, listsOf(view, tracker, false), code);
 	const card = placed.waiting.find((c) => c.id === book.feature);
 	const boardHas = standsOf(book.feature, placed);
@@ -7653,13 +7648,12 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				.then((writer) => performAction(writer, action, id))
 				.then(
 					() => {
+						const roots = [o.root, ...(o.repos?.() ?? []).map((r) => r.root)];
+						if (action === 'takeOver') recordTakeOver(roots, id, caller(), clockNow());
 						// the run that builds in the row's repo looks for work now, not on its next poll; a wake that fails is no fault, as the run finds the Go then
 						if (action === 'giveGo') {
 							given.set(id, carried);
-							for (const root of wakeRoots(
-								[o.root, ...(o.repos?.() ?? []).map((r) => r.root)],
-								id
-							)) {
+							for (const root of wakeRoots(roots, id)) {
 								try {
 									requestWake(root);
 								} catch {
