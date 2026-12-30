@@ -877,6 +877,7 @@
 		"end-a-pause-early",
 		"every-key",
 		"money",
+		"slots-and-turns",
 		"waiting-after-a-limit",
 		"warnings-in-the-fleet",
 		"what-a-run-builds-and-how-often-it-looks",
@@ -1068,6 +1069,7 @@
 		"when-a-ticket-breaks-the-contract"
 	],
 	"troubleshooting": [
+		"a-build-shows-as-stuck",
 		"a-feature-came-back-before-anything-was-built",
 		"a-feature-isnt-being-built",
 		"a-feature-stopped-because-github-or-the-network-was-unreachable",

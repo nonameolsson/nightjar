@@ -25,6 +25,9 @@ export const MIN_POLL_SECONDS = 30;
 export const DEFAULT_PARALLEL = 1;
 export const MAX_PARALLEL = 8;
 
+export const DEFAULT_PARALLEL_CHECKS = 3;
+export const MAX_PARALLEL_CHECKS = 8;
+
 export const MAX_USAGE_RESERVE = 99;
 // How long a Building Build may write no Logbook entry and no Transcript line before the Fleet shows it as Stuck
 export const DEFAULT_STUCK_MINUTES = 10;
@@ -76,6 +79,15 @@ const PersonKeysSchema = z.strictObject({
 		.optional()
 		.meta({
 			description: `How many Slots a run holds: the Features built at once, 1 to ${String(MAX_PARALLEL)}.`
+		}),
+	parallelChecks: z
+		.number(`a whole number from 1 to ${String(MAX_PARALLEL_CHECKS)}`)
+		.int(`a whole number from 1 to ${String(MAX_PARALLEL_CHECKS)}`)
+		.min(1, `a whole number from 1 to ${String(MAX_PARALLEL_CHECKS)}`)
+		.max(MAX_PARALLEL_CHECKS, `a whole number from 1 to ${String(MAX_PARALLEL_CHECKS)}`)
+		.optional()
+		.meta({
+			description: `How many Turns a run has: the checks that run at once, whatever the number of Slots, 1 to ${String(MAX_PARALLEL_CHECKS)}.`
 		}),
 	stuckMinutes: z
 		.number('a number of minutes above 0')
@@ -179,6 +191,8 @@ export interface PersonConfig {
 	readonly pollSeconds: number;
 	// how many Slots a run holds: Features built at once, 1 to 8
 	readonly parallel: number;
+	// how many Turns a run has: checks that run at once over all its Slots and repos, 1 to 8
+	readonly parallelChecks: number;
 	// the minutes a Building Build may go with no Logbook entry and no Transcript line before the Fleet shows it as Stuck
 	readonly stuckMinutes: number;
 	// the share of its cap a running Session may pass before the Fleet shows its Build as Costly, above 0 up to 1
@@ -418,6 +432,7 @@ function withDefaults({
 	dailyUsd = DEFAULT_DAILY_USD,
 	pollSeconds = DEFAULT_POLL_SECONDS,
 	parallel = DEFAULT_PARALLEL,
+	parallelChecks = DEFAULT_PARALLEL_CHECKS,
 	stuckMinutes = DEFAULT_STUCK_MINUTES,
 	costlyShare = DEFAULT_COSTLY_SHARE,
 	assignee,
@@ -432,6 +447,7 @@ function withDefaults({
 		dailyUsd,
 		pollSeconds,
 		parallel,
+		parallelChecks,
 		stuckMinutes,
 		costlyShare,
 		...(app === undefined ? {} : { app }),

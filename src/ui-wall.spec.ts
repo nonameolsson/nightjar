@@ -92,6 +92,20 @@ describe('the wall', () => {
 		expect([...all].sort()).toEqual(['1', '2', '3', '4', '5', '6', '7', '8']);
 	});
 
+	it('adds to a building window’s state what its build waits for', () => {
+		const doing = { wait: { words: 'Waiting to run the check, 2 ahead' } };
+		const building = [
+			{ id: '1', progress: null, doing },
+			{ id: '2', progress: { built: 1, total: 3 }, doing },
+			{ id: '3', progress: null, doing: {} }
+		];
+		expect(states(wall({ building }), 'building')).toEqual([
+			'Building, no Ticket planned yet, Waiting to run the check, 2 ahead',
+			'Building, 1 of 3 Tickets built, Waiting to run the check, 2 ahead',
+			'Building, no Ticket planned yet'
+		]);
+	});
+
 	it('counts in Your move what Today counts: who waits, a handed-back pull request and an item no run will build, each once', () => {
 		const w = wallOf(FULL, WITH_GO);
 		expect(ids(w, 'yours').sort()).toEqual(['1', '4', '6']);

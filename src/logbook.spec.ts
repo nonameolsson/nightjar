@@ -114,6 +114,8 @@ describe.each(adapters)('the %s Logbook', (_name, make) => {
 			shared: false
 		};
 		const timed: LogbookEntry = { ...before, durationMs: 310_000 };
+		// `check` lacks `waitedMs`, as an entry from before the wait was recorded does
+		const waited: LogbookEntry = { ...check, waitedMs: 420_000 };
 		const skipped: LogbookEntry = {
 			...place,
 			kind: 'check',
@@ -121,8 +123,8 @@ describe.each(adapters)('the %s Logbook', (_name, make) => {
 			end: 'green',
 			skipped: 'no file changed since it last passed'
 		};
-		for (const entry of [check, before, timed, skipped]) logbook.write(entry);
-		expect(logbook.read('1')).toEqual([check, before, timed, skipped]);
+		for (const entry of [check, before, timed, waited, skipped]) logbook.write(entry);
+		expect(logbook.read('1')).toEqual([check, before, timed, waited, skipped]);
 	});
 
 	it('gives back an owed write with the Status note it would make, and the paid entry that clears it', () => {

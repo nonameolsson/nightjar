@@ -6,6 +6,7 @@ import { baseTurns } from './base-turns.js';
 import type { CheckResult } from './check.js';
 import type { TestsConfig } from './config.js';
 import { memoryWorktrees } from './fakes/worktree.js';
+import { LeftLine } from './turns.js';
 import {
 	criteriaToVerify,
 	namedChecks,
@@ -253,6 +254,19 @@ describe('verifyRun', () => {
 		]);
 		expect(ran.map((r) => r.side)).toContain('base');
 		expect(ran.map((r) => r.side)).toContain('branch');
+	});
+
+	it('ends on a stop while a command waits for a Turn, or while it waits for the base worktree', async () => {
+		const { seams, ran } = bench(() => green);
+		const left = { ...seams, runCheck: () => Promise.reject(new LeftLine()) };
+		await expect(verifyRun(left, work(twoSpecs))).rejects.toThrow(LeftLine);
+
+		const stop = new AbortController();
+		void seams.turns.take(() => new Promise(() => undefined));
+		const waiting = verifyRun({ ...seams, signal: stop.signal }, work(twoSpecs));
+		stop.abort();
+		await expect(waiting).rejects.toThrow(LeftLine);
+		expect(ran).toEqual([]);
 	});
 
 	it('marks a spec green on both sides not verified, saying it shows nothing of the change', async () => {

@@ -140,6 +140,7 @@ import {
 } from './worktree.js';
 import { baseRuns, baseRunsPath, type BaseRuns } from './base-run.js';
 import { baseTurns } from './base-turns.js';
+import { turns } from './turns.js';
 import { gitBaseBranch, reportBaseRuns, type BaseReport } from './base-report.js';
 import { isOffline, offlineWords } from './offline.js';
 import { say, why } from './say.js';
@@ -503,13 +504,14 @@ async function runBuild(
 		}
 	});
 	const shownSettings = (): SettingsInForce => {
-		const { dailyUsd, usageReserve, useOverage, parallel } = settings.inForce();
+		const { dailyUsd, usageReserve, useOverage, parallel, parallelChecks } = settings.inForce();
 		const settingsFault = settings.fault();
 		return {
 			dailyUsd,
 			...(usageReserve === undefined ? {} : { usageReserve }),
 			...(useOverage === true ? { useOverage } : {}),
 			slots: parallel,
+			turns: parallelChecks,
 			...(settingsFault === null ? {} : { settingsFault })
 		};
 	};
@@ -664,14 +666,18 @@ async function runBuild(
 	const bases: BaseRuns[] = [];
 	// each repo's report Feature (docs/adr/0029), told of every Base run its store records
 	const reports: BaseReport[] = [];
+	// how many checks run at once: one line for the machine, over every Slot and every repo (docs/adr/0069)
+	const checkTurns = turns(settings.inForce().parallelChecks);
+	// a changed parallelChecks counts at once, for the checks that wait too
+	settings.onChange(() => checkTurns.resize(settings.inForce().parallelChecks));
 	// how long a pause with no reset time lasts under --watch, as the settings in force have it
 	const pausing = () => (watching ? { pauseMs: pauseMsOf(settings.inForce()) } : {});
 	// A repo's Setup and Deps: its own checkout, factory.json and Code host, under the run's Tracker, Signal names, spend and status.
 	const workOf = (parts: RepoParts): { setup: Setup; deps: Deps } => {
 		const own = parts.config;
 		// the base worktree's turns, which the Base runs and the Proof runs share
-		const turns = baseTurns();
-		const based = baseRuns(baseRunsPath(parts.root), turns);
+		const inBase = baseTurns();
+		const based = baseRuns(baseRunsPath(parts.root), inBase);
 		bases.push(based);
 		reports.push(
 			reportBaseRuns(based, {
@@ -756,7 +762,8 @@ async function runBuild(
 			openWorktree,
 			openBaseWorktree,
 			baseRuns: based,
-			baseTurns: turns,
+			baseTurns: inBase,
+			turns: checkTurns,
 			now: clock,
 			sleep: wait,
 			newId: () => randomUUID(),

@@ -954,6 +954,8 @@ function stepLine(doing: Building, links: Links): Html {
 			? html``
 			: html`, round ${doing.round} of ${doing.rounds}`;
 	const again = doing.retry === undefined ? '' : html`, ${escape(retryText(doing.retry))}`;
+	// while it waits to run a command, the wait is what it does, so it stands in the step's place
+	if (doing.wait !== undefined) return html`${where}${escape(doing.wait.words)}`;
 	return html`${where}${stepWord(doing)}${round}${again}`;
 }
 
@@ -963,11 +965,12 @@ const stepWord = (doing: Building): Html =>
 		? html`Step${doing.stepName === undefined ? '' : html` ${escape(doing.stepName)}`}`
 		: escape(stepText(doing.step));
 
-// The same on a card, in parts, so a Ticket never reads as a step of the build: `ticket` names which Ticket (`Ticket #3 (2 of 3)`), or is empty while no Ticket is in hand; `now` is what is done to it, or what the build does without one (`fix round 1 of 3`, `Review`). A Ticket's first build round says nothing more, as building it is what its card already says.
+// The same on a card, in parts, so a Ticket never reads as a step of the build: `ticket` names which Ticket (`Ticket #3 (2 of 3)`), or is empty while no Ticket is in hand; `now` is what is done to it, or what the build does without one (`fix round 1 of 3`, `Review`). A Ticket's first build round says nothing more, as building it is what its card already says. While the build waits to run a command, `now` is that wait.
 function stepParts(doing: Building, links: Links): { readonly ticket: Html; readonly now: Html } {
 	const tickets = doing.tickets ?? [];
 	const at = tickets.findIndex((t) => t.id === doing.ticket);
 	const plain =
+		doing.wait === undefined &&
 		doing.step === 'build' &&
 		(doing.round === null || doing.round === 1) &&
 		doing.retry === undefined;
@@ -983,9 +986,11 @@ function stepParts(doing: Building, links: Links): { readonly ticket: Html; read
 	const said = stepText(doing.step);
 	// a step that is itself a round counts it in its own name: `Review round 2 of 2`, never `Review round, round 2 of 2`
 	const now =
-		doing.step !== 'step' && said.endsWith(' round') && round !== ''
-			? html`${escape(said)} ${doing.round ?? ''} of ${doing.rounds ?? ''}${again}`
-			: html`${stepWord(doing)}${round}${again}`;
+		doing.wait !== undefined
+			? html`${escape(doing.wait.words)}`
+			: doing.step !== 'step' && said.endsWith(' round') && round !== ''
+				? html`${escape(said)} ${doing.round ?? ''} of ${doing.rounds ?? ''}${again}`
+				: html`${stepWord(doing)}${round}${again}`;
 	if (at < 0) return { ticket: html``, now };
 	return {
 		ticket: html`Ticket ${escape(ticketId(tickets[at]?.id ?? '', doing.feature, links))} (${at + 1} of ${tickets.length})`,
@@ -2858,7 +2863,7 @@ function buildingCard(card: BuildingCard, links: Links): Html {
 		card,
 		links,
 		card.progress === null ? html`` : progressHtml(card.progress, tickets),
-		html`<p class="label">${card.progress === null ? html`` : progressRing(card.progress.built, card.progress.total)}${card.finishing ? 'Finishing: ' : '<span class="sr">Building </span>'}<span class="tk">${lead}</span></p>${ticket}${now}${login}${earlierHtml(card)}`,
+		html`<p class="label">${card.progress === null ? html`` : progressRing(card.progress.built, card.progress.total)}${card.finishing ? 'Finishing: ' : doing.wait !== undefined && parts.ticket === '' ? '' : '<span class="sr">Building </span>'}<span class="tk">${lead}</span></p>${ticket}${now}${login}${earlierHtml(card)}`,
 		html`<time data-since="${escape(featureStart(doing))}"></time>`,
 		'',
 		waitingTicketsHtml(card, links),
@@ -4626,8 +4631,11 @@ function table(all: Features, lists: Lists, links: Links): Html {
 			cost: card.costUsd,
 			split: { cost: card.cost, at: featureStart(card.doing) },
 			outcome: where.join('; '),
-			// the line has room for the Steps by name; where the build stands is in its tooltip, as its eggs and Steps bar show it
+			// the line has room for the Steps by name; where the build stands is in its tooltip, as its eggs and Steps bar show it, but for a wait to run a command, which nothing else on the row shows
 			outcomeText: joinHtml([
+				card.doing.wait === undefined
+					? html``
+					: html`${escape(card.doing.wait.words)}${steps.html === '' && waits === '' ? '' : '; '}`,
 				steps.html,
 				waits === '' ? html`` : html`${steps.html === '' ? '' : '; '}${escape(waits)}`,
 				earlierHtml(card)
@@ -5910,22 +5918,32 @@ function transcriptHtml(lines: SessionView['lines']): Html {
 
 const NO_TRANSCRIPT_TEXT = 'The Transcript has nothing to show yet.';
 
-// How long a running Session has run and when it last wrote a line, so a page left open tells a Session at work from one that hangs: the Session page's script ticks both, and once the newer of the two passes the person's Stuck limit says Stuck in the status beside them, as the Fleet would.
+// How long a running Session has run and when it last wrote a line, so a page left open tells a Session at work from one that hangs: the Session page's script ticks both. Once its Transcript has been quiet for the person's Stuck limit the status beside them says Stuck, as the Fleet would. While its Build waits to run a command it says what for and is never Stuck, and the end of a wait counts as a sign of life.
 function aliveHtml(alive: Alive): Html {
-	const limit = html` data-stuck="${alive.stuckMs}"`;
 	const now = Date.parse(alive.readAt);
 	// each figure is written as of the page's read, so it reads before the script ticks it and with no script at all
 	const since = (at: string, said: (ms: number) => string) => escape(said(now - Date.parse(at)));
 	const wrote =
 		alive.wroteAt === null
 			? ''
-			: html` · last line <time data-since="${escape(alive.wroteAt)}" data-ago datetime="${escape(alive.wroteAt)}"${limit}>${since(alive.wroteAt, ago)}</time>`;
-	const quiet = now - Date.parse(alive.wroteAt ?? alive.startedAt) >= alive.stuckMs;
+			: html` · last line <time data-since="${escape(alive.wroteAt)}" data-ago datetime="${escape(alive.wroteAt)}">${since(alive.wroteAt, ago)}</time>`;
+	const waits = alive.wait === undefined ? '' : html` · ${escape(alive.wait)}`;
+	const wroteOrBegan = alive.wroteAt ?? alive.startedAt;
+	const lastSign =
+		alive.waitedUntil !== undefined && Date.parse(alive.waitedUntil) > Date.parse(wroteOrBegan)
+			? alive.waitedUntil
+			: wroteOrBegan;
+	// what the script judges Stuck by; a Build that waits gives it nothing to judge
+	const limit =
+		alive.wait === undefined
+			? html` data-quiet-since="${escape(lastSign)}" data-limit="${alive.stuckMs}"`
+			: '';
+	const quiet = alive.wait === undefined && now - Date.parse(lastSign) >= alive.stuckMs;
 	const minutes = Math.round(alive.stuckMs / 60_000);
 	const stuck = quiet
 		? html`<i class="tmark" data-trouble="stuck"></i>Stuck<span class="sr">: nothing written to its Transcript for ${minutes} minutes or more</span>`
 		: '';
-	return html`<span class="alive">for <time data-since="${escape(alive.startedAt)}" datetime="${escape(alive.startedAt)}"${alive.wroteAt === null ? limit : ''}>${since(alive.startedAt, elapsed)}</time>${wrote}</span><span class="stuck" role="status" data-minutes="${minutes}"${quiet ? html` title="Nothing written to its Transcript for ${minutes} minutes or more"` : ''}>${stuck}</span>`;
+	return html`<span class="alive">for <time data-since="${escape(alive.startedAt)}" datetime="${escape(alive.startedAt)}">${since(alive.startedAt, elapsed)}</time>${wrote}${waits}</span><span class="stuck" role="status" data-minutes="${minutes}"${limit}${quiet ? html` title="Nothing written to its Transcript for ${minutes} minutes or more"` : ''}>${stuck}</span>`;
 }
 
 // What `/sessions/<id>` shows above the Transcript: the header, which says running while the Session is followed, the Fleet's actions offered on its Build, the latest red Result, the line counting its failed Tool calls by class, the ledger's lines for it, and where it sits (its repo and branches, which Build and try it is, its model, and the links on from it). A fact `where` lacks is left out.
