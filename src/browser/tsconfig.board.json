@@ -9,6 +9,7 @@
 		"fleet-post.ts",
 		"fleet.ts",
 		"survey.ts",
+		"shortlist.ts",
 		"rows.ts",
 		"go.ts",
 		"page.ts",

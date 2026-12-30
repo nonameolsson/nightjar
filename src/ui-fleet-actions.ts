@@ -190,19 +190,21 @@ export function stillOffered(
 	);
 }
 
-// Where a view beside the Fleet offers Give the Go in place: on a Feature that waits on the person, whose pull request asks for it (a conflict, a request for changes: its latest Build opened the draft, so the Fleet has no line for it) or that is on the Shelf, once it carries no Go and holds no Slot. The page's own offer, and never an MCP client's, which stays at `stillOffered`.
+// Where a view beside the Fleet offers Give the Go in place: on a Feature that waits on the person, whose pull request asks for it (a conflict, a request for changes: its latest Build opened the draft, so the Fleet has no line for it) or that is on the Shelf, once it carries no Go and holds no Slot. `buildable` are the ranked issues of the newest Shortlist that a run would build, by the page's own check of each (`buildableIssues`, src/ui-shortlist.ts): they are offered it wherever they stand, as the Shelf lists only the newest Features and none with a parent. The page's own offer, and never an MCP client's, which stays at `stillOffered`.
 export function goOffers(
 	repos: readonly ActionRepo[],
-	goes: ReadonlySet<ItemId>
+	goes: ReadonlySet<ItemId>,
+	buildable: ReadonlySet<ItemId> = new Set()
 ): (feature: ItemId) => boolean {
 	const { context } = fleetLines(repos, goes);
 	return (feature) =>
 		!goes.has(feature) &&
 		!context.building.has(feature) &&
-		repos.some((r) => {
-			const { standing } = r.standingOf(feature);
-			return standing === 'waiting' || standing === 'pull' || standing === 'shelf';
-		});
+		(buildable.has(feature) ||
+			repos.some((r) => {
+				const { standing } = r.standingOf(feature);
+				return standing === 'waiting' || standing === 'pull' || standing === 'shelf';
+			}));
 }
 
 // The latest Build of each Feature among `builds`, those of one repo

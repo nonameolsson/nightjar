@@ -80,6 +80,7 @@ const PAGES = joinHtml(
 		[
 			['/#measures', 'Measures'],
 			['/#survey', 'Survey'],
+			['/#shortlist', 'Shortlist'],
 			[WORKFLOWS_PATH, 'Workflows'],
 			[SETTINGS_PATH, 'Settings'],
 			[CHANGELOG_PATH, 'Changelog'],

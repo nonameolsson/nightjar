@@ -40,6 +40,10 @@ export const COMMENT_FIELDS =
 export const TICKET_FIELDS =
 	'issueDependenciesSummary { totalBlockedBy } subIssues(first: 100) { nodes { number title state repository { nameWithOwner } issueDependenciesSummary { totalBlockedBy } } }';
 
+// When it and each sub-issue last changed, its milestone, and what tells a sub-issue that is a Ticket from one that is a Feature (`isTicketUnder`). A query that asks for TICKET_FIELDS too has its sub-issues named twice, which GraphQL reads as one list with the fields of both
+export const STATE_FIELDS =
+	'updatedAt milestone { title } subIssues(first: 100) { nodes { number title body state updatedAt subIssuesSummary { total } repository { nameWithOwner } issueDependenciesSummary { totalBlockedBy } } }';
+
 // The issues that block it, open and closed
 export const BLOCKER_FIELDS =
 	'blockedBy(first: 100) { nodes { number state repository { nameWithOwner } } }';
@@ -50,6 +54,18 @@ const RepoSchema = z.looseObject({ nameWithOwner: z.string() });
 
 const BlockedSchema = z.looseObject({ totalBlockedBy: z.int() });
 
+const CommentNodes = Nodes(
+	z.looseObject({
+		body: z.string(),
+		createdAt: z.string(),
+		authorAssociation: z.string(),
+		// null for a deleted account, as REST's `user` is
+		author: z.looseObject({ __typename: z.string(), login: z.string() }).nullable()
+	})
+);
+
+export type CommentNode = z.infer<typeof CommentNodes>['nodes'][number];
+
 export const IssueNodeSchema = z.looseObject({
 	number: z.int(),
 	title: z.string(),
@@ -59,21 +75,19 @@ export const IssueNodeSchema = z.looseObject({
 	assignees: Nodes(z.looseObject({ login: z.string() })),
 	parent: z.looseObject({ number: z.int(), repository: RepoSchema }).nullable(),
 	subIssuesSummary: z.looseObject({ total: z.int() }),
-	comments: Nodes(
-		z.looseObject({
-			body: z.string(),
-			createdAt: z.string(),
-			authorAssociation: z.string(),
-			// null for a deleted account, as REST's `user` is
-			author: z.looseObject({ __typename: z.string(), login: z.string() }).nullable()
-		})
-	).optional(),
+	comments: CommentNodes.optional(),
 	issueDependenciesSummary: BlockedSchema.optional(),
+	updatedAt: z.string().optional(),
+	milestone: z.looseObject({ title: z.string() }).nullish(),
 	subIssues: Nodes(
 		z.looseObject({
 			number: z.int(),
 			title: z.string(),
 			state: z.string(),
+			// these three only with STATE_FIELDS
+			body: z.string().optional(),
+			updatedAt: z.string().optional(),
+			subIssuesSummary: z.looseObject({ total: z.int() }).optional(),
 			repository: RepoSchema,
 			issueDependenciesSummary: BlockedSchema
 		})
@@ -84,6 +98,15 @@ export type IssueNode = z.infer<typeof IssueNodeSchema>;
 
 export const BlockersSchema = z.looseObject({
 	blockedBy: Nodes(z.looseObject({ number: z.int(), state: z.string(), repository: RepoSchema }))
+});
+
+// What `openItems` reads of each issue beside its place in the list: its comments and what blocks it; each list's totalCount says when a hundred did not hold it all
+export const TALK_FIELDS =
+	'comments(first: 100) { totalCount nodes { body createdAt authorAssociation author { __typename login } } } blockedBy(first: 100) { totalCount nodes { number state repository { nameWithOwner } } }';
+
+export const TalkSchema = z.looseObject({
+	comments: CommentNodes.extend({ totalCount: z.int() }),
+	blockedBy: BlockersSchema.shape.blockedBy.extend({ totalCount: z.int() })
 });
 
 // The key an issue is found by in what `readIssues` gives.

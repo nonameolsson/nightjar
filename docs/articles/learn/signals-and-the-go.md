@@ -17,7 +17,7 @@ A **Signal** is a mark on a Feature or a Ticket that steers a build. On GitHub i
 | **needs a person** | [`ready-for-human`](../reference/signals.md#ready-for-human) | a Ticket or a Feature | Nightjar | "A person must decide or finish this." |
 | **explore** | [`factory-explore`](../reference/signals.md#factory-explore) | any issue | you | "Find this issue's cause, and build nothing." See [Find a bug's cause](../explore.md). |
 
-A Signal is never an issue's state, such as its column on a board. Nightjar never reads a state to decide what to build, and never closes a Ticket.
+A Signal is never an issue's state, such as its column on a board. Nightjar never reads a state to decide what to build, and a build never closes a Ticket. Merging the pull request does, or you do.
 
 ## The Go: "build this"
 

@@ -119,6 +119,7 @@ The entries follow the order of the Learn Articles, so a word sits with the Arti
 - **Exploration**: a Session that finds an issue's cause and posts it as one comment, building nothing. The explore Signal starts one. See [Find a bug's cause](explore.md).
 - **Retro**: a Session you start that reads the last 30 days of failures and proposes fixes to your repo's guidance. See [Learn from failures](retro.md).
 - **Survey**: a Session you start that ranks up to five refactors of code that is hard to change. See [Find code that is hard to change](survey.md).
+- **Shortlist**: a Session you start that reads the open issues and says what to do next, changing nothing. See [Decide what to do next](shortlist.md).
 - **Case file**: everything Nightjar knows about one stuck Feature, as one document to paste into a conversation. See [Diagnose a stuck Feature](diagnose.md).
 
 ## AI-coding words

@@ -7,7 +7,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { USAGE } from './args.js';
+import { defined } from './fakes/defined.js';
 import { FakeGitHub } from './github/fake-github.js';
+import { GitHubTracker } from './github/tracker.js';
+import { writeShortlistFile } from './shortlist-file.js';
+import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import { answerKey } from './step-state.js';
 import { fileLogbook } from './logbook.js';
 import { runNightjar } from './main.js';
@@ -195,6 +199,69 @@ describe('nightjar ui', () => {
 				),
 			BUSY
 		);
+		stop.abort();
+		expect(await done).toBe(0);
+	});
+
+	it("closes an issue the Shortlist proposes to close on factory.json's Tracker when the person presses Close, with their comment", async () => {
+		writeFileSync(
+			join(dir, 'factory.json'),
+			JSON.stringify({
+				tracker: { type: 'github', repo: 'o/app' },
+				codeHost: { type: 'github', repo: 'o/app' },
+				check: 'npm test',
+				allowedCommands: ['npm test']
+			})
+		);
+		const github = new FakeGitHub('o/app', 'ann');
+		const issue = github.issue({
+			title: 'Dark mode',
+			body: '',
+			state: 'open',
+			labels: [],
+			assignees: []
+		});
+		const [item] = await new GitHubTracker('o/app', github.gh, DEFAULT_SIGNAL_NAMES).openItems();
+		const { id, title, author, trusted, updatedAt } = defined(item);
+		const state = { updatedAt, labels: [], signals: [], milestone: null, tickets: [] };
+		const made = new Date(2026, 0, 2, 9);
+		writeShortlistFile(dir, made, {
+			at: made.toISOString(),
+			session: 's-1',
+			costUsd: 1,
+			summary: '',
+			pulls: [],
+			pullsUnread: [],
+			next: [],
+			close: [
+				{ issue: id, title, author, trusted, state, evidence: null, as: 'doubled', why: 'See #9.' }
+			],
+			dropped: []
+		});
+		const stop = new AbortController();
+		const done = runNightjar(['ui', '--port', '0'], {
+			...host(dir),
+			env: { PATH: process.env.PATH, XDG_CONFIG_HOME: dir },
+			gh: github.gh,
+			stop: stop.signal
+		});
+		await listening();
+		const url = `http://127.0.0.1:${String(servedPort())}`;
+		await vi.waitFor(
+			async () => expect(await (await fetch(`${url}/`)).text()).toContain('data-slask='),
+			BUSY
+		);
+		const answer = await fetch(
+			`${url}/shortlist/close?shortlist=shortlist-2026-01-02&issue=${id}`,
+			{
+				method: 'POST',
+				body: JSON.stringify({ comment: 'Issue 9 covers it.' })
+			}
+		);
+		expect(answer.status).toBe(200);
+		expect(github.closedAs(issue)).toBe('not_planned');
+		// the comment, then the close, and no other write
+		expect(github.writes().map((w) => w.method)).toEqual(['POST', 'PATCH']);
 		stop.abort();
 		expect(await done).toBe(0);
 	});
@@ -408,7 +475,7 @@ describe('nightjar ui', () => {
 		expect(out.join('\n')).toContain('also answers https://box.tail1.ts.net');
 		// whoever the proxy lets through can write what the page writes: the Go, a reply on a pull request in the person's name, and their limits
 		expect(out.join('\n')).toContain(
-			'anyone it lets through can give the Go, reply on your pull requests as you and change your limits'
+			'anyone it lets through can give the Go, reply on your pull requests as you, close an issue your Shortlist proposes to close and change your limits'
 		);
 		const port = servedPort();
 		const get = (hostHeader: string) =>

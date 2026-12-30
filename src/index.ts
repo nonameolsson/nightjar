@@ -1,11 +1,13 @@
 export type {
 	Account,
 	Blocker,
+	ClosedAs,
 	Comment,
 	ItemId,
 	Feature,
 	FeatureWriter,
 	ItemText,
+	OpenItem,
 	ReferencedItem,
 	Shelf,
 	ShelfFeature,
@@ -39,6 +41,8 @@ export { statusNoteContract } from './contract/status-note.js';
 export { referencedContract } from './contract/referenced.js';
 export { explorationsContract } from './contract/explorations.js';
 export { closeFeatureContract } from './contract/close-feature.js';
+export { openItemsContract } from './contract/open-items.js';
+export { closeItemContract } from './contract/close-item.js';
 export { nightjarDraftsContract } from './contract/nightjar-drafts.js';
 export { openPullsContract } from './contract/open-pulls.js';
 export { publishContract } from './contract/publish.js';

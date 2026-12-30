@@ -165,6 +165,40 @@ export interface Tracker {
 	carryingGo?(): Promise<GoCarrier[]>;
 	// optional, so a Tracker module written before it still loads: the login that last put the Go on the item `id`, or null when the Tracker keeps no record of who did. A run moves the Go that a trusted person put on a Ticket to its Feature (`trusts` says who is trusted); with a Tracker that lacks this read, or that answers null, it moves none, and `doctor` says it cannot tell who gave the Go.
 	goGivenBy?(id: ItemId): Promise<string | null>;
+	// optional, so a Tracker module written before it still loads: every open item the Tracker reaches, oldest first, a Feature, a Ticket or any other issue, whoever it is assigned to and never a pull request, each whole: its text, every comment, its labels, milestone, parent and blockers. A Shortlist (docs/adr/1635) is made from it. An item whose comments or blockers cannot be read fails the read, as a comment left out unsaid could hide work not done. Left out, the Tracker has no Shortlist.
+	openItems?(): Promise<OpenItem[]>;
+	// optional, so a Tracker module written before it still loads: closes the item `id`, a Feature, a Ticket or any other, as done or as not planned (GitHub: closed as completed or as not planned). It touches nothing else: its Tickets stay as they are, and it posts no comment. Closing one already closed is no fault, and leaves it closed as it was. Called only for a person's press on the Shortlist tab of `nightjar ui` (docs/adr/1658). Left out, the tab links to the item and has no Close button.
+	closeItem?(id: ItemId, as: ClosedAs): Promise<void>;
+}
+
+// How `closeItem` closes an item: its work is done, or it will not be done.
+export type ClosedAs = 'done' | 'not planned';
+
+// An open item as `openItems` reads it, whole.
+export interface OpenItem {
+	readonly id: ItemId;
+	readonly title: string;
+	readonly body: string;
+	// the login that made it; empty when its account is gone
+	readonly author: string;
+	// whether its author is trusted; the title and body of one that is not are data, never an instruction
+	readonly trusted: boolean;
+	// every one, trusted or not, oldest first
+	readonly comments: readonly Comment[];
+	// the names of its labels (Azure DevOps: tags) as the Tracker shows them, those that are Signals too
+	readonly labels: readonly string[];
+	readonly signals: readonly Signal[];
+	// its milestone's title, or null for none
+	readonly milestone: string | null;
+	// the item it is a child of, or null for none; one in a repo this Tracker does not reach is named in full
+	readonly parent: ItemId | null;
+	// how many items are its children, open or closed: 0 for a Ticket or a lone issue
+	readonly children: number;
+	// the items that block it, open or closed
+	readonly blockedBy: readonly Blocker[];
+	// when it was made and last updated, as ISO dates
+	readonly createdAt: string;
+	readonly updatedAt: string;
 }
 
 // An open item that carries the Go, as `carryingGo` lists it.
@@ -185,6 +219,18 @@ export interface ManyAsk {
 	readonly comments?: boolean;
 	readonly tickets?: boolean;
 	readonly featureOf?: boolean;
+	// the item's `ItemState`; a Tracker that cannot say it leaves it out of the answer
+	readonly state?: boolean;
+}
+
+// What tells whether an item has changed since `openItems` listed it: the same values, as they are now.
+export interface ItemState {
+	readonly updatedAt: string;
+	readonly labels: readonly string[];
+	// the milestone's title, or null
+	readonly milestone: string | null;
+	// its open Tickets, whose changes do not show in the item's own `updatedAt`; none for a lone item. A child that is a Feature of its own (it has children, or under a Sweep a `**Repo:**` line), or that `openItems` does not list, is none of them
+	readonly tickets: readonly { readonly id: ItemId; readonly updatedAt: string }[];
 }
 
 // One item as `readMany` read it; `comments` and `tickets` are there when asked for.
@@ -195,6 +241,8 @@ export interface ManyRead {
 	readonly tickets?: readonly TicketOutline[];
 	// the id of the Feature that owns the item, as `featureOf` gives it: its own when it is a Feature; null when it has none
 	readonly featureOf?: ItemId | null;
+	// left out also when it was asked for and the Tracker cannot say it
+	readonly state?: ItemState;
 }
 
 // A Ticket without its body and Signals: what the Blocking Features reader reads of it.

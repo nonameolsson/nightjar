@@ -1,15 +1,19 @@
 // A Tracker kept in memory, for the build loop's specs and for anyone testing against the seam.
 import { DiePoint } from './die.js';
-import { repoOf, reposOf } from '../repo-line.js';
+import { isTicketUnder, repoOf, reposOf } from '../repo-line.js';
 import { featureSignals, type Signal } from '../signals.js';
 import type {
+	ClosedAs,
 	Comment,
 	Feature,
 	FeatureWriter,
 	GoCarrier,
 	ItemId,
 	ItemText,
+	ManyAsk,
+	ManyRead,
 	MirroredStanding,
+	OpenItem,
 	ReferencedItem,
 	Shelf,
 	Standing,
@@ -47,10 +51,15 @@ export interface FakeItem {
 	readonly at?: string;
 	// when it was last changed, as an ISO date; each change through the fake stamps it a minute after the change before
 	readonly updated?: string;
+	// who made it; left out, the signed-in person
+	readonly author?: string;
+	// its labels that are no Signal; the names of its Signals are not among them
+	readonly labels?: readonly string[];
+	readonly milestone?: string;
 }
 
 // The writes a run can be made to die at, by the method that makes each.
-export type TrackerWrite = 'statusNote' | 'comment' | 'addSignal' | 'removeSignal';
+export type TrackerWrite = 'statusNote' | 'comment' | 'addSignal' | 'removeSignal' | 'closeItem';
 
 // An item to add to a `FakeTracker`: its id and title, and any of the rest; what is left out takes a default.
 export type NewItem = Pick<FakeItem, 'id' | 'title'> & Partial<FakeItem>;
@@ -255,6 +264,33 @@ export class FakeTracker implements Tracker, FeatureWriter, SweepMaker {
 			)
 		);
 
+	// each item is taken as made a minute after the one added before it, unless it says when; its labels are its own and no Signal's name, as the fake has none
+	openItems = async (): Promise<OpenItem[]> => {
+		const found: OpenItem[] = [];
+		for (const [i, item] of [...this.items.values()].entries()) {
+			if (!item.open) continue;
+			const author = item.author ?? this.person;
+			const createdAt = item.at ?? new Date(Date.UTC(2026, 9, 30, 8, i + 1)).toISOString();
+			found.push({
+				id: item.id,
+				title: item.title,
+				body: item.body,
+				author,
+				trusted: await this.trusts(author),
+				comments: [...item.comments],
+				labels: [...(item.labels ?? [])],
+				signals: [...item.signals],
+				milestone: item.milestone ?? null,
+				parent: this.parentOf(item.id) ?? null,
+				children: item.children.length,
+				blockedBy: item.blockedBy.map((b) => ({ id: b, open: this.items.get(b)?.open ?? true })),
+				createdAt,
+				updatedAt: item.updated ?? createdAt
+			});
+		}
+		return oldestFirst(found);
+	};
+
 	ticketCounts = (ids: readonly ItemId[]): Promise<Map<ItemId, TicketCount | null>> =>
 		Promise.resolve(
 			new Map(
@@ -267,6 +303,44 @@ export class FakeTracker implements Tracker, FeatureWriter, SweepMaker {
 				})
 			)
 		);
+
+	// absent until `answerMany` puts it there, so a reader that can do without it is read both ways
+	readMany?: (ids: readonly ItemId[], ask: ManyAsk) => Promise<Map<ItemId, ManyRead>>;
+
+	// From now on it has `readMany`, each part what the read of it alone gives; an item it does not hold is left out.
+	answerMany(): this {
+		this.readMany = async (ids, ask) => {
+			const found = new Map<ItemId, ManyRead>();
+			for (const id of ids) {
+				const item = this.items.get(id);
+				if (item === undefined) continue;
+				const open = item.children
+					.map((c) => this.get(c))
+					.filter(
+						(c) => c.open && isTicketUnder({ body: c.body, children: c.children.length }, item.body)
+					);
+				found.set(id, {
+					feature: await this.feature(id),
+					standing: await this.standing(id),
+					...(ask.comments === true ? { comments: await this.comments(id) } : {}),
+					...(ask.tickets === true ? { tickets: await this.tickets(id) } : {}),
+					...(ask.featureOf === true ? { featureOf: (await this.featureOf(id))?.id ?? null } : {}),
+					...(ask.state === true
+						? {
+								state: {
+									updatedAt: item.updated ?? '',
+									labels: [...(item.labels ?? [])],
+									milestone: item.milestone ?? null,
+									tickets: open.map((t) => ({ id: t.id, updatedAt: t.updated ?? '' }))
+								}
+							}
+						: {})
+				});
+			}
+			return found;
+		};
+		return this;
+	}
 
 	// a Ticket of another item is no Feature, so it is on no Shelf
 	shelf = (person: string, max: number): Promise<Shelf> => {
@@ -449,6 +523,20 @@ export class FakeTracker implements Tracker, FeatureWriter, SweepMaker {
 	// closes the Feature as done; one already closed stays so, as on a real Tracker
 	closeFeature = (id: ItemId): Promise<void> => {
 		if (this.get(id).open) this.close(id);
+		return Promise.resolve();
+	};
+
+	// how `closeItem` closed each item it closed
+	readonly closedAs = new Map<ItemId, ClosedAs>();
+
+	// closes any item as `as`; one already closed stays as it was
+	closeItem = (id: ItemId, as: ClosedAs): Promise<void> => {
+		const dead = this.dies.reached('closeItem');
+		if (dead !== null) return dead;
+		if (this.get(id).open) {
+			this.close(id);
+			this.closedAs.set(id, as);
+		}
 		return Promise.resolve();
 	};
 

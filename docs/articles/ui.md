@@ -22,7 +22,7 @@ Two switches at the foot of the sidebar set how it looks in this browser:
 
 ## What the page shows
 
-The sidebar lists the views: [Today](#today), the [Board](#the-board), the [Table](#the-table), the [Overview](#the-overview), the [Fleet](#the-fleet), [Measures](#measures) and the [Survey](#survey). Below them are the pages [Workflows](#the-workflows-page), [Changelog](#changelog) and [Settings](settings-page.md). On a narrow window it is a bar at the top, and **More** opens the rest.
+The sidebar lists the views: [Today](#today), the [Board](#the-board), the [Table](#the-table), the [Overview](#the-overview), the [Fleet](#the-fleet), [Measures](#measures), the [Survey](#survey) and the [Shortlist](#shortlist). Below them are the pages [Workflows](#the-workflows-page), [Changelog](#changelog) and [Settings](settings-page.md). On a narrow window it is a bar at the top, and **More** opens the rest.
 
 The **?** button on every view opens **How this works**, which explains that view.
 
@@ -36,7 +36,7 @@ These have a page of their own here:
 
 The page changes something only when you press a button that says so:
 
-- **On your Tracker**: buttons such as Give the Go or Take over. A pick, a Keep or an Undo also ticks its step in the Status note, Nightjar's comment on the Feature.
+- **On your Tracker**: buttons such as Give the Go, Take over or [Close on the Shortlist](shortlist.md#close-an-issue). A pick, a Keep or an Undo also ticks its step in the Status note, Nightjar's comment on the Feature.
 - **In your own settings**: **Save** on [the Settings page](settings-page.md).
 - **In the repo's `factory.json`**: **Save as a draft pull request** on [the Settings page](settings-page.md#change-repo-settings).
 
@@ -274,6 +274,10 @@ The Fleet ([`/#fleet`](reference/cli.md#fleet)) finds a stuck or failing Build a
 ## Survey
 
 The **Survey** tab ([`/#survey`](reference/cli.md#survey)) shows the newest [`nightjar survey`](reference/cli.md#nightjar-survey): where the code is large, busy and untested, and each ranked candidate on a card. **Make this the Feature**, pressed twice, creates it on the Tracker, with no Signal ([The Survey tab](survey.md#the-survey-tab)).
+
+## Shortlist
+
+The **Shortlist** tab ([`/#shortlist`](reference/cli.md#shortlist)) shows the newest [`nightjar shortlist`](reference/cli.md#nightjar-shortlist): finished work, what to build next, and the issues that look done. It marks each row that has changed since. You can **Give the Go** from a ranked issue, and [**Close** one that looks done](shortlist.md#close-an-issue) with a comment ([The Shortlist tab](shortlist.md#the-shortlist-tab)).
 
 ## The Workflows page
 

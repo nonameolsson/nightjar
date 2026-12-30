@@ -326,11 +326,13 @@ describe('measuresTab', () => {
 				entries: [
 					line('1', ago(1), 2),
 					line('1', ago(1, 10), 1, { step: 'review' }),
-					line('1', ago(1, 20), 0.5, { step: 'reviewRound' })
+					line('1', ago(1, 20), 0.5, { step: 'reviewRound' }),
+					line('', ago(1, 30), 0.5, { step: 'shortlist' })
 				],
 				pullStates: null
 			})
 		);
+		expect(html).toContain('<span class="name">Shortlists</span>');
 		expect(html).toContain('<span class="name">Building Tickets</span>');
 		expect(html).toContain('<span class="name">Reviewing the diff</span>');
 		expect(html).toContain('<span class="name">Review rounds</span>');

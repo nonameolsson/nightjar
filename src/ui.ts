@@ -202,7 +202,25 @@ import {
 	type MeasuresView
 } from './ui-measures.js';
 import { measuresLine, measuresTab } from './ui-measures-tab.js';
+import { readNewestShortlist } from './shortlist-file.js';
 import { readNewestSurvey } from './survey-file.js';
+import {
+	buildableIssues,
+	NO_CLOSER,
+	noClosePresses,
+	SHORTLIST_CLOSE_PATH,
+	SHORTLIST_SCRIPT,
+	shortlistAsk,
+	shortlistTab,
+	type ShortlistClosing
+} from './ui-shortlist.js';
+import {
+	CLOSE_MOST,
+	closeInput,
+	closeShortlisted,
+	type CloseAnswer,
+	type ItemCloser
+} from './ui-shortlist-close.js';
 import { NO_MAKER, NO_MAKING, SURVEY_SCRIPT, surveyTab, type SurveyMaking } from './ui-survey.js';
 import {
 	makeCandidate,
@@ -334,6 +352,7 @@ import {
 	watchTracker,
 	type FeatureDetail,
 	type NotBuildingRead,
+	type ShortlistAsk,
 	type Taken,
 	type SignalWriter,
 	type TrackerLists,
@@ -534,7 +553,12 @@ export interface UiOptions {
 	// reads the Queue and Waiting on you from the Tracker; left out, the page knows them only from a run's status.json
 	// `candidates` are the Features a run took on this machine and left unended, which the read says what the Tracker shows of
 	// `ended` are the Features whose latest Build here Failed, was Handed back or was Stopped, which the read says are closed on the Tracker or not
-	readonly tracker?: (candidates: readonly ItemId[], ended: readonly ItemId[]) => Promise<Upcoming>;
+	// `shortlist` are the issues of the newest Shortlist, which the read says how they stand now
+	readonly tracker?: (
+		candidates: readonly ItemId[],
+		ended: readonly ItemId[],
+		shortlist?: ShortlistAsk
+	) => Promise<Upcoming>;
 	// reads one Feature for its detail panel, when the panel opens; left out, no Feature opens one
 	readonly feature?: (id: ItemId) => Promise<FeatureDetail>;
 	// the Tracker and the Code host a Feature's Case file reads, read-only, as `nightjar diagnose` reads them; a read that throws is a Case file whose Tracker and Pull request sections say it could not read. Left out, those sections say the page holds neither.
@@ -561,6 +585,8 @@ export interface UiOptions {
 	readonly notes?: () => Promise<Ticking['tracker']>;
 	// what the Survey tab's Make this the Feature makes a candidate's Feature and its Tickets with, as `nightjar create` does, with no Signal; else why the Tracker cannot make one, which each card says in place of its button. Opened as the page starts and when the person presses it; left out, the tab draws no button and the page makes no Feature
 	readonly features?: () => Promise<FeatureMaker | string>;
+	// what the Shortlist tab's Close comments on an issue and closes it with (docs/adr/1658), else why the Tracker cannot, which each row says beside a link in place of its button. Opened as `features` is; left out, the tab draws no button and the page closes nothing
+	readonly closer?: () => Promise<ItemCloser | string>;
 	// what a save of Repo settings on the Settings page pushes and opens its draft pull request with (docs/adr/0067), and what says whether one is open; left out, Repo settings are read-only
 	readonly repoSettings?: () => Promise<SettingsHost>;
 	// how long a Stop waits for the run that holds the Slot to answer; 10 seconds unless a spec passes its own
@@ -2566,7 +2592,7 @@ const GO_ASKS: Partial<Record<Cause, string>> = {
 
 // Give the Go, one look and one behaviour wherever a Feature is drawn: a button that asks on the first press and gives the Go on the second (src/browser/go.ts), as the Fleet's does, with its result beneath it. Where the page cannot give it (it writes nothing to the Tracker, or the Feature may not take it now) it is a link to the Feature on the Tracker that says where it leads; none for a Tracker the page cannot link to.
 function giveTheGo(
-	card: FeatureCard,
+	card: Pick<FeatureCard, 'id' | 'title'>,
 	links: Links,
 	cause: Cause | null = null,
 	// whether giving it is all that is left to do, so the button is filled
@@ -5042,11 +5068,16 @@ function placedFeatures(
 		pullsElsewhere: (card) => {
 			const named = card.repo ?? repoOfItem(card.id);
 			if (named === null || sameRepo(named, home)) return undefined;
-			const other = fleet.repos.find((r) => r.root !== root && namesRepo(named, r.name));
-			return other === undefined ? undefined : fleet.pullsOf?.(other.root, other.name);
+			return pullsNamed(root, fleet, named);
 		}
 	});
 	return { lists, all: withSettled(root, home, code, all) };
+}
+
+// The pull requests of the repo `named` names among those the Fleet lists besides the Home repo; undefined where it lists none by that name, or the page does not read its Code host
+function pullsNamed(root: string, fleet: FleetOptions, named: string): PullsView | undefined {
+	const other = fleet.repos.find((r) => r.root !== root && namesRepo(named, r.name));
+	return other === undefined ? undefined : fleet.pullsOf?.(other.root, other.name);
 }
 
 // The replies the page posted on a Feature's Open issues that still answer its last hand-back
@@ -5089,7 +5120,7 @@ function withSettled(
 	};
 }
 
-// The repos the Fleet lists, with their Builds, and the Features that carry the Go, as `renderPanels` reads them with the same arguments: what a press of Give the Go or Take over is checked against when it is posted
+// The repos the Fleet lists, with their Builds, the Features that carry the Go, and those a view beside the Fleet offers it on, as `renderPanels` reads them with the same arguments: what a press of Give the Go or Take over is checked against when it is posted
 function fleetNow(
 	root: string,
 	view: FactoryView,
@@ -5098,12 +5129,11 @@ function fleetNow(
 	opens: boolean,
 	code: PullsView | undefined,
 	fleet: FleetOptions
-): { repos: FleetRepo[]; goes: Set<string> } {
+): { repos: FleetRepo[]; goes: Set<string>; canGo: (feature: string) => boolean } {
 	const { all } = placedFeatures(root, view, tracker, opens, code, fleet);
-	return {
-		repos: fleetRepos(root, view, all, links, tracker, fleet),
-		goes: new Set((all.queue ?? []).map((c) => c.id))
-	};
+	const repos = fleetRepos(root, view, all, links, tracker, fleet);
+	const goes = new Set((all.queue ?? []).map((c) => c.id));
+	return { repos, goes, canGo: goOffers(repos, goes, buildableIssues(tracker)) };
 }
 
 // Which pull requests' conflicts a Conflict fix takes, by the Code host's last read
@@ -5135,7 +5165,7 @@ function drawnFrom(
 		fleet.actions === true
 			? {
 					...known,
-					canGo: goOffers(repos, goes),
+					canGo: goOffers(repos, goes, buildableIssues(tracker)),
 					canCall: true,
 					canTakeBack: (id: string) => goes.has(id) && fleet.given?.has(id) === true
 				}
@@ -5236,7 +5266,8 @@ function drawPanels(
 	measures: MeasuresView | MeasuresGlance | undefined,
 	code: PullsView | undefined,
 	fleet: FleetOptions,
-	survey: Omit<SurveyMaking, 'links'> = NO_MAKING
+	survey: Omit<SurveyMaking, 'links'> = NO_MAKING,
+	closing: ShortlistClosing = { can: NO_CLOSER, presses: noClosePresses() }
 ): { panels: Html; counts: SideCounts } {
 	const { lists, all, repos, goes, links } = drawnFrom(
 		root,
@@ -5267,6 +5298,8 @@ function drawPanels(
 `
 	);
 	const counts = sideCountsOf(view, all, lists, repos, fleet);
+	const home = homeNameOf(root, fleet);
+	const elsewhere = repoElsewhere(home, tracker?.last);
 	const panels = joinHtml(
 		[
 			header(
@@ -5300,6 +5333,17 @@ function drawPanels(
 			measuresTab(measures),
 			// the newest Survey, read again on each drawing, so one written while the page is open shows at the next
 			surveyTab(readNewestSurvey(root), { ...survey, links }),
+			shortlistTab(readNewestShortlist(root), {
+				now: fleet.now,
+				tracker,
+				pullsOf: (repo) =>
+					(sameRepo(repo, home) ? code : pullsNamed(root, fleet, repo))?.cache ?? null,
+				repoOf: (id) => elsewhere(id) ?? home,
+				links,
+				standingOf: (id) => all.placeOf(id).standing,
+				giveGo: (issue) => giveTheGo(issue, links),
+				closing
+			}),
 			// the drawer's content for every Feature, after the views, so it takes no room from the columns
 			drawers(all, links, haltOf(view))
 		],
@@ -5590,6 +5634,7 @@ const SCRIPT = joinScripts(
 	browserScript('morph'),
 	FLEET_SCRIPT,
 	SURVEY_SCRIPT,
+	SHORTLIST_SCRIPT,
 	browserScript('rows'),
 	browserScript('go'),
 	browserScript('page')
@@ -7102,6 +7147,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 					strayed: () => [...unendedRuns(o.root, o.alive).keys()],
 					// the Features the Fleet lists as Failed, Handed back or Stopped, in the Home repo and each other repo the runs built in, which the Tracker every repo shares (docs/adr/0022) says are closed or not
 					endedHere: () => endedInEvery(o.root, o.repos?.() ?? []),
+					shortlist: () => shortlistAsk(readNewestShortlist(o.root)),
 					changed: () => redraws.changed(),
 					...(o.every === undefined ? {} : { every: o.every }),
 					...(o.now === undefined ? {} : { now: o.now })
@@ -7232,6 +7278,23 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			// a Tracker that cannot be opened now leaves the button drawn; a press opens it again
 		});
 	const surveyNow = (): Omit<SurveyMaking, 'links'> => ({ can: canMake ?? true, presses });
+	// Close on the Shortlist tab, learnt and opened as Make this the Feature is.
+	const closePresses = noClosePresses();
+	let canClose: true | string | null = o.closer === undefined ? NO_CLOSER : null;
+	const openCloser = async (): Promise<ItemCloser | string> => {
+		if (o.closer === undefined) return NO_CLOSER;
+		const closer = await o.closer();
+		const can = typeof closer === 'string' ? closer : true;
+		if (can !== canClose) {
+			canClose = can;
+			refresh();
+		}
+		return closer;
+	};
+	if (o.closer !== undefined)
+		openCloser().catch(() => {
+			// a Tracker that cannot be opened now leaves the button drawn; a press opens it again
+		});
 	// `tabOpen`: the page has the Measures tab open, so its figures are drawn too
 	const drawNow = (tabOpen = false) => {
 		const view = factoryNow();
@@ -7245,19 +7308,19 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			measuresNow(view, code, tabOpen),
 			code,
 			fleetOptions(),
-			surveyNow()
+			surveyNow(),
+			{ can: canClose ?? true, presses: closePresses }
 		);
 	};
 	// The Fleet's actions on the Feature's latest Build in the repo at `at`, as the Fleet draws them now: only Give the Go, as the Feature page offers no other. Undefined where the page writes nothing to the Tracker; none for a Feature with no Build there, or a repo the Fleet does not list.
 	const featureActions = (at: string, feature: string): FleetAction[] | undefined => {
 		if (o.signals === undefined) return undefined;
-		const { repos, goes } = fleetRead();
+		const { repos, goes, canGo } = fleetRead();
 		const repo = repos.find((r) => r.root === at);
 		const latest =
 			repo === undefined ? undefined : newestBuilds(repo.builds).find((b) => b.feature === feature);
 		// one never built here is on no line of the Fleet, so it is offered the Go as its card on the Board is
-		if (repo === undefined || latest === undefined)
-			return goOffers(repos, goes)(feature) ? ['giveGo'] : [];
+		if (repo === undefined || latest === undefined) return canGo(feature) ? ['giveGo'] : [];
 		return buildActions(feature, latest.nth, repo, repos, goes).filter((a) => a === 'giveGo');
 	};
 	// whether the Feature carries the Go, as the Fleet's last read of the Tracker says
@@ -7518,11 +7581,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			fleetOptions()
 		);
 	const offeredNow = (action: SignalAction, feature: string) => {
-		const { repos, goes } = fleetRead();
-		return (
-			stillOffered(action, feature, repos, goes) ||
-			(action === 'giveGo' && goOffers(repos, goes)(feature))
-		);
+		const { repos, goes, canGo } = fleetRead();
+		return stillOffered(action, feature, repos, goes) || (action === 'giveGo' && canGo(feature));
 	};
 
 	// The Fleet's write (docs/adr/0021): `POST /fleet/<action>?feature=<id>`, the person's own press of Stop, Give the Go or Take over, on a Fleet line or in a Session page's header. Give the Go and Take over put a Signal on the Feature in their name; Stop asks the run that holds the Build's Slot to end it, and answers once that run has. Give the Go and Take over are checked against the Fleet as it is now and refused with 409 where its line no longer offers them. A request that shows another site is refused before anything is read or written.
@@ -7830,6 +7890,64 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		);
 	};
 
+	// The Shortlist tab's one write (docs/adr/1658), `POST /shortlist/close?shortlist=<name>&issue=<id>` with `{ comment }`: the person's second press on Close, which posts their comment on the issue and closes it (src/ui-shortlist-close.ts). A request that shows another site is refused before anything is read or written; the row is drawn again with what the press did, and the Tracker read again.
+	const answerClose = (req: IncomingMessage, res: ServerResponse, port: number) => {
+		const say = ({ status, body }: CloseAnswer) => {
+			res.writeHead(status, {
+				'content-type': 'application/json; charset=utf-8',
+				'cache-control': 'no-store',
+				'x-content-type-options': 'nosniff'
+			});
+			res.end(JSON.stringify(body));
+		};
+		if (fromAnotherSite(req.headers, port, o.allowHost)) {
+			req.resume();
+			say({ status: 403, body: { ok: false, why: 'the request came from another site' } });
+			return;
+		}
+		if (o.closer === undefined) {
+			req.resume();
+			say({ status: 404, body: { ok: false, why: NO_CLOSER } });
+			return;
+		}
+		const chunks: Buffer[] = [];
+		let size = 0;
+		req.on('data', (chunk: Buffer) => {
+			size += chunk.length;
+			if (size <= CLOSE_MOST) chunks.push(chunk);
+		});
+		req.on('end', () => {
+			const comment = size > CLOSE_MOST ? null : closeInput(Buffer.concat(chunks).toString('utf8'));
+			if (comment === null) {
+				say({
+					status: 400,
+					body: { ok: false, why: 'not a comment to close an issue with. Nothing was written.' }
+				});
+				return;
+			}
+			const query = searchOf(req.url);
+			const drawn = () => {
+				refresh();
+				tracker?.refresh();
+			};
+			void closeShortlisted(
+				{ root: o.root, closer: openCloser, presses: closePresses, now: clockNow },
+				query.get('shortlist'),
+				query.get('issue'),
+				comment
+			).then(
+				(answer) => {
+					drawn();
+					say(answer);
+				},
+				(fault: unknown) => {
+					drawn();
+					say({ status: 500, body: { ok: false, why: why(fault) } });
+				}
+			);
+		});
+	};
+
 	// The Settings page's write (docs/adr/0067), `POST /settings/person` with `{ held, changes }`: the person's Save or Undo of Your settings, written to their config.json (`settingsAnswer` in src/ui-settings.ts, which refuses another site, a key the page may not change there and a file changed since). The Fleet's Stuck and Costly follow at once.
 	const answerSettings = (req: IncomingMessage, res: ServerResponse, port: number) => {
 		const chunks: Buffer[] = [];
@@ -7932,6 +8050,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			answerTripwire(req, res, port);
 		} else if (req.method === 'POST' && pathOf(req.url) === SURVEY_MAKE_PATH) {
 			answerMake(req, res, port);
+		} else if (req.method === 'POST' && pathOf(req.url) === SHORTLIST_CLOSE_PATH) {
+			answerClose(req, res, port);
 		} else if (req.method === 'POST' && pathOf(req.url) === PERSON_SETTINGS_PATH) {
 			answerSettings(req, res, port);
 		} else if (req.method === 'POST' && pathOf(req.url) === REPO_SETTINGS_PATH) {

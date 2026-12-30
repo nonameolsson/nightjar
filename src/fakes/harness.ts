@@ -200,7 +200,10 @@ export const keyedTrackerHarness =
 				assignees: item.assignees ?? [],
 				signals: item.signals ?? [],
 				children: (item.children ?? []).map(id),
-				blockedBy: (item.blockedBy ?? []).map(id)
+				blockedBy: (item.blockedBy ?? []).map(id),
+				labels: item.labels ?? [],
+				...(item.author === undefined ? {} : { author: item.author }),
+				...(item.milestone === undefined ? {} : { milestone: item.milestone })
 			});
 			for (const c of item.comments ?? []) {
 				tracker.say(id(item.key), {

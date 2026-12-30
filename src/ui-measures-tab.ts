@@ -80,6 +80,7 @@ const STEP_WORDS = {
 	verify: 'Verifier',
 	retro: 'Retros',
 	survey: 'Surveys',
+	shortlist: 'Shortlists',
 	explore: 'Explorations'
 } as const satisfies Readonly<Record<Entry['step'], string>>;
 

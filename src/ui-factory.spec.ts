@@ -206,6 +206,7 @@ describe('the factory', () => {
 		).toEqual([
 			['Measures', '/#measures'],
 			['Survey', '/#survey'],
+			['Shortlist', '/#shortlist'],
 			['Workflows', '/workflows'],
 			['Settings', '/settings'],
 			['Changelog', '/changelog'],

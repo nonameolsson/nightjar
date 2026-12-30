@@ -2,7 +2,17 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { GitHubApi, GitHubFailure } from './api.js';
 import { fakeGh, failed, ok, on } from './fake-gh.js';
-import { keyOf, MANY, manyQuery, PULL, PULL_FIELDS, PullNodeSchema, readIssues } from './many.js';
+import {
+	keyOf,
+	MANY,
+	manyQuery,
+	PULL,
+	PULL_FIELDS,
+	PullNodeSchema,
+	readIssues,
+	TALK_FIELDS,
+	TalkSchema
+} from './many.js';
 
 const NumberSchema = z.looseObject({ number: z.int() });
 
@@ -30,6 +40,24 @@ describe('PULL_FIELDS', () => {
 			expect(PULL_FIELDS).toContain(`${list}(first: 100) { totalCount nodes`);
 		}
 	);
+});
+
+describe('TALK_FIELDS', () => {
+	it.each(['comments', 'blockedBy'])(
+		'asks how many %s there are beside the first hundred, so a longer list is read whole',
+		(list) => {
+			expect(TALK_FIELDS).toContain(`${list}(first: 100) { totalCount nodes`);
+		}
+	);
+
+	it('refuses an answer that does not say how many there are, so a cut list never passes for all', () => {
+		const comments = { nodes: [] };
+		const blockedBy = { totalCount: 0, nodes: [] };
+		expect(TalkSchema.safeParse({ comments, blockedBy }).success).toBe(false);
+		expect(
+			TalkSchema.safeParse({ comments: { ...comments, totalCount: 0 }, blockedBy }).success
+		).toBe(true);
+	});
 });
 
 describe('readIssues', () => {

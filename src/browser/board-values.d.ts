@@ -31,6 +31,15 @@ declare const SURVEY_WORDS: {
 	readonly making: string;
 	readonly failed: string;
 };
+// the Shortlist tab's (src/ui-shortlist.ts)
+declare const SHORTLIST_CLOSE_PATH: string;
+declare const CLOSE_WORDS: {
+	readonly closing: string;
+	readonly closed: string;
+	readonly failed: string;
+	readonly empty: string;
+	readonly lost: string;
+};
 // the drawer's (src/ui-feature.ts)
 declare const FEATURE_PATH: string;
 // the glance's (src/ui-glance.ts)

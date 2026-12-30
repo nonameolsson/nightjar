@@ -69,6 +69,7 @@ export const KIND_TEXT: Readonly<Record<Entry['step'], string>> = {
 	verify: 'Verifier',
 	retro: 'Retro',
 	survey: 'Survey',
+	shortlist: 'Shortlist',
 	explore: 'Exploration'
 };
 

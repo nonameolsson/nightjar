@@ -54,6 +54,12 @@ export function reposOf(body: string): Repos | null {
 	return repos.length === 0 ? { fault: 'its `**Repos:**` line names no repo' } : { repos };
 }
 
+// Whether an item with a parent is a Ticket of it, so a Shortlist reads it as part of the parent, and is no Feature of its own: it has no children, and under a Sweep no `**Repo:**` line, which makes it one of the Sweep's Features.
+export const isTicketUnder = (
+	item: { readonly body: string; readonly children: number },
+	parentBody: string
+): boolean => item.children === 0 && !(reposOf(parentBody) !== null && repoOf(item.body) !== null);
+
 // A Sweep's spec as each of its Features carries it: without the `**Repos:**` line, which lists many repos where a Feature builds in one.
 export const withoutReposLine = (body: string): string =>
 	body.replace(/^(?:\*\*)?Repos:(?:\*\*)?[^\n]*(?:\n[ \t]*\n|\n|$)/im, '').trim();

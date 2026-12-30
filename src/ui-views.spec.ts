@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { FIRST_VIEW, TRAIL_START, VIEWS, viewOf, viewWord } from './ui-views.js';
 
 describe('the views of the page', () => {
-	it('are Today, the Board, the Table, the Overview, the Fleet, the Measures and the Survey, in the order the sidebar lists them, Today first', () => {
+	it('are Today, the Board, the Table, the Overview, the Fleet, the Measures, the Survey and the Shortlist, in the order the sidebar lists them, Today first', () => {
 		expect(VIEWS.map(([, word]) => word)).toEqual([
 			'Today',
 			'Board',
@@ -11,7 +11,8 @@ describe('the views of the page', () => {
 			'Overview',
 			'Fleet',
 			'Measures',
-			'Survey'
+			'Survey',
+			'Shortlist'
 		]);
 		expect(FIRST_VIEW).toBe('today');
 	});

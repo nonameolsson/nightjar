@@ -21,6 +21,7 @@ import {
 	REVIEW_ROUND_SCHEMA,
 	REVIEW_ROUND_TESTS_SCHEMA,
 	REVIEW_SCHEMA,
+	SHORTLIST_SCHEMA,
 	SPEC_REVIEW_SCHEMA,
 	SCOPED_REVIEW_SCHEMA,
 	SCOPED_SPEC_REVIEW_SCHEMA,
@@ -54,9 +55,11 @@ import {
 	readReview,
 	readReviewRoundAnswer,
 	readStepAnswer,
+	readShortlistAnswer,
 	readSurveyAnswer,
 	retroPrompt,
 	reviewRoundPrompt,
+	shortlistPrompt,
 	specPrompt,
 	standardsPrompt,
 	stepPrompt,
@@ -70,6 +73,8 @@ import {
 	type Page,
 	type RetroContext,
 	type RetroFindings,
+	type ShortlistAnswer,
+	type ShortlistContext,
 	type SurveyCandidate,
 	type TestNamed,
 	type RoundTestNamed,
@@ -402,6 +407,15 @@ export interface SurveyRequest {
 	readonly path: string | null;
 }
 
+// A Shortlist works on no Feature: it reads the main checkout, with the issues' files in its .factory/, and writes nothing.
+export interface ShortlistRequest extends ShortlistContext {
+	readonly kind: 'shortlist';
+	readonly sessionId: string;
+	readonly folder: string;
+	readonly budgetUsd: number;
+	readonly minutes: number;
+}
+
 // An Exploration works in a worktree at the base branch, on no branch, which is thrown away after it.
 export interface ExploreRequest {
 	readonly kind: 'explore';
@@ -567,6 +581,12 @@ export type SurveyOutcome = Outcome<
 	| { readonly kind: 'nothing'; readonly summary: string }
 >;
 
+// How a Shortlist's Session ends. `answer`: in the Session's words, not yet checked against the issues it was given nor the files it read.
+export type ShortlistOutcome = Outcome<{
+	readonly kind: 'ranked';
+	readonly answer: ShortlistAnswer;
+}>;
+
 // `findings`: the category of each ref, the proposals and the For Nightjar text, whatever the outcome
 export type RetroOutcome = Outcome<
 	// `featureFile`: the Feature file's text, not yet checked against the Feature file's shape
@@ -597,6 +617,7 @@ export interface CodingAgent {
 	verify(req: VerifierRequest): Promise<VerifierOutcome>;
 	retro(req: RetroRequest): Promise<RetroOutcome>;
 	survey(req: SurveyRequest): Promise<SurveyOutcome>;
+	shortlist(req: ShortlistRequest): Promise<ShortlistOutcome>;
 	explore(req: ExploreRequest): Promise<ExploreOutcome>;
 }
 
@@ -1154,8 +1175,12 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 			}
 		);
 
-	// The Retro and the Survey read as the review does, with its tools and settings: no Edit, no Write, and Bash only for git's read commands.
-	const readOnly = (req: RetroRequest | SurveyRequest, prompt: string, schema: object) =>
+	// The Retro, the Survey and the Shortlist read as the review does, with its tools and settings: no Edit, no Write, and Bash only for git's read commands.
+	const readOnly = (
+		req: RetroRequest | SurveyRequest | ShortlistRequest,
+		prompt: string,
+		schema: object
+	) =>
 		request(
 			{ at: { folder: req.folder }, budgetUsd: req.budgetUsd },
 			{
@@ -1200,6 +1225,12 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 					: { kind: 'nothing' as const, summary: answer.summary };
 			}
 		);
+
+	const shortlist = (req: ShortlistRequest): Promise<ShortlistOutcome> =>
+		outcomeOf(readOnly(req, shortlistPrompt(req), SHORTLIST_SCHEMA), (output) => {
+			const answer = readShortlistAnswer(output);
+			return answer === null ? null : { kind: 'ranked' as const, answer };
+		});
 
 	// An Exploration runs as a build does, with its tools and the repo's allowedCommands in the sandbox, on the build's defaults; with a serve command running, its commands reach localhost and nothing else.
 	const explore = (req: ExploreRequest) =>
@@ -1247,6 +1278,7 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 		verify,
 		retro,
 		survey,
+		shortlist,
 		explore,
 		review: async (req) => {
 			const schemas =

@@ -8,21 +8,24 @@ import {
 	type Signal,
 	type SignalNames
 } from '../signals.js';
-import { inProject, repoOf, reposOf } from '../repo-line.js';
+import { inProject, isTicketUnder, repoOf, reposOf } from '../repo-line.js';
 import { why } from '../say.js';
 import { loneTicket } from '../ticket-making.js';
 import type {
 	Account,
 	Blocker,
+	ClosedAs,
 	Comment,
 	Feature,
 	FeatureWriter,
 	GoCarrier,
 	ItemId,
+	ItemState,
 	ItemText,
 	ManyAsk,
 	ManyRead,
 	MirroredStanding,
+	OpenItem,
 	ReferencedItem,
 	Shelf,
 	Standing,
@@ -62,7 +65,11 @@ import {
 	keyOf,
 	readIssues,
 	restLogin,
+	TALK_FIELDS,
+	TalkSchema,
+	STATE_FIELDS,
 	TICKET_FIELDS,
+	type CommentNode,
 	type IssueAt,
 	type IssueNode
 } from './many.js';
@@ -92,6 +99,36 @@ const SearchSchema = z.looseObject({
 
 const UpdatedIssueSchema = IssueSchema.extend({ updated_at: z.string() });
 
+// An issue as `openItems` lists it.
+const OpenIssueSchema = IssueSchema.extend({
+	created_at: z.string(),
+	updated_at: z.string(),
+	milestone: z.looseObject({ title: z.string() }).nullish(),
+	author_association: z.string().optional()
+});
+
+// A comment as GitHub gave it, by REST or GraphQL, before its author's trust is read.
+interface SaidComment {
+	readonly author: string;
+	readonly body: string;
+	readonly at: string;
+	readonly association?: string;
+}
+
+const restComment = (c: z.infer<typeof CommentSchema>): SaidComment => ({
+	author: c.user?.login ?? '',
+	body: c.body ?? '',
+	at: c.created_at,
+	...(c.author_association === undefined ? {} : { association: c.author_association })
+});
+
+const nodeComment = (c: CommentNode): SaidComment => ({
+	author: restLogin(c.author),
+	body: c.body,
+	at: c.createdAt,
+	association: c.authorAssociation
+});
+
 const AccountSchema = z.looseObject({ type: z.string() });
 
 type Found = z.infer<typeof SearchSchema>['items'];
@@ -111,7 +148,7 @@ const IssueStatusSchema = z.looseObject({
 
 type IssueStatus = z.infer<typeof IssueStatusSchema>;
 
-// The issue statuses Nightjar writes, by Standing. These three are the only names it ever sends: Done, Not planned and Duplicate close the issue on GitHub, and closing stays with the merge and `closeFeature`.
+// The issue statuses Nightjar writes, by Standing. These three are the only names it ever sends: Done, Not planned and Duplicate close the issue on GitHub, and closing stays with the merge, `closeFeature` and `closeItem`.
 const STATUS_OF: Readonly<Record<MirroredStanding, string>> = {
 	queue: 'Todo',
 	building: 'In progress',
@@ -371,16 +408,117 @@ export class GitHubTracker implements Tracker, FeatureWriter, SweepMaker {
 			else if (i.parent_issue_url) {
 				const repo = repoOfApiUrl(i.parent_issue_url) ?? this.repo;
 				// `idOf` of an issue in a repo this Tracker does not reach is its number alone, which names another issue here
-				const reached =
-					this.reachOwner === null ? same(repo, this.repo) : same(ownerOf(repo), this.reachOwner);
 				found.push({
 					...base,
 					kind: 'ticket',
-					...(reached ? { feature: this.idOf(repo, numberOf(i.parent_issue_url)) } : {})
+					...(this.reaches(repo) ? { feature: this.idOf(repo, numberOf(i.parent_issue_url)) } : {})
 				});
 			} else if (isLone(i)) found.push({ ...base, kind: 'lone' });
 		}
 		return found;
+	}
+
+	// Whether the Tracker reads the issues of `repo`: its own, or with `reach` "owner" any repo of the owner.
+	private reaches(repo: string): boolean {
+		return this.reachOwner === null ? same(repo, this.repo) : same(ownerOf(repo), this.reachOwner);
+	}
+
+	// The id of an issue another one links to, or `owner/name#N` for one in a repo this Tracker does not reach, as its number alone names another issue here.
+	private linkedId(repo: string, number: number): ItemId {
+		return this.reaches(repo) ? this.idOf(repo, number) : `${repo}#${String(number)}`;
+	}
+
+	// Every open issue, oldest first, of the Tracker's own repo, or with `reach` "owner" of every repo of the owner. The list gives all but the comments and the blockers, which one GraphQL query for each 50 issues reads; an issue with more than a hundred of either, or one that query left out, is read alone.
+	async openItems(): Promise<OpenItem[]> {
+		const order = { sort: 'created', direction: 'asc' } as const;
+		const what = 'list the open issues';
+		const schema = z.array(OpenIssueSchema);
+		const listed =
+			this.reachOwner === null
+				? await this.api.everyPage(
+						what,
+						`repos/${this.repo}/issues?${new URLSearchParams({ state: 'open', ...order }).toString()}`,
+						schema,
+						(page) => page
+					)
+				: await this.ofOwner(`${what} across ${this.reachOwner}`, null, order, schema);
+		const issues = listed
+			.filter((i) => i.pull_request === undefined)
+			.map((raw) => ({
+				raw,
+				at: this.place(this.repoOfRaw(raw, this.repo), String(raw.number))
+			}));
+		const talks = await readIssues(
+			this.api,
+			'read the comments and blockers of the open issues',
+			issues.map((i) => i.at),
+			TALK_FIELDS,
+			TalkSchema
+		);
+		const found: OpenItem[] = [];
+		for (const { raw, at } of issues) {
+			const talk = talks.get(keyOf(at));
+			const author = raw.user?.login ?? '';
+			const parent = raw.parent_issue_url;
+			found.push({
+				id: this.idOf(at.repo, raw.number),
+				title: raw.title,
+				body: raw.body ?? '',
+				author,
+				// a deleted account has no access to ask GitHub for
+				trusted:
+					author !== '' && (await this.trustOf(at.repo).isTrusted(author, raw.author_association)),
+				comments: await this.trustedComments(at.repo, await this.everyComment(at, talk)),
+				labels: raw.labels.map((l) => l.name),
+				signals: this.signalsOf(raw),
+				milestone: raw.milestone?.title ?? null,
+				parent: parent ? this.linkedId(repoOfApiUrl(parent) ?? at.repo, numberOf(parent)) : null,
+				children: raw.sub_issues_summary?.total ?? 0,
+				blockedBy: await this.everyBlocker(at, talk),
+				createdAt: raw.created_at,
+				updatedAt: raw.updated_at
+			});
+		}
+		return found;
+	}
+
+	// All the comments of the issue: those `talk` holds when it holds them all, else each page of them.
+	private async everyComment(
+		at: Place,
+		talk: z.infer<typeof TalkSchema> | undefined
+	): Promise<SaidComment[]> {
+		if (talk !== undefined && talk.comments.totalCount <= talk.comments.nodes.length)
+			return talk.comments.nodes.map(nodeComment);
+		const raw = await this.api.everyPage(
+			`list the comments on ${at.ref}`,
+			`${at.path}/comments`,
+			z.array(CommentSchema),
+			(page) => page
+		);
+		return raw.map(restComment);
+	}
+
+	// All that blocks the issue, as `everyComment` reads its comments.
+	private async everyBlocker(
+		at: Place,
+		talk: z.infer<typeof TalkSchema> | undefined
+	): Promise<Blocker[]> {
+		if (talk !== undefined && talk.blockedBy.totalCount <= talk.blockedBy.nodes.length) {
+			return talk.blockedBy.nodes.map((b) => ({
+				id: this.linkedId(b.repository.nameWithOwner, b.number),
+				open: b.state === 'OPEN'
+			}));
+		}
+		const raw = await this.api.everyPage(
+			`list what blocks ${at.ref}`,
+			`${at.path}/dependencies/blocked_by`,
+			z.array(IssueSchema),
+			(page) => page
+		);
+		return raw.map((i) => ({
+			id: this.linkedId(this.repoOfRaw(i, at.repo), i.number),
+			open: i.state === 'open'
+		}));
 	}
 
 	// The login that last put the Go label on the issue, from the issue's events, oldest first; null when no event says, such as a label put on before GitHub kept the event, or by an account since deleted.
@@ -693,21 +831,10 @@ export class GitHubTracker implements Tracker, FeatureWriter, SweepMaker {
 			[`${at.path}/comments?${PAGE}`],
 			z.array(CommentSchema)
 		);
-		return this.trustedComments(
-			at.repo,
-			raw.map((c) => ({
-				author: c.user?.login ?? '',
-				body: c.body ?? '',
-				at: c.created_at,
-				association: c.author_association
-			}))
-		);
+		return this.trustedComments(at.repo, raw.map(restComment));
 	}
 
-	private async trustedComments(
-		repo: string,
-		raw: readonly { author: string; body: string; at: string; association?: string }[]
-	): Promise<Comment[]> {
+	private async trustedComments(repo: string, raw: readonly SaidComment[]): Promise<Comment[]> {
 		const trust = this.trustOf(repo);
 		const comments: Comment[] = [];
 		for (const { association, ...c } of raw) {
@@ -729,7 +856,8 @@ export class GitHubTracker implements Tracker, FeatureWriter, SweepMaker {
 		const fields = [
 			ISSUE_FIELDS,
 			...(ask.comments === true ? [COMMENT_FIELDS] : []),
-			...(ask.tickets === true ? [TICKET_FIELDS] : [])
+			...(ask.tickets === true ? [TICKET_FIELDS] : []),
+			...(ask.state === true ? [STATE_FIELDS] : [])
 		].join(' ');
 		const nodes = await readIssues(
 			this.api,
@@ -755,10 +883,33 @@ export class GitHubTracker implements Tracker, FeatureWriter, SweepMaker {
 				standing: this.standingOfNode(node),
 				...(ask.comments === true ? { comments: await this.commentsOfNode(node, at.repo) } : {}),
 				...(tickets === undefined ? {} : { tickets }),
-				...(ask.featureOf === true ? { featureOf: this.ownerOfNode(node, at) } : {})
+				...(ask.featureOf === true ? { featureOf: this.ownerOfNode(node, at) } : {}),
+				...(ask.state === true ? this.stateOfNode(node) : {})
 			});
 		}
 		return found;
+	}
+
+	// as `openItems` gives the same values; its Tickets are the sub-issues a Shortlist reads as part of it (src/shortlist-gather.ts): open, in a repo this Tracker reads, and no Feature of their own
+	private stateOfNode(node: IssueNode): { state?: ItemState } {
+		if (node.updatedAt === undefined) return {};
+		const open = (node.subIssues?.nodes ?? []).filter(
+			(s) =>
+				s.state === 'OPEN' &&
+				this.reaches(s.repository.nameWithOwner) &&
+				isTicketUnder({ body: s.body ?? '', children: s.subIssuesSummary?.total ?? 0 }, node.body)
+		);
+		return {
+			state: {
+				updatedAt: node.updatedAt,
+				labels: (node.labels?.nodes ?? []).map((l) => l.name),
+				milestone: node.milestone?.title ?? null,
+				tickets: open.map((s) => ({
+					id: this.idOf(s.repository.nameWithOwner, s.number),
+					updatedAt: s.updatedAt ?? ''
+				}))
+			}
+		};
 	}
 
 	// as `featureOf` reads it from REST: the issue itself when it has sub-issues, else its sub-issue parent, else none
@@ -801,15 +952,7 @@ export class GitHubTracker implements Tracker, FeatureWriter, SweepMaker {
 	}
 
 	private commentsOfNode(node: IssueNode, repo: string): Promise<Comment[]> {
-		return this.trustedComments(
-			repo,
-			(node.comments?.nodes ?? []).map((c) => ({
-				author: restLogin(c.author),
-				body: c.body,
-				at: c.createdAt,
-				association: c.authorAssociation
-			}))
-		);
+		return this.trustedComments(repo, (node.comments?.nodes ?? []).map(nodeComment));
 	}
 
 	// The blockers of each issue `read` that has some: a lone issue's own, and each sub-issue's; by `keyOf`.
@@ -1066,12 +1209,19 @@ export class GitHubTracker implements Tracker, FeatureWriter, SweepMaker {
 
 	// Closed as completed, the way a person closes an issue that is done. One already closed is left as it is, so an issue a person ruled out as not planned stays so.
 	async closeFeature(id: ItemId): Promise<void> {
+		await this.closeItem(id, 'done');
+	}
+
+	// One already closed is left as it is, with the reason it was closed for.
+	async closeItem(id: ItemId, as: ClosedAs): Promise<void> {
 		const at = this.at(id);
 		const raw = await this.read(at);
 		if (raw.state === 'closed') return;
+		const [said, reason] =
+			as === 'done' ? ['completed', 'completed'] : ['not planned', 'not_planned'];
 		const closed = await this.api.parse(
-			`close ${at.ref} as completed`,
-			['-X', 'PATCH', at.path, '-f', 'state=closed', '-f', 'state_reason=completed'],
+			`close ${at.ref} as ${said}`,
+			['-X', 'PATCH', at.path, '-f', 'state=closed', '-f', `state_reason=${reason}`],
 			IssueSchema
 		);
 		if (closed.state !== 'closed') {

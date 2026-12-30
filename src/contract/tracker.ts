@@ -27,6 +27,11 @@ export interface WorldItem {
 	readonly blockedBy?: readonly string[];
 	// oldest first
 	readonly comments?: readonly WorldComment[];
+	// who made it; the signed-in person when left out. Only a harness of a Tracker with `openItems` need set it, and the two below
+	readonly author?: string;
+	// labels that are no Signal
+	readonly labels?: readonly string[];
+	readonly milestone?: string;
 }
 
 // What a Tracker holds when a contract case starts: the signed-in person, whom the Tracker trusts, and its items.

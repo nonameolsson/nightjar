@@ -9,7 +9,7 @@ import { nightjarPulls, type CodeHost, type OpenPull } from './code-host.js';
 import { loadConfig } from './config.js';
 import { checkTickets, type TicketChecks } from './feature-faults.js';
 import type { Env } from './git.js';
-import { notBuildingOf, type NotBuildingList } from './not-building.js';
+import { notBuildingOf, notTheirs, skipsOf, type NotBuildingList } from './not-building.js';
 import { buildOrder, NEEDS_A_PERSON, NEEDS_INFO } from './plan.js';
 import { inProject, repoOf, repoOfItem, sameRepo, type RepoReach } from './repo-line.js';
 import { why } from './say.js';
@@ -23,6 +23,7 @@ import {
 	type Feature,
 	type FeatureWriter,
 	type ItemId,
+	type ItemState,
 	type ManyAsk,
 	type Shelf,
 	type Standing,
@@ -32,6 +33,7 @@ import {
 	type Tracker,
 	type WaitingFeature
 } from './tracker.js';
+import { idMark } from './view-text.js';
 import { TICKET_TRAILER, trailersOf } from './worktree.js';
 
 // how often the page reads the Tracker again; a change under .factory/ never reads it
@@ -160,6 +162,26 @@ export interface Upcoming {
 	readonly closed?: ReadonlyMap<ItemId, boolean>;
 	// the open items that carry the Go and that a run will not build, as `nightjar doctor` lists them under Not building (src/not-building.ts), which Today's Your move shows; or why they could not be read. Absent when the Tracker listed them and there are none, and in a hand-made read.
 	readonly notBuilding?: NotBuildingRead;
+	// each issue the newest Shortlist names, as the Tracker shows it now, which the Shortlist tab marks its rows by; one the Tracker could not read is left out. Absent when none was asked about.
+	readonly shortlisted?: ReadonlyMap<ItemId, ShortlistedItem>;
+}
+
+// The issues of the newest Shortlist, which a read of the lists reads again.
+export interface ShortlistAsk {
+	// the ranked ones, each also checked as a run's claim would
+	readonly next: readonly ItemId[];
+	// the ones it proposes to close, and the Features of the finished pull requests
+	readonly others: readonly ItemId[];
+}
+
+// An issue the newest Shortlist names, as the Tracker shows it now.
+export interface ShortlistedItem {
+	readonly closed: boolean;
+	readonly signals: Standing['signals'];
+	// left out where the Tracker does not say when an item last changed
+	readonly state?: ItemState;
+	// what a ranked issue lacks for a run to build it, each a clause that follows the issue's name; empty when a run would build it once it has the Go. Left out for an issue that is not ranked, is closed or has the Go, and where the page could not check.
+	readonly lacks?: readonly string[];
 }
 
 // The Not building list as the page has it, or `unread`, why the read of it failed, so the page never shows a list it could not read as an empty one.
@@ -210,6 +232,8 @@ interface ItemReads {
 	readonly tickets?: (id: ItemId) => Promise<readonly TicketOutline[]>;
 	// the id of the Feature that owns the item, as `featureOf` gives it
 	readonly featureOf?: (id: ItemId) => Promise<ItemId | null>;
+	// undefined where the Tracker cannot say it
+	readonly state?: (id: ItemId) => Promise<ItemState | undefined>;
 }
 
 // The reads of each of `ids`: through one `readMany` of them all where the Tracker has it, so a poll's calls do not grow with its Features, else one read of each. An item `readMany` left out, or a `readMany` that failed, fails that item's reads, as a read of it alone that failed would; it is not read again alone, so a Tracker that fails is asked no more until the next poll.
@@ -258,7 +282,8 @@ function itemReads(
 			: {}),
 		...(ask.featureOf === true
 			? { featureOf: async (id: ItemId) => whole((await of(id)).featureOf, id) }
-			: {})
+			: {}),
+		...(ask.state === true ? { state: async (id: ItemId) => (await of(id)).state } : {})
 	};
 }
 
@@ -321,6 +346,59 @@ async function closedOf(
 	return found;
 }
 
+// What an open issue without the Go lacks for a run of the person's to build it, by the checks a run makes: whose it is, whether it is a Ticket of a Feature, the repo it names, and its Tickets.
+async function lacksOf(
+	{ person, hosts, workflows, reach }: PageTracker,
+	feature: Feature,
+	stands: Standing
+): Promise<readonly string[] | undefined> {
+	if (stands.parent !== undefined)
+		return [
+			`is a Ticket of Feature ${idMark(stands.parent)}, and the Go goes on the whole Feature`
+		];
+	const whose = notTheirs(stands.assignees, person);
+	const skipped = skipsOf({ reach: reach === undefined ? undefined : () => reach }, [feature]).get(
+		feature.id
+	);
+	const known = [
+		...(whose === null ? [] : [whose]),
+		...(skipped === undefined ? [] : [`would be skipped: ${skipped}`])
+	];
+	if (hosts === undefined || workflows === undefined) return known.length > 0 ? known : undefined;
+	try {
+		const back = await handBackWhy({ ...hosts, workflows, reach }, feature);
+		return back === null ? known : [...known, `would be handed back: ${back}`];
+	} catch {
+		return known.length > 0 ? known : undefined;
+	}
+}
+
+// Each issue of the newest Shortlist as the Tracker shows it now. Like the counts, a nicety: one that cannot be read is left out, as is every one when the Tracker has no `standing`.
+async function shortlistedOf(
+	page: PageTracker,
+	ask: ShortlistAsk
+): Promise<Map<ItemId, ShortlistedItem>> {
+	const ids = [...new Set([...ask.next, ...ask.others])];
+	const ranked = new Set(ask.next);
+	const { standing, feature, state } = itemReads(page.tracker, ids, { state: true });
+	if (ids.length === 0 || standing === undefined) return new Map();
+	return fewAtOnce(ids, CLOSED_READS, async (id): Promise<ShortlistedItem> => {
+		const stands = await standing(id);
+		const closed = stands.closed === true;
+		const now = await state?.(id);
+		const lacks =
+			!ranked.has(id) || closed || stands.signals.includes('go') || feature === undefined
+				? undefined
+				: await lacksOf(page, await feature(id), stands);
+		return {
+			closed,
+			signals: stands.signals,
+			...(now === undefined ? {} : { state: now }),
+			...(lacks === undefined ? {} : { lacks })
+		};
+	});
+}
+
 // The items that carry the Go and that a run will not build, as `doctor` lists them; null when there are none and the Tracker could list them all. A Go that a run moves to its Feature asks nothing of the person, so it is left out. A fault in the read is given as `unread`, and never leaves the other lists unread.
 // Each Feature of the Queue has its Tickets read whole, one Feature after another: the claim's check needs their bodies and Signals, which `readMany` does not give. On GitHub a read that finds nothing changed costs no rate limit (src/github/conditional.ts).
 async function notBuildingRead(
@@ -342,12 +420,13 @@ async function notBuildingRead(
 	}
 }
 
-// One read of the lists. Ticket counts are a nicety: a fault there leaves each count unknown, never the lists unread. `candidates` are the Features a run took on this machine and left unended, whose Tracker standing `taken` gives. `ended` are the Features whose latest Build here Failed, was Handed back or was Stopped, which the Fleet lists until the Tracker shows them closed (`closed`); one the lists below hold is open, so it is not asked about.
+// One read of the lists. Ticket counts are a nicety: a fault there leaves each count unknown, never the lists unread. `candidates` are the Features a run took on this machine and left unended, whose Tracker standing `taken` gives. `ended` are the Features whose latest Build here Failed, was Handed back or was Stopped, which the Fleet lists until the Tracker shows them closed (`closed`); one the lists below hold is open, so it is not asked about. `shortlist` are the issues of the newest Shortlist (`shortlisted`).
 export async function readUpcoming(
 	page: PageTracker,
 	now: () => Date,
 	candidates: readonly ItemId[] = [],
-	ended: readonly ItemId[] = []
+	ended: readonly ItemId[] = [],
+	shortlist: ShortlistAsk = { next: [], others: [] }
 ): Promise<Upcoming> {
 	const { tracker, person } = page;
 	const [features, waitingOn, shelf, pulls] = await Promise.all([
@@ -376,7 +455,7 @@ export async function readUpcoming(
 	];
 	// the Queue, Waiting on you and the Shelf list open Features alone, so a Feature on one is never asked about
 	const openOnLists = new Set([...listed, ...(shelf?.features ?? []).map((f) => f.id)]);
-	const [counts, taken, blocking, closed] = await Promise.all([
+	const [counts, taken, blocking, closed, shortlisted] = await Promise.all([
 		countsOf(tracker, [...queue, ...waiting]),
 		takenOf(
 			tracker,
@@ -388,7 +467,8 @@ export async function readUpcoming(
 		closedOf(
 			tracker,
 			[...new Set(ended)].filter((id) => !openOnLists.has(id))
-		)
+		),
+		shortlistedOf(page, shortlist)
 	]);
 	// left out when the Tracker cannot count, as the run writes it
 	const withCount = <T extends { readonly id: ItemId }>(item: T): T =>
@@ -407,7 +487,8 @@ export async function readUpcoming(
 		...(taken.size === 0 ? {} : { taken }),
 		...(notBuilding === null ? {} : { notBuilding }),
 		...(blocking.size === 0 ? {} : { blocking }),
-		...(closed.size === 0 ? {} : { closed })
+		...(closed.size === 0 ? {} : { closed }),
+		...(shortlisted.size === 0 ? {} : { shortlisted })
 	};
 }
 
@@ -566,8 +647,13 @@ export function openOnce<P>(open: () => Promise<P>): () => Promise<P> {
 export function listsFrom(
 	page: () => Promise<PageTracker>,
 	now: () => Date = () => new Date()
-): (candidates?: readonly ItemId[], ended?: readonly ItemId[]) => Promise<Upcoming> {
-	return async (candidates, ended) => readUpcoming(await page(), now, candidates, ended);
+): (
+	candidates?: readonly ItemId[],
+	ended?: readonly ItemId[],
+	shortlist?: ShortlistAsk
+) => Promise<Upcoming> {
+	return async (candidates, ended, shortlist) =>
+		readUpcoming(await page(), now, candidates, ended, shortlist);
 }
 
 // The Tracker and the Code host a Feature's Case file reads, through the Tracker `page` gives, the one the lists read; a page that holds neither says so as a read that failed. A fault that opens the Tracker passes on to the Case file, which says it could not read.
@@ -713,12 +799,18 @@ function sweepCodeHosts(
 }
 
 export interface WatchOptions {
-	// reads the lists; `candidates` are the Features a run took here and left unended, from `strayed`; `ended` the Features whose latest Build here Failed, was Handed back or was Stopped, from `endedHere`
-	readonly read: (candidates: readonly ItemId[], ended: readonly ItemId[]) => Promise<Upcoming>;
+	// reads the lists; `candidates` are the Features a run took here and left unended, from `strayed`; `ended` the Features whose latest Build here Failed, was Handed back or was Stopped, from `endedHere`; `shortlist` the issues of the newest Shortlist
+	readonly read: (
+		candidates: readonly ItemId[],
+		ended: readonly ItemId[],
+		shortlist?: ShortlistAsk
+	) => Promise<Upcoming>;
 	// the Features a run took on this machine and left unended, asked at each read; none when left out
 	readonly strayed?: () => readonly ItemId[];
 	// the Features whose latest Build here Failed, was Handed back or was Stopped, asked at each read so the Tracker says which are closed; none when left out
 	readonly endedHere?: () => readonly ItemId[];
+	// the issues the newest Shortlist names, asked at each read; undefined where there is no Shortlist
+	readonly shortlist?: () => ShortlistAsk | undefined;
 	// told after each read, whether it went well or not
 	readonly changed: () => void;
 	// calls `tick` every `ms` and gives back how to stop; setInterval unless a spec passes its own
@@ -750,7 +842,7 @@ export function watchTracker(o: WatchOptions): TrackerWatch {
 	const tick = () => {
 		if (inFlight !== null || stopped) return;
 		inFlight = Promise.resolve()
-			.then(() => o.read(o.strayed?.() ?? [], o.endedHere?.() ?? []))
+			.then(() => o.read(o.strayed?.() ?? [], o.endedHere?.() ?? [], o.shortlist?.()))
 			.then(
 				(last) => {
 					lists = { last, fault: null };

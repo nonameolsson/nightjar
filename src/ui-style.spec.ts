@@ -218,6 +218,7 @@ describe('the page stylesheet', () => {
 			'fleet',
 			'measures',
 			'survey',
+			'shortlist',
 			'workflows',
 			'changelog',
 			'tracker',
@@ -599,7 +600,10 @@ describe('the page stylesheet', () => {
 
 	it('runs every Measures section to one right edge, its prose at a readable measure inside it', () => {
 		expect(STYLE).toMatch(/^\.measures \{[^}]*max-width: 76rem;/m);
-		const measures = STYLE.slice(STYLE.indexOf('.measures {'), STYLE.indexOf('.entry > .who {'));
+		const measures = STYLE.slice(
+			STYLE.indexOf('.measures {'),
+			STYLE.indexOf('/* The Shortlist tab:')
+		);
 		expect(measures).not.toContain('60rem');
 		// about 75 characters a line: a ch is the width of a 0, wider than Inter's average letter
 		expect(measures).toMatch(/\.measures \.lede \{[^}]*max-width: 58ch;/);
@@ -718,23 +722,40 @@ describe('the page stylesheet', () => {
 		expect(STYLE).toMatch(/^\.measures \.first \{[^}]*margin: 0 0 var\(--space-4\);/m);
 	});
 
-	it('keeps the Survey tab’s rules to the Survey, and hides it on every other view as it hides the others on it', () => {
-		const block = STYLE.split('/* The Survey tab:')[1]?.split('\n.entry > .who {')[0] ?? '';
-		const rules = block
-			.split('\n')
-			.filter((line) => line.includes('{'))
-			.map((line) => line.split('{')[0]?.trim() ?? '');
-		expect(rules.length).toBeGreaterThan(10);
-		for (const selector of rules)
-			// a comma inside :is() is not a selector of its own
-			for (const part of selector.split(/,\s*(?![^(]*\))/))
-				expect(part, selector).toMatch(/^\.survey\b/);
+	it('keeps the Survey’s and the Shortlist’s rules to their own tab, and hides every view but the open one', () => {
+		for (const [tab, end] of [
+			['Survey', '/* The Shortlist tab:'],
+			['Shortlist', '\n.entry > .who {']
+		] as const) {
+			const block = STYLE.split(`/* The ${tab} tab:`)[1]?.split(end)[0] ?? '';
+			const rules = block
+				.split('\n')
+				.filter((line) => line.includes('{'))
+				.map((line) => line.split('{')[0]?.trim() ?? '');
+			expect(rules.length).toBeGreaterThan(10);
+			for (const selector of rules)
+				// a comma inside :is() is not a selector of its own
+				for (const part of selector.split(/,\s*(?![^(]*\))/))
+					expect(part, selector).toMatch(new RegExp(`^\\.${tab.toLowerCase()}\\b`));
+		}
+		for (const [open] of VIEWS) {
+			const others = VIEWS.filter(([v]) => v !== open).map(([v]) => `.${v}`);
+			expect(STYLE).toContain(`#panels[data-view="${open}"] :is(${others.join(', ')})`);
+		}
+	});
+
+	it('opens a finished pull request from anywhere on its Shortlist row, with the ring round the row, and takes no hue there but the unreadable file’s', () => {
 		expect(STYLE).toContain(
-			'#panels[data-view="survey"] :is(.today, .board, .table, .overview, .fleet, .measures)'
+			'.shortlist .slopen::after { content: ""; inset: 0; position: absolute; }'
 		);
 		expect(STYLE).toContain(
-			'#panels[data-view="measures"] :is(.today, .board, .table, .overview, .fleet, .survey)'
+			'.shortlist .slopen:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -2px; }'
 		);
+		const block = STYLE.split('/* The Shortlist tab:')[1]?.split('\n.entry > .who {')[0] ?? '';
+		const hues = [...block.matchAll(/var\(--(fault|built|ask|blue|purple|gray)\)/g)];
+		expect(hues.map((h) => h[1])).toEqual(['ask']);
+		// a long title, address or reason wraps in a phone's width rather than widen the page
+		expect(STYLE).toMatch(/^\.shortlist \.slbody \{[^}]*min-width: 0; overflow-wrap: anywhere;/m);
 	});
 
 	it('draws the Survey’s scatter in Ink alone, a file no test names hollow and a candidate’s a numbered disc, with Focus Blue only on a hovered or focused number', () => {
@@ -744,7 +765,7 @@ describe('the page stylesheet', () => {
 		);
 		expect(STYLE).toMatch(/^\.survey \.pick circle \{ fill: var\(--ink\);/m);
 		expect(STYLE).toContain('.survey .medians line { stroke: var(--muted); stroke-dasharray: 4 4;');
-		const block = STYLE.split('/* The Survey tab:')[1]?.split('\n.entry > .who {')[0] ?? '';
+		const block = STYLE.split('/* The Survey tab:')[1]?.split('/* The Shortlist tab:')[0] ?? '';
 		const hues = [...block.matchAll(/var\(--(fault|built|ask|blue|purple|gray|accent)\)/g)];
 		expect(
 			hues.every(
@@ -1480,7 +1501,7 @@ describe('the page stylesheet', () => {
 
 	it("shows only the open view's ? button, and draws no Key or legend any more", () => {
 		expect(STYLE).toMatch(/^\.how-open\[data-how\] \{ display: none; \}$/m);
-		for (const v of ['today', 'board', 'table', 'overview', 'fleet', 'measures', 'survey'])
+		for (const [v] of VIEWS)
 			expect(STYLE).toContain(`body:has(#panels[data-view="${v}"]) .how-open[data-how="${v}"]`);
 		// How this works is a box over the page, in the panel's paper
 		expect(STYLE).toMatch(/^\.how \{[^}]*background: var\(--bg\);[^}]*position: fixed;/m);

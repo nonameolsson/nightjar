@@ -52,6 +52,7 @@ For what happens when a Conflict fix does not work, see [A Conflict fix](learn/t
 | Spend and minutes per Exploration | $3, 20 | [`explore.usd`](reference/factory-json.md#exploreusd), [`explore.minutes`](reference/factory-json.md#exploreminutes) |
 | Spend and minutes per Survey | as per review: $3, 10 | [`review.usd`](reference/factory-json.md#reviewusd), [`review.minutes`](reference/factory-json.md#reviewminutes) |
 | Spend and minutes per Retro | $5, 15 | none: fixed |
+| Spend and minutes per Shortlist | $5, 15 | none: fixed |
 
 ### The day, and tries after a fault
 

@@ -74,4 +74,4 @@ A Retro is one Session of at most $5 and 15 minutes. You cannot change those two
 
 When nothing went wrong in the last 30 days, it says so and starts no Session.
 
-Next: [Find code that is hard to change](survey.md)
+Next: [Decide what to do next](shortlist.md)

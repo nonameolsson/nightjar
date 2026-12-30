@@ -88,8 +88,8 @@ export interface Entry {
 	readonly feature: string;
 	readonly ticket: string | null;
 	readonly branch: string;
-	// 'retro' is a Retro and 'survey' a Survey, which work on no Feature, so their feature and branch are empty; 'explore' is an Exploration, whose feature is the issue it explored and whose branch is empty
-	readonly step: BuildStep | 'retro' | 'survey' | 'explore';
+	// 'retro' is a Retro, 'survey' a Survey and 'shortlist' a Shortlist, which work on no Feature, so their feature and branch are empty; 'explore' is an Exploration, whose feature is the issue it explored and whose branch is empty
+	readonly step: BuildStep | 'retro' | 'survey' | 'shortlist' | 'explore';
 	readonly session: string;
 	readonly costUsd: number;
 	readonly outcome: string;
@@ -115,11 +115,11 @@ export interface Entry {
 	readonly fingerprint?: Fingerprint;
 }
 
-// A Retro's or a Survey's step: a Session that works on no Feature, so its line names none and no Feature's total holds it.
-export const onNoFeature = (step: Entry['step']): step is 'retro' | 'survey' =>
-	step === 'retro' || step === 'survey';
+// A Retro's, a Survey's or a Shortlist's step: a Session that works on no Feature, so its line names none and no Feature's total holds it.
+export const onNoFeature = (step: Entry['step']): step is 'retro' | 'survey' | 'shortlist' =>
+	step === 'retro' || step === 'survey' || step === 'shortlist';
 
-// A ledger line as a piece of work gives it: the run adds where and when. A Retro's line goes through the Session runner too, though no build runs it; a Survey writes its own.
+// A ledger line as a piece of work gives it: the run adds where and when. A Retro's line goes through the Session runner too, though no build runs it; a Survey and a Shortlist write their own.
 export interface LogEntry extends Omit<
 	Entry,
 	'at' | 'repo' | 'feature' | 'branch' | 'step' | 'end' | 'fingerprint'

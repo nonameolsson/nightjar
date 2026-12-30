@@ -18,6 +18,7 @@ import {
 	featureWriterContract,
 	mergedPullsContract,
 	nightjarDraftsContract,
+	openItemsContract,
 	openPullsContract,
 	publishContract,
 	pullStateContract,
@@ -29,6 +30,7 @@ import {
 	shelfContract,
 	statusNoteContract,
 	closeFeatureContract,
+	closeItemContract,
 	sweepMakerContract,
 	ticketCountsContract,
 	trackerContract,
@@ -101,8 +103,10 @@ function gitHubWorld(world: TrackerWorld, names: SignalNames) {
 				title: item.title,
 				body: item.body ?? null,
 				state: item.open === false ? 'closed' : 'open',
-				labels: (item.signals ?? []).map((s) => names[s]),
-				assignees: item.assignees ?? []
+				labels: [...(item.signals ?? []).map((s) => names[s]), ...(item.labels ?? [])],
+				assignees: item.assignees ?? [],
+				...(item.author === undefined ? {} : { author: item.author }),
+				...(item.milestone === undefined ? {} : { milestone: item.milestone })
 			})
 		);
 	}
@@ -412,11 +416,34 @@ describe('GitHubTracker meets the explorations contract', () => {
 	}
 });
 
+describe('GitHubTracker meets the openItems contract', () => {
+	for (const reach of ['repo', 'owner'] as const) {
+		for (const [label, names, trust] of [
+			['default', DEFAULT_SIGNAL_NAMES, 'write access'],
+			['configured', CONFIGURED, 'trusted list']
+		] as const) {
+			describe(`with tracker.reach "${reach}", the ${label} Signal names and ${trust} as trust`, () => {
+				const harness = gitHubTracker(names, trust, reach);
+				for (const c of openItemsContract) it(c.name, () => c.run(harness));
+			});
+		}
+	}
+});
+
 describe('GitHubTracker meets the closeFeature contract', () => {
 	for (const trust of ['write access', 'trusted list'] as const) {
 		describe(`with ${trust} as trust`, () => {
 			const harness = gitHubTracker(DEFAULT_SIGNAL_NAMES, trust);
 			for (const c of closeFeatureContract) it(c.name, () => c.run(harness));
+		});
+	}
+});
+
+describe('GitHubTracker meets the closeItem contract', () => {
+	for (const reach of ['repo', 'owner'] as const) {
+		describe(`with tracker.reach "${reach}"`, () => {
+			const harness = gitHubTracker(DEFAULT_SIGNAL_NAMES, 'write access', reach);
+			for (const c of closeItemContract) it(c.name, () => c.run(harness));
 		});
 	}
 });

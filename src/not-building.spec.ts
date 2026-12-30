@@ -1,7 +1,13 @@
 // Not building: the items that carry the Go and that a run will not build, each with its reason and fix.
 import { describe, expect, it } from 'vitest';
 import { FakeTracker } from './fakes/tracker.js';
-import { cannotSeeLine, notBuildingLine, notBuildingOf, type NotBuilding } from './not-building.js';
+import {
+	cannotSeeLine,
+	notBuildingLine,
+	notBuildingOf,
+	notTheirs,
+	type NotBuilding
+} from './not-building.js';
 import { oneRepo } from './repo-line.js';
 import type { GoCarrier, Tracker } from './tracker.js';
 
@@ -232,6 +238,14 @@ describe('notBuildingOf', () => {
 		const { items } = await notBuildingOf({ tracker: t, person: 'ann' }, []);
 		expect(items.map((i) => i.id)).toEqual(['9', '10']);
 	});
+});
+
+it('says whose an item is, and nothing of one that is the person’s, in any letter case', () => {
+	expect(notTheirs(['bob', 'Ann'], 'ann')).toBeNull();
+	expect(notTheirs([], 'ann')).toBe('is assigned to nobody; assign it to yourself');
+	expect(notTheirs(['bob', 'cat'], 'ann')).toBe(
+		'is assigned to @bob, @cat; a run of theirs builds it'
+	);
 });
 
 describe('the lines of the list', () => {

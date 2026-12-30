@@ -94,9 +94,10 @@ describe('the reference Articles', () => {
 		expect([...usages].sort(), 'a *_USAGE constant the generator does not list').toHaveLength(
 			COMMANDS.length - 1
 		);
-		// each view under a heading of its own, so its anchor is its name
+		// each view under a heading of its own, so its anchor is its name, one no release has marked so
+		const released = body.replaceAll('\n\nUnreleased.', '');
 		for (const [view, word] of VIEWS)
-			expect(body).toContain(`### ${word}\n\nIts address is \`/#${view}\`.`);
+			expect(released).toContain(`### ${word}\n\nIts address is \`/#${view}\`.`);
 	});
 
 	it('gives every Signal a heading of its default name, naming its key, and holds the reserved names, in signals.md', () => {

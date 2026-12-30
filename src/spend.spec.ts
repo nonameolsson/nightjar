@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { memorySpend } from './fakes/spend.js';
 import { fileSpend } from './ledger.js';
-import { sessionEndOf, sessionFactsOf, type Entry, type Spend } from './spend.js';
+import { onNoFeature, sessionEndOf, sessionFactsOf, type Entry, type Spend } from './spend.js';
 
 let dir: string;
 beforeEach(() => {
@@ -207,6 +207,11 @@ describe('sessionFactsOf', () => {
 		const none = sessionFactsOf({ effort: 'high', login: undefined });
 		expect(none).not.toHaveProperty('login');
 	});
+});
+
+it('says a Retro, a Survey and a Shortlist work on no Feature, and an Exploration or a build does', () => {
+	const steps = ['retro', 'survey', 'shortlist', 'explore', 'build'] as const;
+	expect(steps.filter(onNoFeature)).toEqual(['retro', 'survey', 'shortlist']);
 });
 
 describe('sessionEndOf', () => {

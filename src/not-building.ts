@@ -66,7 +66,7 @@ const samePerson = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
 const byId = (a: NotBuilding, b: NotBuilding) => a.id.localeCompare(b.id, 'en', { numeric: true });
 
 // Whose an item is, with the fix, when it is not `person`'s; null when it is theirs.
-function notTheirs(assignees: readonly string[], person: string): string | null {
+export function notTheirs(assignees: readonly string[], person: string): string | null {
 	if (assignees.length === 0) return 'is assigned to nobody; assign it to yourself';
 	if (assignees.some((a) => samePerson(a, person))) return null;
 	return `is assigned to ${assignees.map((a) => `@${a}`).join(', ')}; a run of theirs builds it`;

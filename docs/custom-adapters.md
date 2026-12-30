@@ -217,6 +217,7 @@ Add the ones whose result your team wants. Nightjar builds without any of them.
 | Sources that make Features | [`featuresFrom`, `assign`, `trusts`](#serve-sources) |
 | The report of a red base kept current | [`rewriteFeature`, `closeFeature`](#keep-the-report-of-a-red-base-current) |
 | Explorations | [`explorations`, `referenced`](#run-explorations) |
+| A Shortlist of what to do next | [`openItems`, `closeItem`](#serve-a-shortlist) |
 | To be told why a Go does not build | [`carryingGo`, `goGivenBy`, `featureOf`](#explain-a-go-that-does-not-build) |
 | The Nightjar mark, or a status people can filter on | [`addMark`, `mirrorStanding`](#show-nightjars-work-in-the-tracker) |
 | Nightjar to act as a login of its own | [`owner`, `account`](#say-who-nightjar-acts-for) |
@@ -260,6 +261,8 @@ On the Shelf, `hasTickets` says whether a Feature has Tickets, open or closed. `
 
 In `readMany`, `feature` and `standing` are what those methods give. Give `comments`, `tickets` and `featureOf` (an id, or `null`) only when `ask` has them `true`. A Ticket here needs only `{ id, title, open, blockedBy }`. Leave out an item you cannot read, and reject only when you can read none.
 
+When `ask` has `state` true, also give `state`: `{ updatedAt, labels, milestone, tickets }`, as `openItems` gives them. `tickets` holds the open ones, each `{ id, updatedAt }`. The [Shortlist tab](articles/shortlist.md#the-shortlist-tab) tells from it what changed. Without it, the tab marks only a closed issue and a new Signal.
+
 ### Keep a Status note
 
 Add `statusNote(id, body)`, and each Feature gets one comment that Nightjar rewrites as the build goes on ([ADR 0012](adr/0012-one-status-note-per-feature-edited-in-place.md)).
@@ -294,6 +297,25 @@ Nightjar makes a Feature that reports a red base ([ADR 0029](adr/0029-a-check-re
 For `referenced`, keep the order of first mention, the body before the comments, and give each item once. Do not follow what those items refer to. Skip one you cannot read, and read the next in its place.
 
 The suite makes each of its worlds twice, so your harness must give an item the same id both times.
+
+### Serve a Shortlist
+
+Add `openItems()`, which gives every open item your Tracker reaches, oldest first, each as an [`OpenItem`](articles/reference/package.md#openitem). A Shortlist is made from them ([ADR 1635](adr/1635-a-shortlist-ranks-by-what-was-recorded-and-closes-nothing.md)). Without it, your Tracker has no Shortlist.
+
+- List Features, Tickets and every other issue, whoever has them. Leave out pull requests.
+- Give each item's whole body and every comment, read past the first page.
+- Set `trusted` on the item and on each comment by the rule `comments` uses. Nightjar marks the text of anyone else as untrusted data.
+- Throw when you cannot read an item's comments or blockers. An empty list would say there are none.
+
+For this suite, your harness also sets the `author`, `labels` and `milestone` of an item that names them.
+
+Add `closeItem(id, as)` too, and the Shortlist tab gets its [**Close** button](articles/shortlist.md#close-an-issue) ([ADR 1658](adr/1658-the-person-closes-an-issue-of-the-shortlist-from-the-page.md)).
+
+- `as` is `'done'` or `'not planned'`. Close the item in the way your Tracker says that.
+- Close any open item, a Feature or not. Leave its Tickets alone, and an item that is already closed as it is.
+- Post no comment. The page posts the person's own with `comment` first.
+
+The button also needs [`readMany`](#fill-the-page) to give `state`, which tells the page that the issue has not changed. Without either, each row links to the issue instead.
 
 ### Explain a Go that does not build
 

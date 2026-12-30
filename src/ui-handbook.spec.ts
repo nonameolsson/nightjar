@@ -36,6 +36,11 @@ describe('How this works', () => {
 		expect(book.articles.get('measures')).toBeDefined();
 	});
 
+	it('sends the Survey and the Shortlist to the part of their Article about the tab', () => {
+		expect(HOW_AT.survey).toMatchObject({ slug: 'survey', anchor: 'the-survey-tab' });
+		expect(HOW_AT.shortlist).toMatchObject({ slug: 'shortlist', anchor: 'the-shortlist-tab' });
+	});
+
 	it('explains every Cause at a section its Article has, keeping the way back', () => {
 		for (const cause of CAUSES) {
 			const [, slug = '', anchor = ''] =

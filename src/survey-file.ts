@@ -1,10 +1,9 @@
 // A Survey's file, `.factory/plans/survey-<date>.json`, beside the `.md` Feature file it proposed: what the Survey measured and what its Session said, which the Survey tab of `nightjar ui` draws. Where it is, its shape, how it is written and how the newest is read.
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { plansPath } from './plan-file.js';
+import { plansPath, readNewestPlan } from './plan-file.js';
 import { SurveyCandidateSchema } from './prompt.js';
-import { why } from './say.js';
 
 const FileMeasureSchema = z.object({
 	file: z.string(),
@@ -90,44 +89,8 @@ export type SurveyRead =
 	| { readonly kind: 'unreadable'; readonly name: string; readonly why: string }
 	| { readonly kind: 'survey'; readonly name: string; readonly survey: SurveyFile };
 
-// A Survey file's name: the day, then the number of a later one that day.
-const NAME = /^(survey-(\d{4}-\d{2}-\d{2})(?:-(\d+))?)\.json$/;
-
 // The newest `.factory/plans/survey-*.json`, by its day and then its number; an older one is never read.
 export function readNewestSurvey(root: string): SurveyRead {
-	let files: string[];
-	try {
-		files = readdirSync(plansPath(root));
-	} catch {
-		return { kind: 'none' };
-	}
-	const named = files.flatMap((file) => {
-		const [, name, day, n] = NAME.exec(file) ?? [];
-		return name === undefined || day === undefined ? [] : [{ name, day, n: Number(n ?? 1) }];
-	});
-	named.sort((a, b) => a.day.localeCompare(b.day) || a.n - b.n);
-	const newest = named.at(-1);
-	if (newest === undefined) return { kind: 'none' };
-	const { name } = newest;
-	let json: unknown;
-	try {
-		json = JSON.parse(readFileSync(join(root, surveyFile(name)), 'utf8'));
-	} catch (fault) {
-		return {
-			kind: 'unreadable',
-			name,
-			why: `${surveyFile(name)} could not be read as JSON: ${why(fault)}`
-		};
-	}
-	const parsed = SurveyFileSchema.safeParse(json);
-	if (!parsed.success) {
-		const issue = parsed.error.issues[0];
-		const at = issue === undefined || issue.path.length === 0 ? '' : ` at ${issue.path.join('.')}`;
-		return {
-			kind: 'unreadable',
-			name,
-			why: `${surveyFile(name)} is not a Survey file: ${issue?.message ?? 'it does not match'}${at}`
-		};
-	}
-	return { kind: 'survey', name, survey: parsed.data };
+	const read = readNewestPlan(root, 'survey', 'Survey', SurveyFileSchema);
+	return read.kind === 'read' ? { kind: 'survey', name: read.name, survey: read.plan } : read;
 }

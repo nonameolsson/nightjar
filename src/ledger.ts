@@ -30,6 +30,7 @@ const EntrySchema = z.looseObject({
 		'verify',
 		'retro',
 		'survey',
+		'shortlist',
 		'explore'
 	]),
 	session: z.string(),
