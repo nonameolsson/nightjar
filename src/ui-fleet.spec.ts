@@ -1012,7 +1012,6 @@ describe('the Fleet', () => {
 	});
 });
 
-// The clock is `at`, 12:00; `t(m)` is minute m after 09:00, so `t(180)` is `at`
 describe('a Build that waits to run a command', () => {
 	it('is never Stuck while it waits, and is Stuck only 10 minutes after the wait ends with nothing said', () => {
 		let clock = new Date(at.getTime() - 5 * 3_600_000);
@@ -1040,6 +1039,7 @@ describe('a Build that waits to run a command', () => {
 	});
 });
 
+// The clock is `at`, 12:00; `t(m)` is minute m after 09:00, so `t(180)` is `at`
 describe('the Fleet puts problems first', () => {
 	const slots = () =>
 		new StatusFile({
