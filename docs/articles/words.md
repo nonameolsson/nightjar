@@ -53,6 +53,7 @@ The entries follow the order of the Learn Articles, so a word sits with the Arti
 - **Queue**: your Features with the Go, waiting to be built, oldest first. See [Watching from afar](learn/watching.md#the-queue-and-the-shelf).
 - **Shelf**: your Features with no Signal yet: work you could give the Go. See [Watching from afar](learn/watching.md#the-queue-and-the-shelf).
 - **Slot**: one place in a run for one Feature. A run has one Slot unless you ask for more. See [Watching from afar](learn/watching.md#a-slot-one-feature-at-a-time).
+- **Turn**: one place in a run for one check. A run has a few, however many Slots it has, and a build whose check finds none free waits in its Slot. See [Your own settings](settings.md#slots-and-turns).
 - **Logbook**: everything Nightjar did on a Feature, kept on your machine. See [Watching from afar](learn/watching.md#the-logbook-what-nightjar-did).
 - **Transcript**: everything the Coding agent said and did in one Session, in order, kept on your machine. See [Watching from afar](learn/watching.md#the-transcript-what-the-agent-did).
 - **Tool call**: one thing the Coding agent did in a Session, such as running a command or editing a file, with what came back. See [Watching from afar](learn/watching.md#the-transcript-what-the-agent-did).
