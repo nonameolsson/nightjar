@@ -1,6 +1,6 @@
 // The build loop: one Feature from the Go to a draft pull request, through the Tracker and Code host seams alone.
 import { branchCheck, type BranchCheck } from './branch-check.js';
-import { rankSteps, type Cause } from './cause.js';
+import { rankSteps, stepsOf, type Cause } from './cause.js';
 import type { CheckResult, RunCheck } from './check.js';
 import type {
 	CodeHost,
@@ -59,7 +59,8 @@ import {
 	tripwires,
 	tripwiresSection,
 	withTripwires,
-	type Tripwire
+	type Tripwire,
+	type TripwireCalls
 } from './tripwires.js';
 import type { BaseFailures, BaseRuns } from './base-run.js';
 import type { BaseTurns } from './base-turns.js';
@@ -191,6 +192,7 @@ import {
 } from './evidence.js';
 import type { Failure } from './session.js';
 import { issuesHandedOver, openIssueOf, replyPlaces, type ReplyPlace } from './handed-review.js';
+import { withSteps, type HandedBack } from './handed-draft.js';
 import type { HandBackStep, HandedReview, SteppedTripwire } from './status-shape.js';
 import { lastVerdicts } from './step-standing.js';
 import { NOTES_FOLDER } from './settings.js';
@@ -297,6 +299,7 @@ import {
 	shortCommit,
 	STATE_WORDS,
 	statusNoteText,
+	ticketsOfNote,
 	waitingCommentText,
 	type NoteState,
 	type NoteStep,
@@ -1266,7 +1269,11 @@ async function refuseGo(
 			const at = await open();
 			const { changed } = await at.branchChanges();
 			const since = handed.head === undefined ? [] : await at.filesSince(handed.head);
-			return { changed, since: new Set(since) };
+			return {
+				changed,
+				since: new Set(since),
+				contentAt: (commit, file, side) => at.contentAt(commit, file, side)
+			};
 		}
 	});
 	if (left.length === 0) return null;
@@ -5617,11 +5624,13 @@ class FeatureRun {
 	}
 }
 
-// A draft pull request a revisit pass takes: unengaged, and on a Feature of the person's that holds no Signal (a stray ready counts as none).
+// A draft pull request a revisit pass takes: unengaged, and on a Feature of the person's that holds no Signal (a stray ready counts as none), or, for a Conflict fix alone, one that was handed back.
 export interface RevisitedDraft {
 	readonly draft: NightjarDraft;
 	// the Feature its body's marker names
 	readonly feature: ItemId;
+	// the hand-back the Feature waits on, which a Conflict fix leaves as it was (docs/adr/1601)
+	readonly handedBack?: HandedBack;
 }
 
 // One the Pull-check pass takes: its Pull checks finished, and one red.
@@ -5839,16 +5848,133 @@ async function fixRedDraft(
 	return got;
 }
 
-// Lets go of the Feature of a revisit pass's fix that no hand-back let go of. One a Stop from the Fleet ended waits on the person: it ends on needs a person, the Status note as it was, and owes even a write a Rate limit refuses, as the end of a pause takes working off and no more.
+// A Conflict fix of a draft that was handed back leaves the hand-back as it was (docs/adr/1601). Each entry it writes to the Logbook says so, and a hand-back it writes adds its steps to those that were open, and keeps what the Review left.
+const notedBeside =
+	(note: Note, back: HandedBack): Note =>
+	(entry) => {
+		if (entry.kind === 'handed') {
+			const asked = stillAsked(back, stepsOf(entry));
+			note({ ...entry, to: back.signal, ...asked, whileHandedBack: true });
+		} else note({ ...entry, whileHandedBack: true });
+	};
+
+// What a hand-back asks once a Conflict fix adds `added` to its steps, in the shape the Logbook and status.json record it.
+function stillAsked(back: HandedBack, added: readonly HandBackStep[]) {
+	const steps = withSteps(back.steps, added);
+	return { cause: steps[0]?.cause ?? 'unknown', steps: [...steps], ...back.review };
+}
+
+// The names of the Signals, with the hand-back's own in the place of needs a person, so that the words of how to hand the Feature back name the Signal it carries.
+const signalsBeside = (signals: SignalNames, back: HandedBack | undefined): SignalNames =>
+	back === undefined ? signals : { ...signals, human: signals[back.signal] };
+
+// How a Conflict fix of a draft that was handed back lets go of the Feature when it leaves a new step: no Signal, as the hand-back's was never taken off, so one the person took off stays off and a Go they gave stays on. What the Tracker shows now says the rest: with the Go on, a build comes next and nothing is asked; with the hand-back's Signal off, the comment alone; else the Status note lists every open step too.
+async function letGoBeside(
+	deps: Deps,
+	of: Pick<HandingOver, 'feature' | 'note' | 'session'> & {
+		readonly tree: Pick<Worktree, 'built'>;
+		readonly back: HandedBack;
+		readonly pull: Pull;
+		readonly commit?: string;
+	},
+	o: { readonly ask: Ask; readonly added: readonly HandBackStep[] }
+): Promise<void> {
+	const { tracker } = deps;
+	const { feature, note, back, session, pull } = of;
+	const { id } = feature;
+	const { signals } = await tracker.standing(id);
+	if (signals.includes('go')) {
+		await letGo(deps, feature, { signal: null, note: null }, note);
+		return;
+	}
+	const { open } = back.review;
+	const { cause, steps } = stillAsked(back, o.added);
+	const earlier = back.steps.map((s) => stepName(s, open)).join(', ');
+	const comment = askText(
+		id,
+		{
+			...o.ask,
+			cause: `${o.ask.cause}\n\nWhat the Feature was handed back with before is still open too: ${earlier}.`
+		},
+		session,
+		o.added[0]?.cause ?? cause,
+		tracker.owner
+	);
+	if (!signals.includes(back.signal)) {
+		await letGo(deps, feature, { signal: null, note: null, comment }, note);
+		return;
+	}
+	const written = statusNoteOf(await tracker.comments(id), await tracker.me(), tracker.owner);
+	const read = written === undefined ? null : readStatusNote(written.body, '').current;
+	const listed = written === undefined ? [] : ticketsOfNote(written.body);
+	const asking: Asking = {
+		// the first step gives the note its Cause and its sentence, which stay while it stays first
+		ask:
+			read?.state === 'waiting' && cause === back.steps[0]?.cause
+				? { ...o.ask, sentence: read.sentence }
+				: o.ask,
+		cause,
+		tickets:
+			listed.length > 0
+				? listed
+				: noteTickets(feature, await tracker.tickets(id), await of.tree.built()),
+		session,
+		...(steps.length < 2
+			? {}
+			: {
+					steps: noteStepsOf(steps, {
+						feature: id,
+						pull: pull.url,
+						...(open === undefined ? {} : { open })
+					})
+				}),
+		...(of.commit === undefined ? {} : { commit: of.commit })
+	};
+	await letGo(deps, feature, { signal: null, note: waitingNote(asking), comment }, note);
+}
+
+// Lets go of the Feature of a revisit pass's fix that no hand-back let go of. One a Stop from the Fleet ended waits on the person: it ends on needs a person, the Status note as it was, and owes even a write a Rate limit refuses, as the end of a pause takes working off and no more. One that was handed back (`back`) keeps the Signal it has.
 async function letGoOfRevisit(
 	deps: Deps,
 	setup: Pick<Setup, 'signals' | 'signal'>,
-	of: { readonly feature: Feature; readonly tree: Worktree; readonly note: Note },
+	of: {
+		readonly feature: Feature;
+		readonly tree: Worktree;
+		readonly note: Note;
+		readonly back?: HandedBack;
+		readonly session?: string;
+	},
 	got: RoundEnd<RevisitOutcome<object, object>>
 ): Promise<void> {
-	const { feature, tree, note } = of;
+	const { feature, tree, note, back } = of;
 	if (got.kind === 'stopped' && stoppedFromFleet(setup.signal)) {
-		await letGo(deps, feature, { signal: 'human', note: null }, note, { owesRateLimit: true });
+		const signal = back === undefined ? 'human' : null;
+		await letGo(deps, feature, { signal, note: null }, note, { owesRateLimit: true });
+		return;
+	}
+	if (back !== undefined && got.kind === 'diverged') {
+		const { branch } = tree.at;
+		const { pull, side, secret } = got;
+		const names = signalsBeside(setup.signals, back);
+		const commit = await noteCommit(tree);
+		await letGoBeside(
+			deps,
+			{
+				feature,
+				note,
+				tree,
+				back,
+				pull,
+				session: of.session ?? null,
+				...(commit === undefined ? {} : { commit })
+			},
+			secret === undefined
+				? { ask: branchMovedAsk(names, branch, side), added: [{ cause: 'conflict' }] }
+				: {
+						ask: secretFoundAsk(names, branch, side, secret, pull.url),
+						added: [{ cause: 'secretFound' }]
+					}
+		);
 		return;
 	}
 	await letGo(deps, feature, await revisitLetGo(deps, setup, feature, tree, got), note);
@@ -5938,6 +6064,8 @@ interface HandingOver {
 	readonly session: string | null;
 	// the commit the branch is at as the pass hands it over, which the body's first line and the Status note name
 	readonly head: string;
+	// the hand-back the Feature already waits on, whose steps stay open beside the pass's (docs/adr/1601)
+	readonly back?: HandedBack;
 }
 
 // What a person handed a pull request is told: `why` is what the Logbook and the run say, and `cause` its Cause; `detail` says in plain words what the reason means; the comment pointing at the pull request, and at its `section` when one holds the full report.
@@ -5968,8 +6096,9 @@ async function handOver(
 	// the pull request body as it is to stay, its mark in it
 	body: string
 ): Promise<void> {
-	const { feature, note } = of;
+	const { feature, note, back } = of;
 	const { why, cause, sentence, detail, section, next } = ask;
+	const added = stepsOf(ask);
 	const steps = ask.steps === undefined ? {} : { steps: ask.steps };
 	deps.status.happened({
 		kind: 'needs-info',
@@ -5978,32 +6107,48 @@ async function handOver(
 		why,
 		next,
 		cause,
-		...steps
+		...steps,
+		...(back === undefined ? {} : stillAsked(back, added))
 	});
 	note({ kind: 'handed', to: 'human', why, cause, ...steps });
 	const tickets = await deps.tracker.tickets(feature.id);
+	const bare = withoutConflictsNotice(body);
 	await deps.codeHost.editBody(
 		pull,
 		withYourMove(
-			withEndedLine(
-				withoutConflictsNotice(body),
-				endedLine(of.head, ask.ended ?? asClause(sentence))
-			),
+			// the first line of a draft that was handed back keeps saying why its build ended
+			back === undefined
+				? withEndedLine(bare, endedLine(of.head, ask.ended ?? asClause(sentence)))
+				: bare,
 			ask.left,
-			{ feature: deps.tracker.reference(feature.id).text, signals: setup.signals }
+			{
+				feature: deps.tracker.reference(feature.id).text,
+				signals: signalsBeside(setup.signals, back)
+			}
 		)
 	);
-	const asking: Asking = {
-		ask: {
-			sentence,
-			cause: detail,
-			pull: {
-				url: pull.url,
-				...(section === undefined ? {} : { section }),
-				...(ask.detailOnlyHere === true ? {} : { yourMove: true })
-			},
-			next
+	const asked: Ask = {
+		sentence,
+		cause: detail,
+		pull: {
+			url: pull.url,
+			...(section === undefined ? {} : { section }),
+			...(ask.detailOnlyHere === true ? {} : { yourMove: true })
 		},
+		next
+	};
+	if (back !== undefined) {
+		const tree = { built: () => Promise.resolve(new Set(of.built)) };
+		await letGoBeside(
+			deps,
+			{ feature, note, tree, back, pull, session: of.session, commit: of.head },
+			{ ask: asked, added }
+		);
+		deps.say(`${hash(feature.id)}: its hand-back has one more step, ${why}`);
+		return;
+	}
+	const asking: Asking = {
+		ask: asked,
 		cause,
 		tickets: noteTickets(feature, tickets, of.built),
 		session: of.session,
@@ -6090,7 +6235,7 @@ function handOverConflicts(
 			...said,
 			detail,
 			...(hasConflictFixes(body) ? { section: 'Conflicts' } : {}),
-			next: conflictsStep(setup.signals, of.base),
+			next: conflictsStep(signalsBeside(setup.signals, of.back), of.base),
 			left: { kind: 'conflicts', base: of.base, section: hasConflictFixes(body) },
 			detailOnlyHere: true
 		},
@@ -6144,6 +6289,18 @@ async function revisitTripwires(deps: Deps, setup: Setup, feature: Feature, tree
 	return { found, built };
 }
 
+// Those of `found` that a hand-back does not already ask about: a file with an open Tripwire step, or one a person asked to undo, still waits as it did, whatever a Conflict fix made of its content.
+function newTripwires(
+	found: readonly Tripwire[],
+	back: HandedBack,
+	calls: TripwireCalls
+): readonly Tripwire[] {
+	const kept = new Set(calls.kept.map((k) => k.file));
+	const open = back.steps.flatMap((s) => s.tripwires ?? []).filter((t) => !kept.has(t.file));
+	const asked = new Set([...open.map((t) => t.file), ...calls.undo]);
+	return found.filter((t) => !asked.has(t.file));
+}
+
 // A revisit pass's fix pushed and left Tripwires on the branch: the draft's body gets them, with the Publish mark saying one holds, and the Feature goes to a person with the Cause tripwire, as a build's does.
 async function holdOnTripwires(
 	deps: Deps,
@@ -6168,10 +6325,10 @@ async function holdOnTripwires(
 			ended: tripwireSentence(found.length, 'then'),
 			detail: found.map(tripwireLine).join('\n'),
 			section: 'Tripwires',
-			next: tripwireStep(setup.signals),
+			next: tripwireStep(signalsBeside(setup.signals, of.back)),
 			left: { kind: 'tripwires', tripwires: found }
 		},
-		withTripwires(body, found)
+		withTripwires(body, found, of.back !== undefined)
 	);
 }
 
@@ -6200,7 +6357,7 @@ function leftAlone(deps: Deps, pull: Pull, why: string) {
 async function openRevisit(
 	deps: Deps,
 	setup: Setup,
-	{ draft, feature: id }: RevisitedDraft,
+	{ draft, feature: id, handedBack }: RevisitedDraft,
 	where: Where,
 	base: RevisitBase
 ): Promise<
@@ -6219,7 +6376,8 @@ async function openRevisit(
 		return { kind: 'paused', ...dailyPaused({ why: day, limit: DAILY_LIMIT }, deps, setup) };
 	}
 	const feature = await deps.tracker.feature(id);
-	const note = noteFor(deps.logbook, feature.id, deps.now);
+	const plain = noteFor(deps.logbook, feature.id, deps.now);
+	const note = handedBack === undefined ? plain : notedBeside(plain, handedBack);
 	where.note = note;
 	const signals = signalsOf(deps.tracker, feature.id, note);
 	const tree = await deps.openWorktree(
@@ -6591,8 +6749,9 @@ async function resolveConflicting(
 	conflicting: ConflictingDraft,
 	where: Where
 ): Promise<ConflictFixOutcome> {
-	const { draft } = conflicting;
+	const { draft, handedBack: back } = conflicting;
 	const { pull } = draft;
+	const beside = back === undefined ? {} : { back };
 	const opened = await openRevisit(deps, setup, conflicting, where, pullBase);
 	if (opened.kind !== 'open') return opened;
 	const { feature, note, signals, tree } = opened;
@@ -6605,7 +6764,8 @@ async function resolveConflicting(
 		built: await tree.built(),
 		session,
 		base,
-		head: await tree.head()
+		head: await tree.head(),
+		...beside
 	});
 	// counted from the branch, so neither a new run nor taking needs a person off resets it
 	const used = await tree.conflictFixes();
@@ -6667,7 +6827,14 @@ async function resolveConflicting(
 		);
 		// the merge and the resolution may have added what no Ticket asked for: a Tripwire holds the Feature for a person, here as in a build (docs/adr/0050)
 		const { found, built } = await revisitTripwires(deps, setup, feature, tree);
-		if (found.length === 0) {
+		const calls = calledOnBranch(deps.logbook.read(feature.id) ?? [], tree.at.branch);
+		const fresh = back === undefined ? found : newTripwires(found, back, calls);
+		// the content a person already waits to look at changed under them: the next build takes it as shown
+		noteTripwires(
+			note,
+			found.filter((t) => !fresh.includes(t))
+		);
+		if (fresh.length === 0) {
 			await deps.codeHost.editBody(pull, fixed);
 			await markDraft(deps, pull, feature.id, note);
 		} else {
@@ -6675,17 +6842,26 @@ async function resolveConflicting(
 			await holdOnTripwires(
 				deps,
 				setup,
-				{ feature, note, built, session: last, head: await tree.head() },
+				{ feature, note, built, session: last, head: await tree.head(), ...beside },
 				pull,
-				found,
+				fresh,
 				fixed
 			);
 			return got;
 		}
 	}
-	if (got.kind === 'diverged')
-		branchMovedHappened(deps, feature.id, tree.at.branch, got.side, setup.signals, got.secret);
-	await letGoOfRevisit(deps, setup, { feature, tree, note }, got);
+	if (got.kind === 'diverged') {
+		branchMovedHappened(
+			deps,
+			feature.id,
+			tree.at.branch,
+			got.side,
+			signalsBeside(setup.signals, back),
+			got.secret,
+			back
+		);
+	}
+	await letGoOfRevisit(deps, setup, { feature, tree, note, session: last, ...beside }, got);
 	return got;
 }
 
@@ -7562,8 +7738,11 @@ function branchMovedHappened(
 	branch: string,
 	side: string,
 	signals: SignalNames,
-	secret?: readonly SecretSpot[]
+	secret?: readonly SecretSpot[],
+	// the hand-back the Feature already waits on, whose steps the event keeps (docs/adr/1601)
+	back?: HandedBack
 ): void {
+	const cause: Cause = secret === undefined ? 'conflict' : 'secretFound';
 	deps.status.happened({
 		kind: 'needs-info',
 		feature,
@@ -7576,7 +7755,8 @@ function branchMovedHappened(
 			secret === undefined
 				? pushRejectedStep(signals, side)
 				: secretFoundStep(signals, branch, side),
-		cause: secret === undefined ? 'conflict' : 'secretFound'
+		cause,
+		...(back === undefined ? {} : stillAsked(back, [{ cause }]))
 	});
 }
 
@@ -7599,6 +7779,13 @@ export function secretFoundAsk(
 		next: secretFoundStep(n, branch, side)
 	};
 }
+
+// The same, of a Conflict fix of a draft that was handed back, as one more step of that hand-back.
+const branchMovedAsk = (n: SignalNames, branch: string, side: string): Ask => ({
+	sentence: `Nightjar could not push its Conflict fix: \`${branch}\` moved on the Code host while Nightjar worked, so a person has pushed to it.`,
+	cause: `Nightjar set its own work aside on the local branch \`${side}\`, and put \`${branch}\` back at the Code host's head.`,
+	next: pushRejectedStep(n, side)
+});
 
 // What a Feature is told when a push of its branch is rejected because a person pushed to it, whatever the push followed.
 export function branchMovedComment(n: SignalNames, branch: string, side: string): string {

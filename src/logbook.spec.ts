@@ -376,6 +376,28 @@ describe('the Logbook file', () => {
 		expect(lines.at(-1)).toBe('');
 	});
 
+	it('keeps the mark of an entry a Conflict fix wrote while the Feature was handed back, and reads one it cannot as without it', () => {
+		const root = join(dir, 'app');
+		const entry = {
+			at: started.at,
+			feature: started.feature,
+			kind: 'signal' as const,
+			signal: 'working' as const,
+			on: true
+		};
+		fileLogbook(root).write(entry);
+		fileLogbook(root).write({ ...entry, whileHandedBack: true });
+		appendFileSync(
+			logbookPath(root, '1'),
+			`${JSON.stringify({ ...entry, whileHandedBack: 'yes' })}\n`
+		);
+		expect(fileLogbook(root).read('1')).toEqual([
+			entry,
+			{ ...entry, whileHandedBack: true },
+			entry
+		]);
+	});
+
 	it('keeps the alreadyDone mark of a Ticket built by an empty commit, and reads an entry without it', () => {
 		const root = join(dir, 'app');
 		const logbook = fileLogbook(root);

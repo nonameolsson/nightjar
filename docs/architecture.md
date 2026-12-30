@@ -45,6 +45,7 @@ A stop leaves by one of three ways: a hand-back with a Cause (`src/cause.ts`), a
 - `src/merges.ts` ends a Feature's wait when its pull request merges. ADR 0048.
 - `src/test-merges.ts` says which pull requests conflict with the base and which two clash, by git's test merges alone. It changes no ref, index or file of the repo, so it is safe under a build running there.
 - `src/merge-order.ts` works out the Merge order from those test merges and the Code host's word, and whose turn it is for a Conflict fix. It reads no file and runs no git. `src/queue.ts` gives it the pull requests in line. ADR 0079.
+- `src/handed-draft.ts` reads from a Feature's Logbook whether a Conflict fix may run on its draft while it is handed back, and what that hand-back asks. The fix leaves the hand-back as it was. ADR 1601.
 - `src/run-lock.ts` keeps one building run per person on the machine. Commands that build nothing never take it. ADR 0022.
 - `src/repos.ts` holds each repo a run builds in, with that repo's own `factory.json`. `src/repo-line.ts` reads which repo a Feature names, and `src/repo-record.ts` lists the repos for the Fleet. ADR 0022, ADR 0026.
 - `src/ports.ts` reserves a block of ports for each piece of work, so two Slots never share one.

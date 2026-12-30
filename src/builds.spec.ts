@@ -227,6 +227,26 @@ describe('the Builds of a repo', () => {
 		expect(got[1]?.conflictFix).toEqual({ gaveUp: true, conflicting: ['src/a.ts'] });
 	});
 
+	it('keeps every open step on a Conflict fix that gave up while the Feature was handed back (docs/adr/1601)', () => {
+		const review = { cause: 'review' as const };
+		started('1', 0);
+		log('1', 12, { kind: 'handed', to: 'human', why: 'w', cause: 'review', steps: [review] });
+		const beside = { whileHandedBack: true, session: 'c1' };
+		session('1', 60, 'conflicts', { id: 'c1', usd: 1, took: 2 });
+		log(
+			'1',
+			61,
+			{ kind: 'conflictFix', round: 1, rounds: 6, conflicting: ['src/a.ts'], end: 'gaveUp' },
+			beside
+		);
+		const steps = [review, { cause: 'conflict' as const }];
+		log('1', 62, { kind: 'handed', to: 'human', why: 'w', cause: 'review', steps }, beside);
+		expect(of('1')).toMatchObject([
+			{ kind: 'build', handBackSteps: [review] },
+			{ kind: 'conflictFix', state: 'handedBack', handBackSteps: steps }
+		]);
+	});
+
 	it('marks a Build that failed on a Passing fault, as its fault entry says, and no other', () => {
 		started('2', 0);
 		log('2', 12, {

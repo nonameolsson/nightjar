@@ -71,7 +71,7 @@ Do them in that order, with **Give the Go** last. While a Review question or a T
 The drawer counts only the steps you must do. It says two other things under **Give the Go**, as Nightjar can do them:
 
 - **Open issues that a Session can fix.** The next build fixes them, then the Review runs again.
-- **A merge conflict**, where a [Conflict fix](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in) may take it. If the build leaves nothing for you, [`nightjar --watch`](reference/cli.md#nightjar-build) resolves the conflict when the draft's turn comes.
+- **A merge conflict**, where a [Conflict fix](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in) may take it. [`nightjar --watch`](reference/cli.md#nightjar-build) resolves the conflict when the draft's turn comes, which can be while the Feature still waits on you.
 
 The conflict is still a step of yours when [`conflicts.enabled`](reference/factory-json.md#conflictsenabled) is off, when a person has engaged with the pull request, or when a Conflict fix gave up on it.
 

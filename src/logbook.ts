@@ -480,6 +480,8 @@ export type Decision = z.infer<typeof DecisionSchema>;
 export interface Place {
 	readonly ticket?: ItemId;
 	readonly session?: string;
+	// written by a Conflict fix of a draft whose Feature was handed back (docs/adr/1601), so it is no end of that hand-back
+	readonly whileHandedBack?: true;
 }
 
 // One line of a Feature's Logbook file.
@@ -491,7 +493,8 @@ const EntrySchema = DecisionSchema.and(
 		// a number in a hand-written line
 		feature: z.union([z.string(), z.int()]).transform(String),
 		ticket: z.union([z.string(), z.int()]).transform(String).optional(),
-		session: z.string().optional()
+		session: z.string().optional(),
+		whileHandedBack: z.literal(true).optional().catch(undefined)
 	})
 );
 

@@ -67,6 +67,8 @@ Your base branch moves on while a draft waits. Another pull request changes the 
 
 So after a merge you may wait for one fix before the next draft is ready. A pull request you published or commented on counts in the order too. A Feature that waits on you, or that is being built, does not.
 
+**A draft that waits on you gets one too.** Its turn comes last: when no draft in the order merges cleanly or can be fixed. That holds for a Feature handed back for its Review, a Tripwire, a question, a waiting Ticket or red Pull checks. The hand-back stays as it was, with the same steps for you.
+
 Nightjar merges your base branch into the Feature's branch. A fresh Session resolves the conflicts the merge leaves, given the Feature's spec and the base's new commits. Your check runs, with its fix rounds, and Nightjar pushes one merge commit.
 
 It never rebases. A rebase would rewrite the commits you may have read, and the trailers that tell Nightjar which Tickets it built. A branch that is only behind its base, with no conflict, gets no Conflict fix.
@@ -75,6 +77,8 @@ The Feature comes back to you, with needs a person and the Cause Merge conflict,
 
 - **A Conflict fix did not work**: Nightjar could not resolve the conflicts with the check green.
 - **The draft conflicts again after its last Conflict fix.** [`conflicts.fixRounds`](../reference/factory-json.md#conflictsfixrounds) says how many may work before that.
+
+On a Feature that already waits on you, Merge conflict is one more step. The earlier steps stay open.
 
 Its caps are in [Limits](../limits.md#every-limit-its-default-and-its-key).
 
@@ -88,6 +92,20 @@ Its caps are in [Limits](../limits.md#every-limit-its-default-and-its-key).
 - It starts a fresh Session, not the one of the latest commit: that one knows nothing of the base's changes, which are what the conflicts are about.
 
 Why it was built this way: [ADR 0011](../../adr/0011-nightjar-merges-the-base-into-its-own-conflicting-draft.md).
+
+</details>
+
+<details>
+<summary>What a Conflict fix does on a Feature that waits on you</summary>
+
+- **Your moves win.** The Signal stays on during the fix. Take it off or give the Go meanwhile, and that stands when the fix ends.
+- **The fix does none of your steps.** A file you have to look at may change in the merge. That does not count as your change, so a Go is still refused while the step is open.
+- **It counts only when every step does.** A Feature handed back for its Review and a failed check together gets no Conflict fix.
+- **These are left alone:** a Feature handed back for any other Cause, such as a merge conflict, a failed check or a secret found. So is one you stopped or took over, and one with no hand-back in this machine's Logbook.
+- **Two such drafts** are fixed one after the other, by the Merge order's rules. Neither waits for the other to be merged.
+- [`nightjar doctor`](../reference/cli.md#nightjar-doctor) says which one is next, and why each other one waits or is left alone.
+
+Why the hand-back stays: [ADR 1601](../../adr/1601-a-handed-back-draft-gets-its-conflict-fix-and-keeps-its-hand-back.md).
 
 </details>
 

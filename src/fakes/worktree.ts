@@ -62,6 +62,9 @@ interface Commit {
 	readonly deletes?: ReadonlySet<string>;
 }
 
+// A text's content id: the model has no blobs, so it is a hash of the text.
+const idOf = (text: string) => createHash('sha1').update(text).digest('hex');
+
 // A merge begun and not yet committed: the base commits it takes in, up to this many.
 interface PendingMerge {
 	readonly upTo: number;
@@ -757,6 +760,19 @@ class MemoryWorktree implements Worktree {
 		return onBase;
 	}
 
+	// The file as the first `commit` commits left it, over the base they hold, as a hash of its text.
+	contentAt = (commit: string, file: string, side?: 'before') => {
+		const upTo = commit === 'HEAD' ? this.folder.commits.length : Number(commit);
+		const commits = this.folder.commits.slice(0, side === undefined ? upTo : upTo - 1);
+		const held = Math.max(this.folder.forkedAt ?? 0, ...commits.map((c) => c.mergedBase ?? 0));
+		let text = this.onBase(held).get(file);
+		for (const c of commits) {
+			if (c.deletes?.has(file) === true) text = undefined;
+			text = c.files.get(file) ?? text;
+		}
+		return Promise.resolve(text === undefined ? null : idOf(text));
+	};
+
 	// Each file the branch's commits write, with a hash of its latest text as its content id, and each line of that text its base's text of the file lacks, numbered where it stands; a file a later commit put back as the base has it, or deleted where the base lacks it, is no change, and nor is one that stands as the base has it now.
 	branchChanges = (): Promise<BranchChanges> => {
 		const onBase = this.onBase();
@@ -771,12 +787,7 @@ class MemoryWorktree implements Worktree {
 		const baseNow = new Map(this.base.slice(0, this.seen).flatMap((c) => [...c]));
 		const files = [...latest.keys()].filter((f) => baseNow.get(f) !== latest.get(f)).sort();
 		return Promise.resolve({
-			changed: files.map((file) => ({
-				file,
-				content: createHash('sha1')
-					.update(latest.get(file) ?? '')
-					.digest('hex')
-			})),
+			changed: files.map((file) => ({ file, content: idOf(latest.get(file) ?? '') })),
 			added: files.flatMap((file) => {
 				const before = new Set((onBase.get(file) ?? '').split('\n'));
 				return (latest.get(file) ?? '')

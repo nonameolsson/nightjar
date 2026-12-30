@@ -252,11 +252,18 @@ function piecesOf(entries: readonly LogbookEntry[], lines: readonly Spent[]): Pi
 				last.entries.push(e);
 			// a fix round that faulted in its Session writes no entry of its own
 			else fixRound(faultFix, e);
-		} else if (open === null && e.kind === 'handed' && e.cause === 'tripwire') {
-			// a fix that pushed and then handed the Feature over for the Tripwires its push left: the hand-back is how the round ended, and its steps are what the page takes a Keep or Undo on
+		} else if (
+			open === null &&
+			e.kind === 'handed' &&
+			(e.cause === 'tripwire' || e.whileHandedBack === true)
+		) {
+			// a fix that pushed and then handed the Feature over for the Tripwires its push left: the hand-back is how the round ended, and its steps are what the page takes a Keep or Undo on. One made while the Feature was handed back keeps its hand-back however it ended, as that holds the earlier steps too (docs/adr/1601)
 			const last = pieces.at(-1);
 			const fix = last?.opener;
-			if ((fix?.kind === 'pullFix' || fix?.kind === 'conflictFix') && fix.end === 'pushed')
+			if (
+				(fix?.kind === 'pullFix' || fix?.kind === 'conflictFix') &&
+				(fix.end === 'pushed' || e.whileHandedBack === true)
+			)
 				last?.entries.push(e);
 		} else if (open !== null) {
 			if (e.kind === 'pullOpened') {

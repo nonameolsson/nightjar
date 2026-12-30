@@ -106,6 +106,7 @@ import {
 	stoppedStep,
 	ticketStep
 } from './next-step.js';
+import { handedDraftOf } from './handed-draft.js';
 import { FLEET_STOP } from './stop-request.js';
 import { pauseWords } from './limit.js';
 import { readStatusNote, STATE_WORDS, statusNoteText, untilText } from './status-note.js';
@@ -9382,6 +9383,254 @@ describe('the Conflict fix in --watch', () => {
 		expect(asked?.sessionId).not.toBe('session-2');
 		// a Feature on no Workflow gives the Session no Workflow defaults
 		expect(asked).not.toHaveProperty('workflowDefaults');
+	});
+
+	describe('of a draft that was handed back (docs/adr/1601)', () => {
+		const CHOICES = [
+			{ letter: 'A', label: 'Keep it', consequence: 'Nothing changes.', recommended: true },
+			{ letter: 'B', label: 'Delete it', consequence: 'It goes.', recommended: false }
+		];
+		const blocked = (req: { readonly sessionId: string }) =>
+			({
+				kind: 'blocked',
+				blocker: 'Both sides renamed it.',
+				sessionId: req.sessionId,
+				costUsd: 1
+			}) as const;
+
+		// Feature 1 handed back for its Review's question and a Tripwire on package.json, then in conflict with the base over README.md and package.json, the files the two steps are about
+		async function handedBack(over: Partial<Setup> = {}) {
+			const world = touching({
+				'package.json': '{"scripts":{"check":"true"}}\n',
+				'README.md': 'ours\n'
+			});
+			const approve = world.reviewAgent;
+			world.reviewAgent = (req) =>
+				reviewed(req, 'changes', [
+					{ file: 'README.md', problem: 'Keep or delete it?', fix: 'person', choices: CHOICES }
+				]);
+			const pull = await conflictingDraft(world, over);
+			await world.tracker.removeSignal('10', 'go');
+			world.reviewAgent = approve;
+			const conflicts = (n: number) => {
+				world.trees.moveBase('main', 'README.md', `theirs ${String(n)}\n`);
+				world.trees.moveBase('main', 'package.json', `{"theirs":${String(n)}}\n`);
+				world.host.setConflict(pull, 'yes');
+			};
+			conflicts(1);
+			const run = (o: Parameters<typeof watch>[1] = {}, build?: QueueDeps['build']) => {
+				const queued = { ...watch(world, { setup: over, ...o }), logbook: world.logbook };
+				return queue(build === undefined ? queued : { ...queued, build }, false);
+			};
+			const { conflictsAgent } = world;
+			// `act` happens while the fix runs, which then ends as `end` says
+			const during = (act: () => unknown, end: World['conflictsAgent'] = conflictsAgent) => {
+				world.conflictsAgent = (req) => {
+					act();
+					return end(req);
+				};
+			};
+			const note = () => world.tracker.note('1') ?? '';
+			const boxes = () =>
+				[...note().matchAll(/^\d+\. [☐☑].*<!-- nightjar:step (\w+) -->$/gm)].map((m) => m[1]);
+			const yourMove = () =>
+				body(world)
+					.split('\n')
+					.filter((l) => l.startsWith('>'));
+			const stands = () => ({
+				signals: [...world.tracker.signalsOf('1')],
+				note: note(),
+				said: world.tracker.said('1').length,
+				yourMove: yourMove(),
+				first: body(world).split('\n')[0],
+				back: handedDraftOf(world.logbook.read('1') ?? [])
+			});
+			return { world, pull, conflicts, run, during, note, boxes, yourMove, stands };
+		}
+
+		it('leaves the Signal, the Cause, the open steps, the Status note and Your move as they were after a fix that worked', async () => {
+			const { world, during, run, stands } = await handedBack();
+			const before = stands();
+			expect(before.signals).toEqual(['human']);
+			expect(before.back).toMatchObject({
+				kind: 'fixable',
+				back: { steps: [{ cause: 'review' }, { cause: 'tripwire' }] }
+			});
+			const seen: string[][] = [];
+			during(() => seen.push([...world.tracker.signalsOf('1')].sort()));
+
+			await run();
+
+			expect(pushesOf(world)).toBe(2);
+			expect(seen).toEqual([['human', 'working']]);
+			expect(stands()).toEqual(before);
+			expect(record(world)).toContain('### Conflict fix 1: fixed');
+			expect(loggedOf(world, 'conflictFix')).toMatchObject([
+				{ end: 'pushed', whileHandedBack: true }
+			]);
+			expect(loggedOf(world, 'handed')).toHaveLength(1);
+		});
+
+		it('gets another when it conflicts again, up to its fixRounds, then adds Merge conflict to its steps', async () => {
+			const limits = { ...LIMITS, ...conflictFixLimits({ fixRounds: 2 }) };
+			const { world, conflicts, run, boxes } = await handedBack({ limits });
+			await run();
+			conflicts(2);
+			await run();
+			expect(loggedOf(world, 'conflictFix').map((e) => e.end)).toEqual(['pushed', 'pushed']);
+
+			conflicts(3);
+			await run();
+			expect(loggedOf(world, 'conflictFix')).toHaveLength(2);
+			expect(boxes()).toEqual(['review', 'tripwire', 'conflict']);
+			expect(world.tracker.signalsOf('1')).toEqual(['human']);
+		});
+
+		it.each([
+			['paused', { kind: 'paused', why: 'the limit' }],
+			['stopped', { kind: 'aborted' }]
+		] as const)('keeps its hand-back after a fix that %s', async (_end, end) => {
+			const { world, during, run, stands } = await handedBack();
+			const before = stands();
+			during(
+				() => undefined,
+				(req) => ({ ...end, sessionId: req.sessionId, costUsd: 1 })
+			);
+			await run();
+			expect(pushesOf(world)).toBe(1);
+			expect(stands()).toEqual(before);
+		});
+
+		it('keeps its hand-back after a Stop from the Fleet and after a push that faulted', async () => {
+			const fleet = await handedBack();
+			const before = fleet.stands();
+			const slot = new AbortController();
+			slot.abort(FLEET_STOP);
+			fleet.during(
+				() => undefined,
+				(req) => ({ kind: 'aborted', sessionId: req.sessionId, costUsd: 1 })
+			);
+			await fleet.run({ setup: { signal: slot.signal } });
+			expect(fleet.stands()).toEqual(before);
+
+			const faulted = await handedBack();
+			const stood = faulted.stands();
+			faulted.world.host.push = () => Promise.reject(new Error('HTTP 500'));
+			await faulted.run();
+			expect(loggedOf(faulted.world, 'conflictFix')).toMatchObject([{ end: 'faulted' }]);
+			expect(faulted.stands()).toEqual(stood);
+		});
+
+		it('adds Merge conflict to the open steps when the fix gives up, and says so in a comment', async () => {
+			const { world, during, run, stands, boxes, note, yourMove } = await handedBack();
+			const before = stands();
+			during(() => undefined, blocked);
+			await run();
+
+			expect(world.tracker.signalsOf('1')).toEqual(['human']);
+			expect(boxes()).toEqual(['review', 'tripwire', 'conflict']);
+			expect(note()).toContain('**Cause**: Review not satisfied');
+			expect(readStatusNote(note(), '').current?.sentence).toBe(
+				readStatusNote(before.note, '').current?.sentence
+			);
+			expect(loggedOf(world, 'handed').at(-1)).toMatchObject({
+				cause: 'review',
+				to: 'human',
+				steps: [{ cause: 'review' }, { cause: 'tripwire' }, { cause: 'conflict' }],
+				open: [{ text: 'Keep or delete it?' }]
+			});
+			expect(world.tracker.said('1')).toHaveLength(before.said + 1);
+			expect(lastSaid(world)).toContain('Conflict fix 1 gave up');
+			expect(lastSaid(world)).toContain('is still open too: Pick a Choice, Keep or undo');
+			// each line the box had is there, with one more
+			const lines = before.yourMove.filter((l) => l.startsWith('> - '));
+			expect(yourMove()).toEqual(expect.arrayContaining(lines));
+			expect(yourMove().filter((l) => l.startsWith('> - '))).toHaveLength(lines.length + 1);
+			expect(body(world).split('\n')[0]).toBe(before.first);
+			// Merge conflict is no step a Conflict fix runs beside
+			await run();
+			expect(loggedOf(world, 'conflictFix')).toHaveLength(1);
+		});
+
+		it('adds the Tripwire its own fix sets off to the step that waits', async () => {
+			const { world, during, run, boxes } = await handedBack();
+			during(() => {
+				world.trees.write(tree(), '.github/workflows/check.yml', 'on: push\n');
+			});
+			await run();
+			expect(boxes()).toEqual(['review', 'tripwire']);
+			expect(
+				loggedOf(world, 'handed')
+					.at(-1)
+					?.steps?.[1]?.tripwires?.map((t) => t.file)
+			).toEqual(['package.json', '.github/workflows/check.yml']);
+			const listed = body(world).slice(body(world).indexOf('## Tripwires'));
+			expect(listed).toContain('- `package.json`');
+			expect(listed).toContain('- `.github/workflows/check.yml`');
+		});
+
+		it('adds Merge conflict when a person pushed to the branch first', async () => {
+			const { world, pull, during, run, boxes } = await handedBack();
+			during(() => {
+				world.host.pushedByPerson(pull);
+			});
+			await run();
+			expect(boxes()).toEqual(['review', 'tripwire', 'conflict']);
+			expect(world.tracker.signalsOf('1')).toEqual(['human']);
+			expect(lastSaid(world)).toContain('moved on the Code host');
+		});
+
+		describe.each([
+			['worked', undefined],
+			['gave up', blocked]
+		] as const)('when the person acts while a fix runs that %s', (_what, end) => {
+			it('leaves on the Go they gave', async () => {
+				const { world, during, run, stands } = await handedBack();
+				const before = stands();
+				during(() => void world.tracker.addSignal('1', 'go'), end);
+				// what the Feature carries as the next build would take it
+				const atBuild: string[][] = [];
+				await run({}, async ({ id }) => {
+					atBuild.push([...world.tracker.signalsOf(id)].sort());
+					await world.tracker.removeSignal(id, 'go');
+					return { kind: 'nothing', waiting: [] };
+				});
+				expect(loggedOf(world, 'conflictFix')).toHaveLength(1);
+				expect(atBuild).toEqual([['go', 'human']]);
+				expect(stands().note).toBe(before.note);
+				expect(stands().said).toBe(before.said);
+			});
+
+			it('puts no Signal back that they took off', async () => {
+				const { world, during, run, stands } = await handedBack();
+				const before = stands();
+				during(() => void world.tracker.removeSignal('1', 'human'), end);
+				await run();
+				expect(loggedOf(world, 'conflictFix')).toHaveLength(1);
+				expect(world.tracker.signalsOf('1')).toEqual([]);
+				expect(stands().note).toBe(before.note);
+			});
+		});
+
+		it('still refuses a Go while the two steps are open, though the fix changed both files, and takes it once a person changed them', async () => {
+			const { world, run } = await handedBack();
+			await run();
+			const go = async () => {
+				await world.tracker.addSignal('1', 'go');
+				await buildFeature(deps(world), setup(world), '1');
+			};
+			await go();
+			expect(loggedOf(world, 'goRefused')).toMatchObject([
+				{ steps: ['Pick a Choice', 'Keep or undo `package.json`'] }
+			]);
+			expect(loggedOf(world, 'buildStarted').filter((e) => e.feature === '1')).toHaveLength(1);
+
+			world.trees.commitAsPerson(tree(), 'Say it another way', 'README.md');
+			world.trees.commitAsPerson(tree(), 'Put the check back', 'package.json');
+			await go();
+			expect(loggedOf(world, 'goRefused')).toHaveLength(1);
+			expect(loggedOf(world, 'buildStarted').filter((e) => e.feature === '1')).toHaveLength(2);
+		});
 	});
 
 	it('starts no Session and pushes nothing while another built draft is clean, and resolves the conflicts once that one is merged', async () => {

@@ -1107,7 +1107,7 @@ The most minutes one Pull-check fix round may run, its check's fix rounds too; 3
 
 Type: `object`
 
-The pass over Nightjar's own draft pull requests that conflict with their base: it merges the base in and resolves the conflicts until a person engages with the pull request. In each repo it takes one draft at a time, in the Merge order, and none while an open pull request of Nightjar's merges cleanly. Never a rebase, and a draft only behind its base is left alone
+The pass over Nightjar's own draft pull requests that conflict with their base: it merges the base in and resolves the conflicts until a person engages with the pull request. In each repo it takes one draft at a time, in the Merge order, and none while an open pull request of Nightjar's merges cleanly. A draft that was handed back for its Review, a Tripwire, a question or red Pull checks comes after those, and its hand-back stays. Never a rebase, and a draft only behind its base is left alone
 
 More in [A Conflict fix: Nightjar merges your base in](../learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in), in Talk back on the draft.
 
