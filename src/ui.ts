@@ -5104,14 +5104,14 @@ function placedFeatures(
 	return { lists, all: withSettled(root, home, code, all) };
 }
 
-// The replies the page posted on a Feature's Open issues that still answer its last hand-back
+// The replies the page posted on a Feature's Open issues that still answer its last hand-back. One a Conflict fix wrote while the Feature was handed back holds the same Review's issues, so the answers before it stand (docs/adr/1601).
 const repliesNow = (root: string, id: string) =>
 	sentReplies(
 		root,
 		id,
 		() =>
 			(fileLogbook(root).read(id) ?? []).findLast(
-				(e) => e.kind === 'handed' && e.ticket === undefined
+				(e) => e.kind === 'handed' && e.ticket === undefined && e.whileHandedBack !== true
 			)?.at
 	);
 

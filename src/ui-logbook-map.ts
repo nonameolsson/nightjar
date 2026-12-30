@@ -1,7 +1,7 @@
 // The run view of a Feature's Logbook page: the parts of its build left to right as a map (its start, each Ticket, the Steps, the Review and its rounds, the draft pull request and the fixes after it), each with how it stands, its Sessions and what they cost; a table of the same; and the entries of the part a person picks, under the map. Beside it on the page's Details tab: the Feature's Builds, and what the Feature is and what it cost. The page's tabs are src/ui-logbook-tabs.ts.
 import { resumes } from './build-cost.js';
 import type { BuildKind, BuildState, FoldedBuild, LatestBuild } from './builds.js';
-import { causeWords, type HandBackStep } from './cause.js';
+import { causeWords, stepsOf, type HandBackStep } from './cause.js';
 import {
 	sessionsOfItems,
 	type LoggedSession,
@@ -44,6 +44,7 @@ import {
 	isPicked,
 	picksAreEnough,
 	stepStands,
+	tripKey,
 	type CallMade,
 	type Settled,
 	type StepState
@@ -1344,13 +1345,21 @@ export function callHtml(file: string, go: GoAction): Html {
 	return html`<div class="lb-calls" role="group" aria-label="${escape(`Your call on ${file}`)}">${button('keep', 'Keep this change')} ${button('undo', 'Undo it')}</div>${said}`;
 }
 
-// The latest call a person made on each file of the hand-back the page shows, from the Feature's Logbook entries (oldest first): those after its last `buildStarted`, as a call made before the build that handed it back was settled by that build. A fix after the draft that hands the Feature back again starts no build: the file it names has changed since a Keep, so that Keep is over, while an Undo still waits for the next build.
+// The latest call a person made on each file of the hand-back the page shows, from the Feature's Logbook entries (oldest first): those after its last `buildStarted`, as a call made before the build that handed it back was settled by that build. A fix after the draft that hands the Feature back again starts no build: the file it names has changed since a Keep, so that Keep is over, while an Undo still waits for the next build. A hand-back a Conflict fix wrote while the Feature was handed back (docs/adr/1601) lists the earlier steps too, so it ends only the calls on the files whose content it asks about for the first time (`foldHanded`, src/step-ticks.ts, on the same rule).
 export function callsOf(entries: readonly LogbookEntry[]): ReadonlyMap<string, CallMade> {
 	const calls = new Map<string, CallMade>();
+	let asked = new Set<string>();
 	for (const e of entries) {
 		if (e.kind === 'buildStarted') calls.clear();
 		else if (e.kind === 'handed' && e.ticket === undefined) {
-			for (const [file, made] of calls) if (made.call === 'keep') calls.delete(file);
+			const tripped = stepsOf(e).flatMap((s) => s.tripwires ?? []);
+			if (e.whileHandedBack === true) {
+				for (const t of tripped) if (!asked.has(tripKey(t))) calls.delete(t.file);
+			} else {
+				for (const [file, made] of calls) if (made.call === 'keep') calls.delete(file);
+				asked = new Set();
+			}
+			for (const t of tripped) asked.add(tripKey(t));
 		} else if (e.kind === 'tripwireCall') calls.set(e.file, { call: e.call, by: e.by, at: e.at });
 	}
 	return calls;

@@ -30,7 +30,8 @@ import { FakeTracker } from './fakes/tracker.js';
 import { styleOf } from './fakes/page-style.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import { StatusFile, type Building } from './status.js';
-import type { HandBack, Status } from './status-shape.js';
+import type { HandBack, OpenIssue, Status } from './status-shape.js';
+import { answerKey } from './step-state.js';
 import { statusNoteText } from './status-note.js';
 import { noteStepsOf } from './step-ticks.js';
 import { readFactory } from './status-reader.js';
@@ -2239,6 +2240,42 @@ describe('nightjar ui board', () => {
 				expect(shown).not.toContain('go-held');
 				expect(shown).toContain('aria-label="Give the Go on GitHub: #4"');
 			}
+		});
+
+		it('keeps an answer in words once a Conflict fix beside the hand-back gave up, and asks again after a new Review (docs/adr/1601)', () => {
+			const issue: OpenIssue = { text: 'Say why the spec stays', fix: 'person' };
+			const later = (minutes: number) => new Date(at.getTime() + minutes * 60_000).toISOString();
+			const handedAt = (minutes: number, whileHandedBack?: true) => {
+				fileLogbook(root).write({
+					at: later(minutes),
+					feature: '4',
+					kind: 'handed',
+					to: 'human',
+					why: 'its Review left issues for a person to settle',
+					cause: 'review',
+					steps: [{ cause: 'review', issues: [0] }],
+					open: [issue],
+					...(whileHandedBack === undefined ? {} : { whileHandedBack })
+				});
+			};
+			const steps = [{ cause: 'review' as const, issues: [0] }, { cause: 'conflict' as const }];
+			const reviewStep = () =>
+				/<li data-step="(\w+)">/.exec(
+					drawn({ open: [issue], steps }).split('<div data-drawer="4">')[1] ?? ''
+				)?.[1];
+			handedAt(0);
+			expect(reviewStep()).toBe('todo');
+			recordSent(root, '4', answerKey(issue), {
+				said: 'It is quick.',
+				letter: '',
+				note: 'It is quick.',
+				at: later(1)
+			});
+			expect(reviewStep()).toBe('done');
+			handedAt(2, true);
+			expect(reviewStep()).toBe('done');
+			handedAt(3);
+			expect(reviewStep()).toBe('todo');
 		});
 
 		it('holds no Go for a Feature of another repo, whose picks and calls the page neither takes nor reads', () => {

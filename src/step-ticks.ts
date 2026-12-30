@@ -4,7 +4,7 @@ import type { LogbookEntry } from './logbook.js';
 import { tickedNote, tickedSteps, type NoteStep } from './status-note.js';
 import type { HandBackStep, OpenIssue, SteppedTripwire } from './status-shape.js';
 import type { ChangedFile } from './tripwires.js';
-import { isPicked } from './step-state.js';
+import { isPicked, tripKey } from './step-state.js';
 import { personsOf, stepFiles, stepIssues, stepName, stepWhy } from './step-words.js';
 import { statusNoteOf, type ItemId, type Tracker } from './tracker.js';
 import { fileDiffHref } from './ui-links.js';
@@ -70,9 +70,6 @@ interface Handed {
 	// the commit the hand-back left the branch at, when it recorded what its Review left
 	readonly head?: string;
 }
-
-// A Tripwire by its file and the content a person is asked about
-const tripKey = (t: SteppedTripwire) => `${t.file}\n${String(t.content)}`;
 
 // A Feature's last hand-back, null for none, and the files a person has called on since its build started (`callsOf`, src/ui-logbook-map.ts, on the same rule). `fixes` are the commits the Conflict fixes made while it was handed back (docs/adr/1601), oldest first, and `after` how many of them were there when a Tripwire joined its steps, none for one the build found.
 function foldHanded(entries: readonly LogbookEntry[]) {

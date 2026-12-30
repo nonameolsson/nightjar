@@ -1815,6 +1815,52 @@ describe('the run card', () => {
 			expect(callsOf([entry('keep', 'package.json'), { ...again, ticket: '2' }]).size).toBe(1);
 		});
 
+		it('keeps each call when a Conflict fix beside the hand-back adds a step, but on a file it trips anew (docs/adr/1601)', () => {
+			const at = '2026-01-02T09:00:00.000Z';
+			const keep = (file: string): LogbookEntry => ({
+				kind: 'tripwireCall',
+				file,
+				content: 'blob-1',
+				call: 'keep',
+				by: 'ann',
+				at,
+				feature: '1'
+			});
+			const handedWith = (content: string, cause: 'review' | 'conflict'): LogbookEntry => ({
+				kind: 'handed',
+				to: 'human',
+				why: 'w',
+				steps: [
+					{ cause },
+					{
+						cause: 'tripwire',
+						tripwires: [
+							{ file: 'package.json', content },
+							{ file: 'factory.json', content: 'blob-1' }
+						]
+					}
+				],
+				at,
+				feature: '1'
+			});
+			const before = [
+				handedWith('blob-1', 'review'),
+				keep('package.json'),
+				keep('factory.json')
+			] as const;
+			const beside = (content: string): LogbookEntry => ({
+				...handedWith(content, 'conflict'),
+				whileHandedBack: true
+			});
+			const gaveUp = [...before, beside('blob-1')];
+			expect([...callsOf(gaveUp).keys()]).toEqual(['package.json', 'factory.json']);
+			const trippedAnew = [...before, beside('blob-2')];
+			expect([...callsOf(trippedAnew).keys()]).toEqual(['factory.json']);
+			// a call on what the fix left stands through the next one
+			const calledAgain = [...trippedAnew, keep('package.json'), beside('blob-2')];
+			expect([...callsOf(calledAgain).keys()]).toEqual(['factory.json', 'package.json']);
+		});
+
 		it('says why a step on Blocking Features waits, as it asks no question', () => {
 			const line = settleHtml({
 				...latest('handedBack', 'its branch trips 1 Tripwire'),
