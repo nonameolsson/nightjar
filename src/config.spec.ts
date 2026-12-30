@@ -1009,6 +1009,11 @@ describe('a key this Nightjar does not know', () => {
 		]);
 	});
 
+	it('does not take parallelChecks, which is the person’s own to set', () => {
+		write({ ...VALID, parallelChecks: 3 });
+		expect(refusal()).toContain('factory.json: Unrecognized key: "parallelChecks"');
+	});
+
 	it('names the version it is handed', () => {
 		write({ ...VALID, later: true });
 		expect(() => loadConfig(root, '1.2.3')).toThrow(/may need a newer Nightjar than 1\.2\.3;/);

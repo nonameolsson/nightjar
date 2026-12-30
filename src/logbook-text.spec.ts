@@ -273,6 +273,14 @@ describe('decisionText', () => {
 				'Check: could not run, took 0m 02s'
 			],
 			[
+				{ kind: 'check', run: 'work', end: 'green', durationMs: 401_000, waitedMs: 780_000 },
+				'Check: green, took 6m 41s, after waiting 13m 00s for a Turn'
+			],
+			[
+				{ kind: 'check', run: 'work', end: 'green', durationMs: 401_000, waitedMs: 0 },
+				'Check: green, took 6m 41s'
+			],
+			[
 				{
 					kind: 'check',
 					run: 'work',

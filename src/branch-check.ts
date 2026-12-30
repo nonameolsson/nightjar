@@ -1,11 +1,13 @@
-// The one place that runs the repo's check on a Feature's branch: after a piece of work and in its fix rounds, again after `setup` ran again, as a Flake re-run, on a Conflict fix's clean merge, and on a guarded file put back. Each one leaves a `check` entry in the Feature's Logbook: what it was, how it ended and how long it took, or why it was skipped. A build makes one of these, and so does each pass over an open draft, so what it remembers of the last green check goes with them (docs/adr/0070). The Base run, the Proof run and the Verifier's specs run on another commit or command, and `nightjar init` on no branch, so none of them goes through it.
+// The one place that runs the repo's check on a Feature's branch: after a piece of work and in its fix rounds, again after `setup` ran again, as a Flake re-run, on a Conflict fix's clean merge, and on a guarded file put back. Each one leaves a `check` entry in the Feature's Logbook: what it was, how it ended, how long it took and how long it waited for its Turn, or why it was skipped. A build makes one of these, and so does each pass over an open draft, so what it remembers of the last green check goes with them (docs/adr/0070). The Base run, the Proof run and the Verifier's specs run on another commit or command, and `nightjar init` on no branch, so none of them goes through it.
 import type { Deps, Setup } from './build.js';
+import { inTurn, waitClock, type TellWait } from './check-wait.js';
 import type { CheckResult } from './check.js';
 import { envOf } from './coding-agent.js';
 import type { Decision, Note } from './logbook.js';
 import type { GreenCheck } from './prompt.js';
 import { checkEnv } from './ticket-check.js';
 import type { ItemId } from './tracker.js';
+import { LeftLine } from './turns.js';
 import type { Worktree } from './worktree.js';
 
 type CheckEntry = Extract<Decision, { kind: 'check' }>;
@@ -22,7 +24,7 @@ export interface CheckedWork {
 }
 
 export interface BranchCheck {
-	// Runs the check, whatever is known of the files.
+	// Runs the check in one of the run's Turns (src/turns.ts), whatever is known of the files. A stop while it waits for one gives a check that never ran, which leaves no entry.
 	run(work: CheckedWork): Promise<CheckResult>;
 	// Whether the check on `work`, which the run calls `name`, is skipped, as a green one, because it could tell nothing new; a skip is said in the terminal and the Logbook. Asked before `quickCheck`, which a skip leaves out too.
 	skips(work: CheckedWork, name: string): Promise<boolean>;
@@ -30,6 +32,10 @@ export interface BranchCheck {
 	greenAtHead(): Promise<GreenCheck | null>;
 	// `setup` ran in the worktree, so the next check runs.
 	setupRan(): void;
+	// tells what this work waits for before a command (src/check-wait.ts), for the check and for what else the work waits to run
+	readonly waits: TellWait;
+	// how long the work has waited by `waits`, in milliseconds; its minutes leave this out
+	waited(): number;
 }
 
 // The last green check, and what it was green on.
@@ -44,16 +50,21 @@ interface Green {
 
 const UNCHANGED = 'no file changed since it last passed';
 
+// The result of a check a stop took out of the line for a Turn. It could not run, so nothing is built on it: no setup, re-run, Base run or fix round.
+const NEVER_RAN: CheckResult = { ok: false, tail: 'the check did not run', broken: true };
+
 const endOf = (check: CheckResult): CheckEntry['end'] =>
 	check.ok ? 'green' : check.broken === true ? 'broken' : 'red';
 
 export function branchCheck(
-	deps: Pick<Deps, 'runCheck' | 'now' | 'say'>,
+	deps: Pick<Deps, 'runCheck' | 'turns' | 'now' | 'say'>,
 	setup: Pick<Setup, 'check' | 'env' | 'portEnv' | 'signal'>,
 	tree: Pick<Worktree, 'at' | 'head' | 'fingerprint' | 'committedOn' | 'changed'>,
-	note: Note
+	note: Note,
+	waits: TellWait = () => undefined
 ): BranchCheck {
 	let green: Green | null = null;
+	const clock = waitClock(deps.now, waits);
 	const place = ({ ticket, session }: CheckedWork) => ({
 		...(ticket === null ? {} : { ticket }),
 		...(session === undefined ? {} : { session })
@@ -74,9 +85,31 @@ export function branchCheck(
 			// read before the check, which may write files itself
 			const command = setup.check;
 			const on = { files: await tree.fingerprint(), commit: await tree.head(), command, forTicket };
-			const began = deps.now().getTime();
+			let durationMs = 0;
+			let waitedMs = 0;
+			const waitedBefore = clock.waited();
 			const env = checkEnv(envOf(setup), forTicket);
-			const check = await deps.runCheck(command, tree.at.folder, env);
+			let check: CheckResult;
+			try {
+				const kind = run === 'flakeRerun' ? 'flakeRerun' : 'other';
+				check = await inTurn(
+					deps.turns,
+					{ kind, signal: setup.signal },
+					'check',
+					clock.tell,
+					async () => {
+						waitedMs = clock.waited() - waitedBefore;
+						// timed inside its Turn, so the wait for one is no part of how long the check took
+						const began = deps.now().getTime();
+						const got = await deps.runCheck(command, tree.at.folder, env);
+						durationMs = deps.now().getTime() - began;
+						return got;
+					}
+				);
+			} catch (fault) {
+				if (!(fault instanceof LeftLine)) throw fault;
+				return NEVER_RAN;
+			}
 			// what a person's stop cut short says nothing of the work, nor of how long its check takes
 			if (stopped()) return check;
 			if (check.ok) green = on;
@@ -84,7 +117,8 @@ export function branchCheck(
 				kind: 'check',
 				run,
 				end: endOf(check),
-				durationMs: deps.now().getTime() - began,
+				durationMs,
+				waitedMs,
 				...place(work)
 			});
 			return check;
@@ -109,6 +143,8 @@ export function branchCheck(
 		},
 		setupRan() {
 			green = null;
-		}
+		},
+		waits: clock.tell,
+		waited: clock.waited
 	};
 }

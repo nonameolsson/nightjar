@@ -32,11 +32,13 @@ import type {
 import { withoutTermLinks } from '../footer.js';
 import { gateReport } from '../gate.js';
 import type { Env } from '../git.js';
+import { DEFAULT_PARALLEL_CHECKS } from '../person-config.js';
 import type { Page, Review } from '../prompt.js';
 import type { Served } from '../serve.js';
 import { DEFAULT_SIGNAL_NAMES } from '../signals.js';
 import type { ModelUsage, Spend } from '../spend.js';
 import type { Doing, Happened } from '../status.js';
+import { turns, type Turns } from '../turns.js';
 import { BASE_WORKTREE, openBaseWorktree, openWorktree } from '../worktree.js';
 import { fakeCapture, type FakeCapture } from './capture.js';
 import { FakeCodeHost } from './code-host.js';
@@ -175,6 +177,8 @@ export interface World {
 	readonly baseRuns: BaseRuns;
 	// the base worktree's turns, which the Base runs and the Proof runs share
 	readonly baseTurns: BaseTurns;
+	// the run's Turns; a spec about the limit gives its own number
+	turns: Turns;
 	// the files a Ticket's build Session writes besides its own, by Ticket
 	writes: Record<string, string[]>;
 	// what a Proof run's command prints on the base, read as a red check's is; null, the default, is green
@@ -270,7 +274,7 @@ export function worldOf(o: {
 	const host = new FakeCodeHost();
 	// the branch here fetches what the Code host holds
 	const trees = memoryWorktrees((branch) => host.branchMessages(branch));
-	const turns = baseTurns();
+	const inBase = baseTurns();
 	// a push brings the branch's commits to the Code host, oldest first
 	host.commitsAt = (folder) => [...trees.messages(folder)].reverse();
 	return {
@@ -349,8 +353,9 @@ export function worldOf(o: {
 		checkOutput: undefined,
 		outputUnsaved: false,
 		checkBroken: false,
-		baseRuns: baseRuns(undefined, turns),
-		baseTurns: turns,
+		baseRuns: baseRuns(undefined, inBase),
+		baseTurns: inBase,
+		turns: turns(DEFAULT_PARALLEL_CHECKS),
 		writes: {},
 		proofOutput: () => null,
 		proofRuns: [],
@@ -586,6 +591,7 @@ export function deps(world: World): Deps {
 		openBaseWorktree: world.git ? openBaseWorktree : world.trees.openBase,
 		baseRuns: world.baseRuns,
 		baseTurns: world.baseTurns,
+		turns: world.turns,
 		sleep: (ms) => {
 			world.waits.push(ms);
 			return Promise.resolve();

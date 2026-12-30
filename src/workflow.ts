@@ -230,8 +230,8 @@ export interface FixWork {
 	// the check's result when it already ran on the work as it stands, as after a merge with nothing to resolve; left out after a Session, when the quick command, its Quick rounds and then the check run first
 	readonly check?: CheckResult;
 	readonly of: Fixing;
-	// when the whole piece of work must stop, in epoch milliseconds; left out, only each Session's own minutes hold
-	readonly deadline?: number;
+	// when the whole piece of work must stop, in epoch milliseconds, asked afresh each time, as it moves on by what the work waits (src/check-wait.ts); left out, only each Session's own minutes hold
+	readonly deadline?: () => number;
 	// the Step round the fix rounds follow, whose cost they add to; none for any other work
 	readonly stepRound?: StepRound;
 	// on a piece of work whose Session the usage limit cut off and the build resumed, the fix rounds and Quick rounds that began on it before the cut: the counts go on from them, so the resumed Session spends none

@@ -6,7 +6,9 @@ import { describe, expect, it } from 'vitest';
 import { capLines, cleanText, gatherCaseFile, renderCaseFile, SECTION_BYTES } from './case-file.js';
 import { FakeCodeHost } from './fakes/code-host.js';
 import { FakeTracker } from './fakes/tracker.js';
+import { fileSpend, ledgerPath } from './ledger.js';
 import { fileLogbook } from './logbook.js';
+import { StatusFile } from './status.js';
 
 describe('cleanText', () => {
 	it('writes the home folder as ~, and leaves a folder that only starts with its name', () => {
@@ -68,6 +70,52 @@ describe('capLines', () => {
 });
 
 describe('renderCaseFile', () => {
+	it('says what the build in a Slot waits for', async () => {
+		const root = mkdtempSync(join(tmpdir(), 'nightjar-case-'));
+		try {
+			const status = new StatusFile({
+				path: join(root, '.factory', 'status.json'),
+				spend: fileSpend(ledgerPath(root)),
+				now: () => new Date(2026, 9, 30),
+				pid: 42,
+				dailyUsd: 8
+			});
+			const startedAt = new Date(2026, 9, 30).toISOString();
+			status.doing({
+				kind: 'building',
+				feature: '1',
+				title: 'One',
+				ticket: '2',
+				step: 'fix',
+				round: 1,
+				rounds: 3,
+				session: null,
+				startedAt,
+				featureStartedAt: startedAt
+			});
+			status.waiting('1', { run: 'check', on: 'turn', ahead: 2 });
+
+			const found = await gatherCaseFile({
+				root,
+				feature: '1',
+				env: { PATH: process.env.PATH, HOME: root },
+				alive: () => true,
+				remote: {
+					kind: 'hosts',
+					tracker: new FakeTracker('ann').add({ id: '1', title: 'One' }),
+					codeHost: new FakeCodeHost()
+				}
+			});
+			if (found === null) throw new Error('no Case file was gathered');
+
+			expect(renderCaseFile(found)).toMatch(
+				/- In a Slot now: fix, .*\. Waiting to run the check, 2 ahead\./
+			);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+
 	it('opens Where it stands with the Feature closed and its pull request merged', async () => {
 		const root = mkdtempSync(join(tmpdir(), 'nightjar-case-'));
 		try {

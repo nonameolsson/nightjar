@@ -56,6 +56,10 @@ export interface Alive {
 	readonly startedAt: string;
 	readonly wroteAt: string | null;
 	readonly stuckMs: number;
+	// what its Build waits for before a command runs, in the words every view says it in, which keeps it from being Stuck; left out while it waits for nothing
+	readonly wait?: string;
+	// when its Build last ended such a wait, which counts as a sign of life; left out before it ever waited
+	readonly waitedUntil?: string;
 	// when the page read it, which the head's figures are written as of, so they read before the page's script ticks them
 	readonly readAt: string;
 }
@@ -200,6 +204,8 @@ export function sessionWhere(input: WhereInput): SessionWhere {
 					startedAt: slot.startedAt,
 					wroteAt: input.wroteAt ?? null,
 					stuckMs: input.stuckMs ?? DEFAULT_STUCK_MINUTES * 60_000,
+					...(slot.wait === undefined ? {} : { wait: slot.wait.words }),
+					...(slot.waitedUntil === undefined ? {} : { waitedUntil: slot.waitedUntil }),
 					readAt: input.readAt ?? new Date().toISOString()
 				}
 			: null,

@@ -35,15 +35,32 @@ const STEPS = [
 	'quick',
 	'rerun',
 	'fix',
+	'proof',
 	'review',
 	'step',
 	'pullChecks',
 	'conflicts',
 	'feedback',
 	'reviewRound',
-	'preflight'
+	'preflight',
+	'verify'
 ] as const satisfies readonly Building['step'][];
 const step = (value: unknown): Building['step'] | undefined => STEPS.find((s) => s === value);
+
+const RUNS = ['check', 'baseRun', 'proofRun', 'verifier'] as const;
+const ONS = ['turn', 'worktree', 'baseRun'] as const;
+
+// a wait that is not the shape Nightjar writes reads as none, and the build is still shown
+function waitOf(value: unknown): Building['wait'] {
+	if (!isFields(value)) return undefined;
+	const run = RUNS.find((r) => r === value.run);
+	const on = ONS.find((o) => o === value.on);
+	const since = text(value.since);
+	const words = text(value.words);
+	return run === undefined || on === undefined || since === undefined || words === undefined
+		? undefined
+		: { run, on, since, words };
+}
 
 function building(value: unknown): Building | undefined {
 	if (!isFields(value) || value.kind !== 'building') return undefined;
@@ -65,6 +82,7 @@ function building(value: unknown): Building | undefined {
 	)
 		return undefined;
 	const title = text(value.title);
+	const wait = waitOf(value.wait);
 	return {
 		kind: 'building',
 		feature,
@@ -74,7 +92,8 @@ function building(value: unknown): Building | undefined {
 		round,
 		rounds,
 		session,
-		startedAt
+		startedAt,
+		...(wait === undefined ? {} : { wait })
 	};
 }
 

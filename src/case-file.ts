@@ -682,7 +682,7 @@ function standsLines(c: CaseFile): string[] {
 	if (slot !== null) {
 		const session = slot.session === null ? '' : `, Session ${slot.session}`;
 		lines.push(
-			`- In a Slot now: ${slot.step}, ${ticketText(slot.ticket)}${session}, since ${stamp(slot.startedAt)}.`
+			`- In a Slot now: ${slot.step}, ${ticketText(slot.ticket)}${session}, since ${stamp(slot.startedAt)}.${slot.wait === undefined ? '' : ` ${slot.wait.words}.`}`
 		);
 	}
 	const paused =

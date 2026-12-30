@@ -35,6 +35,22 @@ describe('a run’s status across its repos', () => {
 		expect(told.get('/home')).toEqual(['building 2', 'finished 2']);
 	});
 
+	it('tells a Feature’s wait to the repo it was placed in', () => {
+		const told: string[] = [];
+		const status = new RunStatus('/home', (root) => ({
+			doing: () => undefined,
+			finished: () => undefined,
+			happened: () => undefined,
+			codeMoved: () => undefined,
+			refreshed: () => undefined,
+			waiting: (feature, wait) => told.push(`${root} ${feature} ${wait?.on ?? 'done'}`)
+		}));
+		status.place('1', '/other');
+		status.waiting('1', { run: 'check', on: 'turn', ahead: 0 });
+		status.waiting('2', null);
+		expect(told).toEqual(['/other 1 turn', '/home 2 done']);
+	});
+
 	it('tells every repo the run’s own state, and a repo opened later starts with the last one', () => {
 		const { status, told } = world();
 		status.doing({ kind: 'idle', nextPollAt: 'soon' });

@@ -5,6 +5,7 @@ import type { CheckResult } from './check.js';
 import { deps, setup, worldOf } from './fakes/build-world.js';
 import type { Env } from './git.js';
 import { noteFor } from './logbook.js';
+import { turns, type Turns } from './turns.js';
 
 const NOON = Date.UTC(2026, 9, 30, 12);
 const WORK: CheckedWork = { run: 'work', ticket: '2', session: 'build-1', forTicket: true };
@@ -29,15 +30,20 @@ async function checking(o: { result: CheckResult; minutes?: number; stopped?: bo
 		...setup(world, { portEnv: { PORT: '4001' }, signal: stop.signal }),
 		result: o.result
 	};
+	// one check at a time
+	const one = turns(1);
+	let fault: Error | null = null;
 	const checks = branchCheck(
 		{
 			...deps(world),
+			turns: one,
 			now,
 			say: (line) => said.push(line),
 			runCheck: (command, cwd, env) => {
 				ran.push({ command, cwd, env });
 				clock += (o.minutes ?? 0) * 60_000;
 				if (o.stopped === true) stop.abort();
+				if (fault !== null) return Promise.reject(fault);
 				return Promise.resolve(script.result);
 			}
 		},
@@ -52,6 +58,10 @@ async function checking(o: { result: CheckResult; minutes?: number; stopped?: bo
 		said,
 		script,
 		stop,
+		turns: one,
+		// moves the clock, as time spent in line does
+		later: (minutes: number) => (clock += minutes * 60_000),
+		fails: (why: Error) => (fault = why),
 		tree,
 		open,
 		trees: world.trees,
@@ -82,6 +92,7 @@ describe('branchCheck', () => {
 					run: 'work',
 					end,
 					durationMs: 420_000,
+					waitedMs: 0,
 					ticket: '2',
 					session: 'build-1'
 				}
@@ -109,6 +120,68 @@ describe('branchCheck', () => {
 		const { checks, logged } = await checking({ result: RED, minutes: 2, stopped: true });
 		expect(await checks.run(WORK)).toEqual(RED);
 		expect(logged()).toEqual([]);
+	});
+
+	// Takes the one Turn, until `free` gives it back.
+	const taken = (on: Turns) => {
+		let free: () => void = () => undefined;
+		void on.run({ kind: 'other' }, () => new Promise<void>((done) => (free = done)));
+		return () => free();
+	};
+	const settled = () => new Promise<void>((done) => setImmediate(done));
+
+	it('waits for a Turn, a Flake re-run ahead of a check of the work, and leaves the wait out of how long the check took', async () => {
+		const { checks, ran, logged, turns, later } = await checking({ result: GREEN, minutes: 7 });
+		const free = taken(turns);
+		const both = [checks.run(WORK), checks.run({ ...WORK, run: 'flakeRerun' })];
+		await settled();
+		expect(ran).toEqual([]);
+		later(20);
+		free();
+		await Promise.all(both);
+		expect(logged()).toMatchObject([
+			{ run: 'flakeRerun', durationMs: 420_000 },
+			{ run: 'work', durationMs: 420_000 }
+		]);
+	});
+
+	it('logs how long a check waited for its Turn on its one entry, and counts that wait as the work’s', async () => {
+		const { checks, logged, turns, later } = await checking({ result: GREEN, minutes: 7 });
+		const free = taken(turns);
+		const waiting = checks.run(WORK);
+		await settled();
+		later(20);
+		expect(checks.waited()).toBe(1_200_000);
+		free();
+		await waiting;
+		expect(logged()).toMatchObject([{ waitedMs: 1_200_000, durationMs: 420_000 }]);
+		// the next starts at once, and its own time is no wait
+		await checks.run(WORK);
+		expect(logged()).toMatchObject([{ waitedMs: 1_200_000 }, { waitedMs: 0 }]);
+		expect(logged()).toHaveLength(2);
+		expect(checks.waited()).toBe(1_200_000);
+	});
+
+	it('leaves the line at once when a person stops the run, never runs the check, and logs nothing', async () => {
+		const { checks, ran, logged, turns, stop } = await checking({ result: GREEN });
+		const free = taken(turns);
+		const waiting = checks.run(WORK);
+		stop.abort();
+		// while the Turn is still taken
+		expect(await waiting).toMatchObject({ ok: false, broken: true });
+		free();
+		await settled();
+		expect(ran).toEqual([]);
+		expect(logged()).toEqual([]);
+	});
+
+	it('gives its Turn back after a check that could not start, and after one that throws', async () => {
+		const { checks, script, turns, fails } = await checking({ result: BROKEN });
+		await checks.run(WORK);
+		fails(new Error('no shell'));
+		await expect(checks.run(WORK)).rejects.toThrow('no shell');
+		script.result = GREEN;
+		expect(await turns.run({ kind: 'other' }, () => Promise.resolve('next'))).toBe('next');
 	});
 
 	it('runs the repo’s check in the worktree with the run’s environment, marked on a Ticket’s work only', async () => {
