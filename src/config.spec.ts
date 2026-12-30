@@ -946,7 +946,8 @@ describe('sources', () => {
 	});
 
 	it('takes a cron time of five fields, @daily or @weekly', () => {
-		for (const cron of ['@daily', '@weekly', '0 6 * * 1', '*/15 8-18 1,15 * 1-5']) {
+		// the last is 8 January when it is a Sunday, which can be more than eight years off
+		for (const cron of ['@daily', '@weekly', '0 6 * * 1', '*/15 8-18 1,15 * 1-5', '0 0 8 1 */7']) {
 			one({ type: 'schedule', template: 't', cron });
 			expect(loadConfig(root).sources?.a?.cron).toBe(cron);
 		}
@@ -968,6 +969,7 @@ describe('sources', () => {
 			'0 0 * * 8': /day of week: 8 is not from 0 to 7/,
 			'30-10 * * * *': /minute: 30-10 runs backwards/,
 			'*/0 * * * *': /minute: the step in "\*\/0" is not a number from 1/,
+			'0 0 30 2 *': /never comes due/,
 			'0 0 31 2 *': /never comes due/
 		};
 		for (const [cron, why] of Object.entries(refused)) {
