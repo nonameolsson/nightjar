@@ -13,7 +13,8 @@ afterEach(async () => {
 const BODY = `<nav class="side"><ul class="side-quick"><li><a href="#today" data-view="today">Today</a></li><li><a href="#board" data-view="board">Board</a></li></ul></nav>
 <div id="top"><header><button type="button" class="facts-open" aria-expanded="false"></button></header></div>
 <main id="panels" data-view="today"></main>
-<dialog id="feature"><p id="words">words</p><input id="field"></dialog>`;
+<dialog id="feature"><p id="words">words</p><input id="field"></dialog>
+<div class="how" id="how" popover><button class="sheet-close">Close</button></div>`;
 
 function page({ width = 390 } = {}) {
 	const window = new Window({
@@ -117,6 +118,36 @@ describe('a sheet on a phone', () => {
 		p.dialog.showModal();
 		p.swipe('#words', 0, 200);
 		expect(p.dialog.open).toBe(true);
+	});
+});
+
+describe('More and How this works on a phone', () => {
+	const toggle = (p: ReturnType<typeof page>, type: string, newState: string) => {
+		const e = new p.window.Event(type);
+		Object.defineProperty(e, 'newState', { value: newState });
+		p.find('#how').dispatchEvent(e);
+	};
+	const inert = (p: ReturnType<typeof page>) =>
+		['.side', '#top', '#panels', '#how'].filter((s) => p.find(s).hasAttribute('inert'));
+
+	it('cover the page while open, start the keyboard at Close, and uncover it before they go', () => {
+		const p = page();
+		toggle(p, 'toggle', 'open');
+		expect(inert(p)).toEqual(['.side', '#top', '#panels']);
+		expect(p.window.document.activeElement.className).toBe('sheet-close');
+		toggle(p, 'beforetoggle', 'closed');
+		expect(inert(p)).toEqual([]);
+	});
+
+	it('leave what was inert already as it was, and cover nothing on a wide window', () => {
+		const p = page();
+		p.find('#panels').setAttribute('inert', '');
+		toggle(p, 'toggle', 'open');
+		toggle(p, 'beforetoggle', 'closed');
+		expect(inert(p)).toEqual(['#panels']);
+		const wide = page({ width: 1280 });
+		toggle(wide, 'toggle', 'open');
+		expect(inert(wide)).toEqual([]);
 	});
 });
 

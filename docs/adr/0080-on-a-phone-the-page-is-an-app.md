@@ -6,8 +6,9 @@ So at 760px and below, in every look, the page takes the shape phone apps share:
 
 - **A tab bar at the foot has four places and More.** Today, the Board, the Fleet and Measures are the tabs. The Table and the Overview show the Board's Features in other shapes, and the Survey is rarely read on a phone, so they are in More with the pages. The order is the sidebar's.
 - **The bar at the top says where you are.** It holds the view's name, the repo and the run's state. The accounts, the next poll and the times of the reads wait behind a chevron. A read that failed is always shown, as the page must not look fresher than it is. A page of its own shows one step back instead of its whole trail.
-- **What opens over the page is a sheet from the foot.** More, a Feature's drawer and How this works share one form, and a swipe down puts each away. A swipe is never the only way out: Close, a tap beside the sheet or Back does it too.
-- **It is the same markup.** The shell is one stylesheet (`src/styles/app.css`) and one script (`src/browser/phone.ts`). The page draws one more button and one attribute for them. A wide window draws as it did.
+- **What opens over the page is a sheet from the foot.** More, a Feature's drawer and How this works share one form, and a swipe down puts each away. A swipe is never the only way out: each has a Close, and a tap beside it does it too. While one is open the page under it is inert, as a dialog's is.
+- **A short window keeps its room.** At 480px of height or less, as a phone on its side or a page at 400% zoom, the bar at the top scrolls away and the tab bar is one 44px line.
+- **It is the same markup.** The shell is one stylesheet (`src/styles/app.css`) and one script (`src/browser/phone.ts`). The page draws the button for the run's details, a Close in each sheet and one attribute for them. A wide window draws as it did.
 
 The Docs keep their own bar, which has a way back and the Contents. The factory (ADR 0072) keeps its own phone layout. If it replaces today's page, this shell goes with that page.
 

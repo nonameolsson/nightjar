@@ -19,44 +19,36 @@
 		delete sheet.dataset.drag;
 		sheet.style.transform = '';
 	};
-	document.addEventListener(
-		'touchstart',
-		(e) => {
-			// a second finger ends the pull
-			if (pull) rest(pull.sheet);
-			pull = null;
-			const [finger] = e.touches;
-			const from = e.target;
-			if (!phone.matches || e.touches.length !== 1 || !finger || !(from instanceof Element)) return;
-			const sheet = from.closest<HTMLElement>(SHEETS);
-			// a field keeps its own drags, as one that selects its text
-			if (!sheet || from.closest('input, textarea, select') || scrolled(from, sheet)) return;
-			pull = { sheet, x: finger.clientX, y: finger.clientY, at: e.timeStamp, by: 0 };
-		},
-		{ passive: true }
-	);
-	document.addEventListener(
-		'touchmove',
-		(e) => {
-			const [finger] = e.touches;
-			if (!pull || !finger) return;
-			const down = finger.clientY - pull.y;
-			if (pull.sheet.dataset.drag === undefined) {
-				const across = Math.abs(finger.clientX - pull.x);
-				if (Math.abs(down) < SLOP && across < SLOP) return;
-				// a move up scrolls the sheet, and one across what scrolls sideways in it
-				if (down <= across) {
-					pull = null;
-					return;
-				}
-				pull.sheet.dataset.drag = '';
+	const start = (e: TouchEvent) => {
+		// a second finger ends the pull
+		if (pull) rest(pull.sheet);
+		pull = null;
+		const [finger] = e.touches;
+		const from = e.target;
+		if (!phone.matches || e.touches.length !== 1 || !finger || !(from instanceof Element)) return;
+		const sheet = from.closest<HTMLElement>(SHEETS);
+		// a field keeps its own drags, as one that selects its text
+		if (!sheet || from.closest('input, textarea, select') || scrolled(from, sheet)) return;
+		pull = { sheet, x: finger.clientX, y: finger.clientY, at: e.timeStamp, by: 0 };
+	};
+	const move = (e: TouchEvent) => {
+		const [finger] = e.touches;
+		if (!pull || !finger) return;
+		const down = finger.clientY - pull.y;
+		if (pull.sheet.dataset.drag === undefined) {
+			const across = Math.abs(finger.clientX - pull.x);
+			if (Math.abs(down) < SLOP && across < SLOP) return;
+			// a move up scrolls the sheet, and one across what scrolls sideways in it
+			if (down <= across) {
+				pull = null;
+				return;
 			}
-			if (e.cancelable) e.preventDefault();
-			pull.by = Math.max(0, down);
-			pull.sheet.style.transform = `translateY(${String(pull.by)}px)`;
-		},
-		{ passive: false }
-	);
+			pull.sheet.dataset.drag = '';
+		}
+		if (e.cancelable) e.preventDefault();
+		pull.by = Math.max(0, down);
+		pull.sheet.style.transform = `translateY(${String(pull.by)}px)`;
+	};
 	const release = (e: TouchEvent) => {
 		if (!pull) return;
 		const { sheet, by, at } = pull;
@@ -68,8 +60,37 @@
 		if (sheet instanceof HTMLDialogElement) sheet.close();
 		else sheet.hidePopover();
 	};
-	document.addEventListener('touchend', release);
-	document.addEventListener('touchcancel', release);
+	// on the sheets alone: a listener that may stop a scroll makes the browser wait for it, which the page's own scroll must not
+	for (const sheet of document.querySelectorAll<HTMLElement>(SHEETS)) {
+		sheet.addEventListener('touchstart', start, { passive: true });
+		sheet.addEventListener('touchmove', move, { passive: false });
+		sheet.addEventListener('touchend', release);
+		sheet.addEventListener('touchcancel', release);
+	}
+
+	// More and How this works are popovers, which leave the page under them within reach of Tab and a screen reader. On a phone they cover it as a Feature's dialog does, so the rest of the page is inert while one is open, and the keyboard starts at its Close.
+	let covered: Element[] = [];
+	const uncover = () => {
+		for (const el of covered) el.removeAttribute('inert');
+		covered = [];
+	};
+	for (const sheet of document.querySelectorAll<HTMLElement>('.how[popover], .side-in[popover]')) {
+		// before it goes, so the button that opened it can take the focus back
+		sheet.addEventListener('beforetoggle', (e) => {
+			if (e.newState === 'closed') uncover();
+		});
+		sheet.addEventListener('toggle', (e) => {
+			if (e.newState !== 'open' || !phone.matches) return;
+			uncover();
+			for (let el: Element = sheet; el !== document.body && el.parentElement; el = el.parentElement)
+				for (const beside of el.parentElement.children)
+					if (beside !== el && !beside.hasAttribute('inert')) covered.push(beside);
+			for (const el of covered) el.setAttribute('inert', '');
+			sheet.querySelector<HTMLElement>('.sheet-close')?.focus({ preventScroll: true });
+		});
+	}
+	// a window made wide has no sheet, so nothing stays covered
+	phone.addEventListener('change', uncover);
 
 	// Each view keeps its place while the person is on another; a press on the open view's tab goes back to its top.
 	const places = new Map<string, number>();

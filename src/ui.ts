@@ -486,6 +486,7 @@ import {
 	handbookPage as handbookContent,
 	howBox,
 	howButton,
+	sheetClose,
 	causeHelp,
 	type HowPlace
 } from './ui-handbook.js';
@@ -5534,7 +5535,7 @@ function sidebar(links: Links, place: Place, counts: SideCounts): Html {
 	]);
 	const factory = html`<ul aria-label="To try"><li><a class="side-factory" href="${FACTORY_PATH}">Try the factory</a></li></ul>`;
 	const foot = html`<div class="side-foot">${factory}${out === '' ? html`` : html`<ul aria-label="Elsewhere">${out}</ul>`}${SWITCHES}${runSlot(counts)}</div>`;
-	return html`<nav class="side" aria-label="Views and pages"><p class="mark">nightjar</p><ul class="side-quick" aria-label="Main views">${joinHtml(views)}</ul>${repos.pick}<button type="button" class="side-menu" popovertarget="side-in">More</button><div class="side-in" id="side-in" popover><ul id="views" aria-label="Views">${joinHtml(views)}</ul>${repos.list}<ul class="side-pages" aria-label="Pages"><li><a href="${WORKFLOWS_PATH}"${place === 'workflows' ? ' aria-current="page"' : ''}>Workflows</a></li><li><a href="${CHANGELOG_PATH}" data-running="${escape(RUNNING)}"${place === 'changelog' ? ' aria-current="page"' : ''}>Changelog${NEW_MARK}</a></li><li><a href="${SETTINGS_PATH}"${place === 'settings' ? ' aria-current="page"' : ''}>Settings</a></li></ul>${foot}</div></nav>`;
+	return html`<nav class="side" aria-label="Views and pages"><p class="mark">nightjar</p><ul class="side-quick" aria-label="Main views">${joinHtml(views)}</ul>${repos.pick}<button type="button" class="side-menu" popovertarget="side-in">More</button><div class="side-in" id="side-in" popover>${sheetClose('side-in')}<p class="sheet-title">More</p><ul id="views" aria-label="Views">${joinHtml(views)}</ul>${repos.list}<ul class="side-pages" aria-label="Pages"><li><a href="${WORKFLOWS_PATH}"${place === 'workflows' ? ' aria-current="page"' : ''}>Workflows</a></li><li><a href="${CHANGELOG_PATH}" data-running="${escape(RUNNING)}"${place === 'changelog' ? ' aria-current="page"' : ''}>Changelog${NEW_MARK}</a></li><li><a href="${SETTINGS_PATH}"${place === 'settings' ? ' aria-current="page"' : ''}>Settings</a></li></ul>${foot}</div></nav>`;
 }
 
 // Each view's name in the run header, its icon on a wash of its hue, as the sidebar's current entry is; the page shows the open view's (src/ui-style.ts), which is then the page's one heading, with the repo beside it

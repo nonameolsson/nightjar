@@ -1385,7 +1385,29 @@ describe('the page stylesheet', () => {
 		const out = Number(/\t#feature \{[^}]*transition: transform (\d+)ms/.exec(phone)?.[1]);
 		expect(out).toBeLessThanOrEqual(200);
 		// a wide window has no button for the run's details, as it shows them
-		expect(STYLE).toMatch(/^\.facts-open \{ display: none; \}$/m);
+		expect(STYLE).toMatch(/^\.facts-open, \.sheet-close, \.sheet-title \{ display: none; \}$/m);
+	});
+
+	it('gives a short phone window its room back: the bar at the top scrolls away and the tab bar is 44px', () => {
+		const short = /@media \(max-width: 760px\) and \(max-height: 480px\) \{\n[\s\S]*?\n\}/.exec(
+			STYLE
+		)?.[0];
+		expect(short).toContain('--dock: calc(44px + env(safe-area-inset-bottom));');
+		expect(short).toContain('#top header, .pagebar:has(.trail, .pagebar-do) { position: static; }');
+	});
+
+	it('keeps a link’s touch area clear and the open tab’s icon drawn in a forced palette', () => {
+		const forced = /the icons and the marks[^\n]*\n([^\n]*)/.exec(STYLE)?.[1] ?? '';
+		// an id's ::after is a finger's reach (src/styles/touch.css), so painting every link's hides the id
+		expect(forced).toContain('.side-menu::before');
+		expect(forced).not.toMatch(/, a\.ext::(?:before|after)/);
+		expect(STYLE).toContain('background-color: var(--tab-open, CanvasText) !important;');
+	});
+
+	it('writes a running Session’s chip in the pen’s own ink in Dusk 2', () => {
+		expect(STYLE).toContain(
+			'[data-look="dusk2"] header span.state[role="status"] { color: var(--on-pen); }'
+		);
 	});
 
 	it("draws Today's lists as flat rows, Linear's way: no box round a list, each row split from the next by a Hairline", () => {

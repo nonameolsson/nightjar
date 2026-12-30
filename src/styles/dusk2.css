@@ -16,7 +16,7 @@
 
 /* the type: heads at the site's weight, tight and set apart by size */
 [data-look="dusk2"] :is(h1, .view-head, .band .tab h2, #feature h2, .prose h2) { font-weight: 900; letter-spacing: -0.03em; line-height: 1.1; text-wrap: balance; }
-[data-look="dusk2"] :is(h2, h3, .how-title) { font-weight: 800; letter-spacing: -0.015em; }
+[data-look="dusk2"] :is(h2, h3, .how-title, .sheet-title) { font-weight: 800; letter-spacing: -0.015em; }
 [data-look="dusk2"] a { text-underline-offset: 0.2em; }
 
 /* the frame: the sidebar and the page's head are one sky, and Paper runs from under them to the window's edges, square as the site's sections are */
@@ -58,6 +58,8 @@
 [data-look="dusk2"] #top .repo { font-size: var(--text-xl); font-weight: 800; letter-spacing: -0.015em; margin-left: var(--space-2); }
 [data-look="dusk2"] #top header > .reads > * { font-size: var(--text-xs); }
 [data-look="dusk2"] header .state { background: var(--pen); border-radius: 99px; color: var(--on-pen); font-weight: 700; line-height: 1.5; padding: 1px var(--space-2_5); }
+/* a Session that runs has a chip in blue ink elsewhere, which the pen would swallow */
+[data-look="dusk2"] header span.state[role="status"] { color: var(--on-pen); }
 [data-look="dusk2"] header .state[data-yours] { background: var(--lit); color: var(--on-lit); outline: 0; }
 [data-look="dusk2"] #cards { align-items: baseline; padding-bottom: var(--space-1); }
 [data-look="dusk2"] #cards .stat b { font-size: var(--text-xl); font-weight: 800; letter-spacing: -0.02em; }

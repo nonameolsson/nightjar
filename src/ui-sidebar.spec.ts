@@ -175,11 +175,11 @@ describe('the sidebar of nightjar ui', () => {
 		}
 	});
 
-	it('holds no button but the compact bar’s More and the look and theme switches, and no fold, so only the window’s width changes its shape', async () => {
+	it('holds no button but the compact bar’s More, its sheet’s Close and the look and theme switches, and no fold, so only the window’s width changes its shape', async () => {
 		const nav = sideOf(await get('/'));
 		// More opens the list as a sheet below 1100px, and is not drawn on a wide window
 		expect(nav).toContain(
-			'<button type="button" class="side-menu" popovertarget="side-in">More</button><div class="side-in" id="side-in" popover>'
+			'<button type="button" class="side-menu" popovertarget="side-in">More</button><div class="side-in" id="side-in" popover><button type="button" class="sheet-close" popovertarget="side-in" popovertargetaction="hide">Close</button><p class="sheet-title">More</p>'
 		);
 		expect(STYLE).toContain('.side ul.side-quick, .side-menu { display: none; }');
 		// the two switches' buttons are the only others: Quiet, Dusk and Dusk 2, then System, Light and Dark, the first of each pressed until the browser says otherwise

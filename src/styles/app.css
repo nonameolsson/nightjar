@@ -23,8 +23,8 @@
 	.side:has(.side-quick) :is(.side-quick a, .side-menu) { align-items: center; background: none; border: 0; border-radius: 0; color: var(--tab-muted); display: flex; flex-direction: column; font-size: var(--text-2xs); font-weight: 500; gap: var(--space-1_5); height: 56px; isolation: isolate; justify-content: flex-start; line-height: 1.2; margin: 0; padding: var(--space-2) 0 0; position: relative; width: 100%; }
 	.side:has(.side-quick) :is(.side-quick a, .side-menu)::before { content: ""; height: 22px; mask-size: 22px 22px; width: 22px; }
 	.side:has(.side-quick) :is(.side-quick a, .side-menu):focus-visible { outline-offset: -3px; }
-	.side:has(.side-quick) .side-quick a[aria-current="page"], .side:has(.side-quick):has(:is(.side-in [data-view="table"], .side-in [data-view="overview"], .side-in [data-view="survey"], .side-pages a)[aria-current="page"]) .side-menu, body:has(.trail [data-place="today"]) .side:has(.side-quick) .side-quick [data-view="today"], body:has(.trail [data-place="board"]) .side:has(.side-quick) .side-quick [data-view="board"], body:has(.trail [data-place="fleet"]) .side:has(.side-quick) .side-quick [data-view="fleet"], body:has(.trail [data-place="measures"]) .side:has(.side-quick) .side-quick [data-view="measures"], body:has(.trail :is([data-place="table"], [data-place="overview"], [data-place="survey"], [data-place="workflows"])) .side:has(.side-quick) .side-menu { background: none !important; color: var(--tab-ink) !important; font-weight: 700; }
-	.side:has(.side-quick) .side-quick a[aria-current="page"]::after, .side:has(.side-quick):has(:is(.side-in [data-view="table"], .side-in [data-view="overview"], .side-in [data-view="survey"], .side-pages a)[aria-current="page"]) .side-menu::after, body:has(.trail [data-place="today"]) .side:has(.side-quick) .side-quick [data-view="today"]::after, body:has(.trail [data-place="board"]) .side:has(.side-quick) .side-quick [data-view="board"]::after, body:has(.trail [data-place="fleet"]) .side:has(.side-quick) .side-quick [data-view="fleet"]::after, body:has(.trail [data-place="measures"]) .side:has(.side-quick) .side-quick [data-view="measures"]::after, body:has(.trail :is([data-place="table"], [data-place="overview"], [data-place="survey"], [data-place="workflows"])) .side:has(.side-quick) .side-menu::after { background: var(--tab-pill, color-mix(in oklab, var(--nav, var(--ink)) var(--nav-wash), var(--canvas))); border-radius: 99px; content: ""; height: 28px; left: 50%; position: absolute; top: 5px; transform: translateX(-50%); width: 56px; z-index: -1; }
+	.side:has(.side-quick) .side-quick a[aria-current="page"], .side:has(.side-quick):has(:is(.side-in [data-view="table"], .side-in [data-view="overview"], .side-in [data-view="survey"], .side-pages a)[aria-current="page"]) .side-menu, body:has(.trail [data-place="today"]) .side:has(.side-quick) .side-quick [data-view="today"], body:has(.trail [data-place="board"]) .side:has(.side-quick) .side-quick [data-view="board"], body:has(.trail [data-place="fleet"]) .side:has(.side-quick) .side-quick [data-view="fleet"], body:has(.trail [data-place="measures"]) .side:has(.side-quick) .side-quick [data-view="measures"], body:has(.trail :is([data-place="table"], [data-place="overview"], [data-place="survey"], [data-place="workflows"])) .side:has(.side-quick) .side-menu { --tab-open: HighlightText; background: none !important; color: var(--tab-ink) !important; font-weight: 700; }
+	.side:has(.side-quick) .side-quick a[aria-current="page"]::after, .side:has(.side-quick):has(:is(.side-in [data-view="table"], .side-in [data-view="overview"], .side-in [data-view="survey"], .side-pages a)[aria-current="page"]) .side-menu::after, body:has(.trail [data-place="today"]) .side:has(.side-quick) .side-quick [data-view="today"]::after, body:has(.trail [data-place="board"]) .side:has(.side-quick) .side-quick [data-view="board"]::after, body:has(.trail [data-place="fleet"]) .side:has(.side-quick) .side-quick [data-view="fleet"]::after, body:has(.trail [data-place="measures"]) .side:has(.side-quick) .side-quick [data-view="measures"]::after, body:has(.trail :is([data-place="table"], [data-place="overview"], [data-place="survey"], [data-place="workflows"])) .side:has(.side-quick) .side-menu::after { background: var(--tab-pill, color-mix(in oklab, var(--nav, var(--ink)) var(--nav-wash), var(--canvas))); border-radius: 99px; content: ""; height: var(--pill-h, 28px); left: 50%; position: absolute; top: var(--pill-y, 5px); transform: translateX(-50%); width: var(--pill-w, 56px); z-index: -1; }
 	.side:has(.side-quick) .side-quick a[aria-current="page"]::before, .side:has(.side-quick):has(:is(.side-in [data-view="table"], .side-in [data-view="overview"], .side-in [data-view="survey"], .side-pages a)[aria-current="page"]) .side-menu::before, body:has(.trail [data-place="today"]) .side:has(.side-quick) .side-quick [data-view="today"]::before, body:has(.trail [data-place="board"]) .side:has(.side-quick) .side-quick [data-view="board"]::before, body:has(.trail [data-place="fleet"]) .side:has(.side-quick) .side-quick [data-view="fleet"]::before, body:has(.trail [data-place="measures"]) .side:has(.side-quick) .side-quick [data-view="measures"]::before, body:has(.trail :is([data-place="table"], [data-place="overview"], [data-place="survey"], [data-place="workflows"])) .side:has(.side-quick) .side-menu::before { color: var(--tab-on, var(--nav, currentColor)); }
 	/* a count sits at its icon's shoulder, on the bar's own ground, so the pill never runs under it */
 	.side:has(.side-quick) .side-quick [data-count]:not(:empty) { --ask: var(--tab-ask); --ink: var(--tab-ink); --muted: var(--tab-muted); background: var(--canvas); border-radius: 99px; left: calc(50% + 7px); line-height: 1.3; margin: 0; padding: 0 var(--space-1); position: absolute; top: 2px; }
@@ -46,6 +46,13 @@
 		#feature[open], .how:popover-open, .side-in[popover]:popover-open { transform: translateY(100%); }
 		:is(.how, .side-in):popover-open::backdrop { opacity: 0; }
 	}
+	/* More's and How this works' Close, at the sheet's top right as a Feature's is, and held there while the sheet scrolls */
+	.sheet-close { align-self: flex-end; background: var(--bg); border: 1px solid var(--line-strong); border-radius: 6px; color: var(--ink); cursor: pointer; display: block; flex: none; font: inherit; font-size: var(--text-sm); font-weight: 500; height: 44px; margin: calc(-1 * var(--space-2)) 0 0 auto; padding: 0 var(--space-3_5); position: sticky; top: 20px; z-index: 3; }
+	.how > .sheet-close { margin-bottom: calc(-1 * var(--reach)); }
+	.side-in > .sheet-close { margin: 0 0 calc(-1 * var(--reach) - var(--space-4)) auto; }
+	.side-in[popover]::before { margin-bottom: calc(-1 * var(--space-4)); }
+	.sheet-title { display: block; font-size: var(--text-lg); font-weight: 600; line-height: 44px; margin: 0; }
+	.how > .how-title { align-items: center; display: flex; margin-bottom: var(--space-2); min-height: 44px; padding-right: calc(2 * var(--reach)); }
 	/* a sheet under a finger moves with it */
 	[data-drag] { transition: none !important; }
 
@@ -81,6 +88,8 @@
 	.facts-open::after { content: ""; inset: -10px -8px; position: absolute; }
 	[data-facts] .facts-open::before { margin-top: var(--space-1); transform: rotate(225deg); }
 	#top header > .reads { margin: 0; }
+	/* why a read failed is a finger's press, its reach taken from the bar's own foot */
+	#top .stale > summary { margin-bottom: calc(-1 * var(--space-2)); padding-block: var(--space-2_5) var(--space-3_5); }
 	body:not([data-facts]) #top header > :is(span:not(.repo, .state, .reads), .reads:not(:has(.stale))), body:not([data-facts]) #top .reads > :not(.stale) { display: none; }
 	#cards { font-size: var(--text-sm); padding: var(--space-3) var(--gut) 0; }
 	#top > .held { margin: var(--space-3) var(--gut) 0; }
@@ -113,6 +122,18 @@
 	.cfam:not([data-family="held"]) .cwhy { -webkit-box-orient: vertical; -webkit-line-clamp: 2; display: -webkit-box; overflow: hidden; }
 	.yrow { padding-block: var(--space-3); }
 	.yrow .act { gap: var(--space-2); }
+}
+/* a phone on its side, or a page at 400% zoom, has little height: the bar at the top scrolls away with the page, and the tab bar is one 44px line where its words fit beside their icons, else a tighter stack */
+@media (max-width: 760px) and (max-height: 480px) {
+	body:has(.side-quick) { --dock: calc(44px + env(safe-area-inset-bottom)); }
+	html:has(.side-quick) { scroll-padding-block: var(--space-4) calc(60px + env(safe-area-inset-bottom)); }
+	#top header, .pagebar:has(.trail, .pagebar-do) { position: static; }
+	.side:has(.side-quick) :is(.side-quick a, .side-menu) { --pill-h: 22px; --pill-y: 4px; gap: var(--space-0_5); height: 44px; padding-top: var(--space-1_5); }
+	.side:has(.side-quick) :is(.side-quick a, .side-menu)::before { height: 18px; mask-size: 18px 18px; width: 18px; }
+}
+@media (480px <= width <= 760px) and (max-height: 480px) {
+	.side:has(.side-quick) :is(.side-quick a, .side-menu) { --pill-h: 32px; --pill-w: min(100%, 116px); --pill-y: 6px; flex-direction: row; gap: var(--space-2); justify-content: center; padding: 0; }
+	.side:has(.side-quick) .side-quick [data-count]:not(:empty) { left: auto; position: static; }
 }
 /* a phone on its side: nothing under the notch */
 @media (max-height: 480px) {

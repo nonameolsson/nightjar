@@ -69,7 +69,7 @@ describe('How this works', () => {
 	it("holds the section's lead sentence, a link to each part under it, and Read more at it, each keeping the way back", () => {
 		const box = howBox(book, 'today', '/#today');
 		expect(box).toContain(
-			'<div class="how" id="how-today" popover role="dialog" aria-label="How Today works">'
+			'<div class="how" id="how-today" popover role="dialog" aria-label="How Today works"><button type="button" class="sheet-close" popovertarget="how-today" popovertargetaction="hide">Close</button>'
 		);
 		expect(box).toContain(
 			'<p class="how-lead">Today (<a href="/docs/cli?from=%2F%23today#today"><code>/#today</code></a>, the page that opens) is what needs you now, what builds, and what got done today.</p>'

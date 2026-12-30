@@ -195,6 +195,10 @@ function handbookRender(handbook: Handbook, article: Article, from: string): Ren
 	};
 }
 
+/** A sheet's Close, which only a phone draws (src/styles/app.css): a swipe or a tap beside it closes the sheet too, but neither is there for a keyboard or a screen reader. */
+export const sheetClose = (sheet: string): Html =>
+	html`<button type="button" class="sheet-close" popovertarget="${escape(sheet)}" popovertargetaction="hide">Close</button>`;
+
 /** The ? button of a place. A view's carries `data-how`, so the page shows only the open view's. */
 export const howButton = (place: HowPlace, view = false): Html =>
 	html`<button type="button" class="how-open" popovertarget="how-${place}"${view ? html` data-how="${place}"` : ''} aria-label="${escape(howTitle(place))}" title="How this works">?</button>`;
@@ -220,7 +224,7 @@ export function howBox(handbook: Handbook | null, place: HowPlace, from: string)
 		(h) => html`<li><a href="${escape(href(h.anchor))}">${escape(h.text)}</a></li>`
 	);
 	const title = howTitle(place);
-	return html`<div class="how" id="how-${place}" popover role="dialog" aria-label="${escape(title)}"><p class="how-title"${placed(place) ? html` data-place="${place}"` : ''}>${escape(title)}</p>${section.lead === null ? '' : html`<p class="how-lead">${inlineHtml(section.lead, r)}</p>`}${links.length === 0 ? '' : html`<ul class="how-links" aria-label="In the docs">${joinHtml(links)}</ul>`}${keysHtml(place)}<a class="how-more" href="${escape(href(at.anchor))}" aria-label="Read more in ${escape(articleName(plain(article.title)))}">Read more</a></div>`;
+	return html`<div class="how" id="how-${place}" popover role="dialog" aria-label="${escape(title)}">${sheetClose(`how-${place}`)}<p class="how-title"${placed(place) ? html` data-place="${place}"` : ''}>${escape(title)}</p>${section.lead === null ? '' : html`<p class="how-lead">${inlineHtml(section.lead, r)}</p>`}${links.length === 0 ? '' : html`<ul class="how-links" aria-label="In the docs">${joinHtml(links)}</ul>`}${keysHtml(place)}<a class="how-more" href="${escape(href(at.anchor))}" aria-label="Read more in ${escape(articleName(plain(article.title)))}">Read more</a></div>`;
 }
 
 const RUNNING = escape(packageVersion());
