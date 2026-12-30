@@ -59,7 +59,9 @@ A [Source](sources.md) can give the Go to each Feature it makes, in its owner's 
 
 ## While it works, and when it hands back
 
-While Nightjar builds, it marks the work [`agent-working`](reference/signals.md#agent-working). When it cannot go on, it hands the Ticket back to you with a comment that ends in a **Next step** ([Signals and the Go](learn/signals-and-the-go.md#needs-info-and-needs-a-person-nightjar-hands-it-back)). To hand it back, do what the Next step asks. Then change the labels, on the Ticket first:
+While Nightjar builds, it marks the work [`agent-working`](reference/signals.md#agent-working). When it cannot go on, it hands the work back to you with one comment. The comment opens with your move, says why, and lists your steps ([The Next step](learn/signals-and-the-go.md#the-next-step)). A question about a Ticket is posted on that Ticket, and any other comment on the Feature.
+
+To hand it back, do what the comment says. Its last steps name the labels to swap, on the Ticket first:
 
 | What came back | Labels on the Ticket | Labels on the Feature |
 | --- | --- | --- |

@@ -4,7 +4,7 @@ You left it running overnight. What happened, and what needs you?
 
 You gave three Features the Go before bed. By morning one may have a draft, one may have a question, and one may not have started.
 
-Each Feature's [Status note](one-build.md#the-status-note-where-it-stands) tells you about that one Feature. But you don't want to open every issue to find the one that needs you. And when a build went wrong, you want to see what the agent did, step by step.
+Each Feature's [Status note](one-build.md#the-status-note-where-it-stands) tells you about that one Feature. It opens with where the Feature stands, and when that is on you, it links to the comment that says what to do. But you don't want to open every issue to find the one that needs you. And when a build went wrong, you want to see what the agent did, step by step.
 
 So Nightjar puts every Feature in one place it stands, and shows them all on one page on your machine. It also keeps a record of every Session, so you can read what happened without running anything again.
 

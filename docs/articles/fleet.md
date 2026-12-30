@@ -100,7 +100,7 @@ Each button acts on the Feature's latest Build, and asks for a second press. Pre
 
 A Stop keeps the Tickets already committed. The unfinished Ticket's work moves to an attempt branch. No draft opens, even when the Stop comes during the Review.
 
-The stopped Feature gets [`ready-for-human`](reference/signals.md#ready-for-human). To go on, press **Give the Go**. Or follow the Next step in the Status note: remove [`ready-for-human`](reference/signals.md#ready-for-human) and add the Go. A Stop of a Pull-check fix or a Conflict fix leaves the Status note as it was.
+The stopped Feature gets [`ready-for-human`](reference/signals.md#ready-for-human). To go on, press **Give the Go**. Or do what the Status note says: swap [`ready-for-human`](reference/signals.md#ready-for-human) for the Go. A Stop of a Pull-check fix or a Conflict fix leaves the Status note as it was.
 
 If your Tracker refuses the change, the run tries again the next time it looks for work. Until then the Feature keeps [`agent-working`](reference/signals.md#agent-working), and no Build takes it.
 

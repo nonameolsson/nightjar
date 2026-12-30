@@ -111,7 +111,7 @@ What a build does when it puts needs info or needs a person on a **Feature** and
 _Avoid_: escalate, flag, needs attention
 
 **Hand-back comment**:
-The new comment a **Hand back** posts for the person: what to do, why Nightjar stopped, and what each step leads to. Where the Feature stands is the **Status note**'s to say (ADR 0073).
+The new comment a **Hand back** posts for the person: their move as its headline, why Nightjar stopped in a sentence or two, then the steps or options with what each leads to, in at most 80 words of Nightjar's own. Output no pull request holds is folded under Details, and one link leads to the Article on its **Cause**. There is one for each stop, on the Feature, but for a question about a **Ticket**, which is on that Ticket. Where the Feature stands is the **Status note**'s to say (ADR 0073).
 _Avoid_: waiting comment, notification, alert
 
 **Trusted comment**:
@@ -119,7 +119,7 @@ A comment on a Feature or Ticket whose author Nightjar trusts, so it reaches the
 _Avoid_: approved comment
 
 **Status note**:
-The one comment Nightjar keeps on a Feature and rewrites as its build goes on: its state, a headline, its Tickets, its pull request and the Next step. It never notifies anyone; a person who is needed is told by a new comment.
+The one comment Nightjar keeps on a Feature and rewrites as its build goes on: its state and one sentence, how many Tickets are built, the pull request, the Tickets, the earlier runs folded and where the **Logbook** is. After a **Hand back** the sentence is the **Hand-back comment**'s headline, linked to it, and only a hand back of several steps lists them, ticking each (ADR 0066). It never notifies anyone; a person who is needed is told by a new comment.
 _Avoid_: tracking comment, sticky comment, progress comment
 
 **Notification**:

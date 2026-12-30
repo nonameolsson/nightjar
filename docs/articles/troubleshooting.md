@@ -2,7 +2,7 @@
 
 Something stopped, or nothing started. Start with `doctor`, then find what you see below.
 
-**Nightjar named a Cause?** Find it, and what to do, in [Every Cause, and its move](learn/the-cause.md#every-cause-and-its-move). The Cause is on the Feature's Status note and in Nightjar's comment, such as **Check failed** or **Machine problem**.
+**Did Nightjar hand a Feature back?** Its comment opens with your move, and its Status note links to it. [`nightjar ui`](reference/cli.md#nightjar-ui) names the **Cause**, such as **Check failed** or **Machine problem**: find it in [Every Cause, and its move](learn/the-cause.md#every-cause-and-its-move).
 
 ## First: run `doctor`
 
@@ -91,7 +91,7 @@ A Ticket blocked by another Feature's Ticket waits until that Ticket closes, whi
 
 Nightjar's one comment on the Feature names the Ticket and says why it stopped. A question is asked on the Ticket itself.
 
-1. Open the comment from the Feature's Status note, which links it.
+1. Open the comment from the Feature's Status note, which links it. When questions are all the Feature waits on, the link goes to the Ticket's comment.
 2. Do what it says: answer the question, or change the Ticket as it asks.
 3. Take [`needs-info`](reference/signals.md#needs-info) off the Ticket and put [`ready-for-agent`](reference/signals.md#ready-for-agent) back.
 4. Give the Feature the Go again.

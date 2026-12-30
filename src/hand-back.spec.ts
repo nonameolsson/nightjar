@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { STEP_RANK, type Cause, type HandBackStep } from './cause.js';
+import { CAUSES, STEP_RANK, type Cause, type HandBackStep } from './cause.js';
 import { DOCS_SITE, footer } from './footer.js';
 import type { BlockedTicket } from './blocking-words.js';
 import {
@@ -256,19 +256,128 @@ const SPOTS = [
 	{ file: '.env', line: null }
 ];
 
-// Every stop whose comment is laid out from its parts, in each of its forms: a stop that moves to the shape adds its rows here, and the rules below hold it.
-const STOPS: readonly {
+interface Row {
 	readonly stop: string;
-	readonly cause: Cause;
 	readonly words: HandBackWords;
 	// what a Session or a tool wrote, which the rules don't count
 	readonly quoted?: readonly string[];
-}[] = [
-	{
+}
+
+// a check that stopped the build after Ticket #4 of 4, its fourth not built
+const redCheck = ({
+	of,
+	failing = 0,
+	broken = false,
+	rounds = 3,
+	fixStop,
+	asks = false
+}: {
+	readonly of: string;
+	readonly failing?: number;
+	readonly broken?: boolean;
+	readonly rounds?: number;
+	readonly fixStop?: Parameters<typeof redCheckWords>[0]['fixStop'];
+	readonly asks?: boolean;
+}): Row => ({
+	stop: `a red check ${of}`,
+	words: redCheckWords({
+		...built(4, { tickets: { built: 3, total: 4 } }),
+		stop: {
+			...stopped({
+				waiting: [waits('5', asks ? 'needs info' : 'not reached')],
+				handed: asks ? [handedFor('5', 'budget')] : []
+			}),
+			red: { broken, failing }
+		},
+		ticket: '#4',
+		rounds,
+		...(fixStop === undefined ? {} : { fixStop })
+	})
+});
+
+const fault = (cause: Cause): Row => ({
+	stop: `a fault whose Cause is ${cause}`,
+	quoted: ['the disk is full.'],
+	words: faultWords({
+		signals: DEFAULT_SIGNAL_NAMES,
+		where: 'while building Ticket #2',
+		reason: 'the disk is full',
+		output: 'df: /work 100%'
+	})
+});
+
+// A row for every Cause, typed by it, so a Cause added without one does not compile.
+const BY_CAUSE: Readonly<Record<Cause, Row>> = {
+	question: {
+		stop: 'a Ticket that waits on the person with no record of why',
+		words: ticketsWords({ ...handedBack([]), waiting: [waits('4', 'needs info')] })
+	},
+	outOfReach: {
+		stop: 'a Feature the Preflight says is out of reach',
+		quoted: ['it needs a paid API key that the build has no access to.'],
+		words: outOfReachWords({ ...BEFORE, reason: PAID_KEY })
+	},
+	contract: {
+		stop: 'a Lone issue with no acceptance criteria',
+		words: contractWords(contract(['criteria'], { lone: true }))
+	},
+	review: {
+		stop: 'a question from the Review',
+		words: reviewWords(built(1), review([QUESTION], { kind: 'person' }))
+	},
+	check: redCheck({ of: 'with failing tests', failing: 2 }),
+	pullChecks: {
+		stop: 'one red Pull check',
+		words: pullChecksWords({ ...built(4), failed: [SITE], tried: 3 })
+	},
+	conflict: {
+		stop: 'a person’s push while Nightjar worked',
+		words: branchMovedWords({ side: 'factory/1-a-attempt-push', signals: DEFAULT_SIGNAL_NAMES })
+	},
+	changes: {
+		stop: 'feedback that was not answered, 1 left',
+		words: thrownAwayWords({ ...built(4), left: 1 })
+	},
+	note: { stop: 'a note to read', words: noteWords({ lone: false, pull: PULL }) },
+	machine: {
+		stop: 'a failed setup',
+		words: setupWords({
+			signals: DEFAULT_SIGNAL_NAMES,
+			command: 'npm ci',
+			built: 0,
+			output: 'npm ERR! network'
+		})
+	},
+	passing: {
+		stop: 'passing faults that ran out of tries after a Ticket was handed back',
+		words: withAlso(passingWords({ signals: DEFAULT_SIGNAL_NAMES, tries: 3, also: true }), ALSO)
+	},
+	stranded: {
+		stop: 'an interrupted run that handed a Ticket back',
+		words: strandedWords(handedBack([handedFor('4', 'budget')]))
+	},
+	tripwire: {
 		stop: 'a guarded file',
-		cause: 'tripwire',
 		words: tripwireWords(built(4), [guarded('package.json')], null)
 	},
+	secretFound: {
+		stop: 'a secret found after a Ticket was handed back',
+		words: withAlso(
+			secretFoundWords({
+				host: 'GitHub',
+				spots: [{ file: 'config.ts', line: 12 }],
+				branch: 'factory/1',
+				signals: DEFAULT_SIGNAL_NAMES
+			}),
+			ALSO
+		)
+	},
+	unknown: fault('unknown')
+};
+
+// Every stop whose comment is laid out from its parts, in each of its forms: a stop that moves to the shape adds its rows here, and the rules below hold it.
+const STOPS: readonly (Row & { readonly cause: Cause })[] = [
+	...CAUSES.map((cause) => ({ cause, ...BY_CAUSE[cause] })),
 	{
 		stop: 'two guarded files',
 		cause: 'tripwire',
@@ -292,11 +401,6 @@ const STOPS: readonly {
 		stop: 'skipped tests in two files',
 		cause: 'tripwire',
 		words: tripwireWords(built(4), [skipping('src/a.spec.ts'), skipping('src/b.spec.ts')], null)
-	},
-	{
-		stop: 'a question from the Review',
-		cause: 'review',
-		words: reviewWords(built(1), review([QUESTION], { kind: 'person' }))
 	},
 	{
 		stop: 'questions from the Review',
@@ -328,7 +432,6 @@ const STOPS: readonly {
 		cause: 'review',
 		words: reviewWords(built(5), review([AGENT, QUESTION], { kind: 'failed' }))
 	},
-	{ stop: 'a note to read', cause: 'note', words: noteWords({ lone: false, pull: PULL }) },
 	{
 		stop: 'a note to read, of a Lone issue',
 		cause: 'note',
@@ -390,11 +493,6 @@ const STOPS: readonly {
 		)
 	},
 	{
-		stop: 'a Ticket that waits on the person with no record of why',
-		cause: 'question',
-		words: ticketsWords({ ...handedBack([]), waiting: [waits('4', 'needs info')] })
-	},
-	{
 		stop: 'a Ticket not marked ready',
 		cause: 'question',
 		words: ticketsWords({ ...handedBack([]), waiting: [waits('4', 'not marked ready')] })
@@ -415,11 +513,6 @@ const STOPS: readonly {
 		})
 	},
 	{
-		stop: 'an interrupted run that handed a Ticket back',
-		cause: 'stranded',
-		words: strandedWords(handedBack([handedFor('4', 'budget')]))
-	},
-	{
 		stop: 'a fault after a Ticket was handed back',
 		cause: 'unknown',
 		words: withAlso(
@@ -432,28 +525,10 @@ const STOPS: readonly {
 		)
 	},
 	{
-		stop: 'passing faults that ran out of tries after a Ticket was handed back',
-		cause: 'passing',
-		words: withAlso(passingWords({ signals: DEFAULT_SIGNAL_NAMES, tries: 3, also: true }), ALSO)
-	},
-	{
 		stop: 'a branch that moved after a Ticket was handed back',
 		cause: 'conflict',
 		words: withAlso(
 			branchMovedWords({ side: 'factory/1-side', signals: DEFAULT_SIGNAL_NAMES }),
-			ALSO
-		)
-	},
-	{
-		stop: 'a secret found after a Ticket was handed back',
-		cause: 'secretFound',
-		words: withAlso(
-			secretFoundWords({
-				host: 'GitHub',
-				spots: [{ file: 'config.ts', line: 12 }],
-				branch: 'factory/1',
-				signals: DEFAULT_SIGNAL_NAMES
-			}),
 			ALSO
 		)
 	},
@@ -473,11 +548,6 @@ const STOPS: readonly {
 		)
 	},
 	{
-		stop: 'a Lone issue with no acceptance criteria',
-		cause: 'contract',
-		words: contractWords(contract(['criteria'], { lone: true }))
-	},
-	{
 		stop: 'two Tickets with no acceptance criteria',
 		cause: 'contract',
 		words: contractWords(contract(['criteria', 'criteria']))
@@ -489,12 +559,6 @@ const STOPS: readonly {
 			...contract([]),
 			gaps: EVERY_GAP.map((gap) => ({ on: '2', gap }))
 		})
-	},
-	{
-		stop: 'a Feature the Preflight says is out of reach',
-		cause: 'outOfReach',
-		quoted: ['it needs a paid API key that the build has no access to.'],
-		words: outOfReachWords({ ...BEFORE, reason: PAID_KEY })
 	},
 	...UNUSABLE.map((unusable) => ({
 		stop: `a line that can't be used: ${unusable.kind}`,
@@ -548,11 +612,6 @@ const STOPS: readonly {
 		words: mergedClashWords({ lone: false, url: PULL.url, base: 'main' })
 	},
 	{
-		stop: 'one red Pull check',
-		cause: 'pullChecks',
-		words: pullChecksWords({ ...built(4), failed: [SITE], tried: 3 })
-	},
-	{
 		stop: 'several red Pull checks, with no fix tried',
 		cause: 'pullChecks',
 		words: pullChecksWords({
@@ -576,15 +635,10 @@ const STOPS: readonly {
 		}))
 	),
 	{
-		stop: 'a person’s push while Nightjar worked',
-		cause: 'conflict',
-		words: branchMovedWords({ side: 'factory/1-a-attempt-push', signals: DEFAULT_SIGNAL_NAMES })
+		stop: 'feedback that was not answered, 3 left',
+		cause: 'changes',
+		words: thrownAwayWords({ ...built(4), left: 3 })
 	},
-	...[1, 3].map((left) => ({
-		stop: `feedback that was not answered, ${String(left)} left`,
-		cause: 'changes' as const,
-		words: thrownAwayWords({ ...built(4), left })
-	})),
 	...[0, 1, 5].flatMap((limit) =>
 		[false, true].map((picks) => ({
 			stop: `${picks ? 'picks' : 'a request for changes'} past a limit of ${String(limit)}`,
@@ -616,7 +670,6 @@ const STOPS: readonly {
 		])
 	},
 	...[
-		{ of: 'with failing tests', failing: 2 },
 		{ of: 'with no test named' },
 		{ of: 'that could not run', broken: true, rounds: 0 },
 		{
@@ -628,33 +681,10 @@ const STOPS: readonly {
 			fixStop: { cause: 'same failure', rounds: 1, limit: 3, spent: 4, cap: 15 } as const
 		},
 		{ of: 'with a Ticket that asks', asks: true }
-	].map(({ of, failing = 0, broken = false, rounds = 3, fixStop, asks = false }) => ({
-		stop: `a red check ${of}`,
-		cause: broken ? ('machine' as const) : ('check' as const),
-		words: redCheckWords({
-			...built(4, { tickets: { built: 3, total: 4 } }),
-			stop: {
-				...stopped({
-					waiting: [waits('5', asks ? 'needs info' : 'not reached')],
-					handed: asks ? [handedFor('5', 'budget')] : []
-				}),
-				red: { broken, failing }
-			},
-			ticket: '#4',
-			rounds,
-			...(fixStop === undefined ? {} : { fixStop })
-		})
+	].map((of) => ({
+		cause: of.broken === true ? ('machine' as const) : ('check' as const),
+		...redCheck(of)
 	})),
-	{
-		stop: 'a failed setup',
-		cause: 'machine',
-		words: setupWords({
-			signals: DEFAULT_SIGNAL_NAMES,
-			command: 'npm ci',
-			built: 0,
-			output: 'npm ERR! network'
-		})
-	},
 	{
 		stop: 'a setup that failed when it ran again',
 		cause: 'machine',
@@ -672,17 +702,7 @@ const STOPS: readonly {
 		cause: 'passing' as const,
 		words: passingWords({ signals: DEFAULT_SIGNAL_NAMES, ...of })
 	})),
-	...(['machine', 'unknown'] as const).map((cause) => ({
-		stop: `a fault whose Cause is ${cause}`,
-		cause,
-		quoted: ['the disk is full.'],
-		words: faultWords({
-			signals: DEFAULT_SIGNAL_NAMES,
-			where: 'while building Ticket #2',
-			reason: 'the disk is full',
-			output: 'df: /work 100%'
-		})
-	})),
+	{ cause: 'machine', ...fault('machine') },
 	...[built(4), built(4, { tickets: { built: 0, total: 0 } }), built(1, { lone: true })].map(
 		(facts) => ({
 			stop: `a Stranded Feature, ${String(facts.tickets.total)} Tickets${facts.lone ? ', Lone' : ''}`,

@@ -14,13 +14,13 @@ Every hand-back records its **Cause**: why the Feature or Ticket now waits on yo
 
 Nightjar picks the Cause where it hands back, from what it knows there. It never guesses it later from the reason's words. So one kind of stop always reads as one Cause.
 
-The [Status note](one-build.md#the-status-note-where-it-stands) keeps it in a hidden line, and shows your move instead. Here is #42's, after its setup failed:
+The [Status note](one-build.md#the-status-note-where-it-stands) keeps it in a hidden line, and shows your move instead, linked to the comment. Here is #42's, after its setup failed:
 
 ```text
 **Waiting on you:** fix `npm ci` on the machine that runs Nightjar
 ```
 
-The comment that reaches you [opens with the same move](signals-and-the-go.md#when-the-draft-waits-on-you). It then says why, and what to do.
+The comment that reaches you [opens with the same move](signals-and-the-go.md#the-next-step). It then says why, and what to do.
 
 ## Five families: what kind of move
 
@@ -98,14 +98,14 @@ Nightjar does not take its word. It runs your check on the branch as it stands:
 - **Green**: the Ticket counts as built, and the Build goes on to the next Ticket. The Status note and the draft pull request list it as built.
 - **Red**: the usual fix rounds run, and a round that changes a file makes the Ticket's ordinary commit. If the rounds change nothing, the Ticket comes back to you with the Cause Check failed.
 
-A Session that says it built the Ticket but changed no file, without answering already done, comes back to you with the Cause Out of reach. The Feature's comment quotes what the Session said, so the reason is there.
+A Session that says it built the Ticket but changed no file, without answering already done, comes back to you with the Cause Out of reach. The Feature's comment folds what the Session said under **Details**, when that Ticket is all it asks about.
 
 <details>
 <summary>What Nightjar records for an already-done Ticket</summary>
 
 - A commit with no change in it. It carries the usual `Factory-Ticket` and `Factory-Session` trailers, and its message holds the Session's summary and its evidence.
 - The [Logbook](../logbook.md) lists the Ticket as built, and says "already done on the branch".
-- A Ticket handed back after a red check: the Feature's comment quotes what the Session said and its evidence.
+- A Ticket handed back after a red check: what the Session said and its evidence are under **Details** too.
 
 </details>
 

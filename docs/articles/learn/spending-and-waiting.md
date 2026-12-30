@@ -18,7 +18,7 @@ A Ticket that reaches a cap stops, and comes back to you with the Cause [Out of 
 <summary>When a cap is checked</summary>
 
 - Nightjar checks a cap between the agent's turns. So one Session may end a little past it.
-- A Ticket handed back on its cap names the cap it reached in its comment.
+- For a Ticket handed back on its cap, the Feature's comment names the cap it reached: the money or the time limit.
 - A quick round spends from the Ticket's money, but not from its fix rounds.
 
 </details>
@@ -47,6 +47,12 @@ Why it was built this way: [ADR 0008](../../adr/0008-one-run-holds-several-slots
 A **Pause** is the whole run waiting until a limit it reached resets, or until you change a limit of your own so that it leaves room. No Slot takes new work, and the Sessions already running finish. Every Feature keeps its Go, and every Ticket keeps ready.
 
 A Pause is not a failure, and nothing comes back to you. The terminal, and the banner at the top of Today in [`nightjar ui`](../reference/cli.md#nightjar-ui), say which limit it is, whose, and when the run goes on. At that time, [`--watch`](../reference/cli.md#nightjar-build) goes on by itself.
+
+A Feature whose build paused gets no comment. Its [Status note](one-build.md#the-status-note-where-it-stands) says so, with when the run goes on:
+
+```text
+**Paused until Tue 1 Dec 00:00:** Your daily limit for this repo, $60.00, was reached. It is the limit you set for Nightjar here, so only Nightjar's own spending counts against it. It resets at Tue 1 Dec 00:00 (in 11 h 5 min), and the run goes on then. Nightjar continues by itself, so you have nothing to do.
+```
 
 | The run paused on | It goes on | To go on sooner |
 | --- | --- | --- |
@@ -193,6 +199,10 @@ Only that Feature waits. The run goes on with the rest of your Queue, so a Retry
 - its [Status note](one-build.md#the-status-note-where-it-stands) says **Paused** until its next try, with the Cause Passing fault, the fault, which try it was, and that there is nothing to do;
 - no comment is posted, as nothing waits on you;
 - [`nightjar ui`](../reference/cli.md#nightjar-ui) lists it under Building with a countdown, not under Your move, as nothing waits on you.
+
+```text
+**Paused until Tue 1 Dec 14:05:** Nightjar stopped on a passing fault in the Review (try 1 of 3): connect: network is unreachable. Nightjar tries again by itself, so you have nothing to do.
+```
 
 Each wait is longer than the one before ([Limits](../limits.md#every-limit-its-default-and-its-key)). If the last try fails too, the Feature comes back to you with [needs info](signals-and-the-go.md#needs-info-and-needs-a-person-nightjar-hands-it-back), the Cause Passing fault and one comment. The outage is lasting: check the machine can reach GitHub, then give the Go again. A build that ends any other way starts the count again.
 

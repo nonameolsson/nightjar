@@ -55,7 +55,7 @@ Done when the person has picked an item, or stops here.
 
 ## 3. Settle one item
 
-Read the item in full first: the latest hand-back comment with its Cause and **Next step**, and what it points at. Then, by its kind:
+Read the item in full first: the latest hand-back comment, whose headline is the person's move and whose steps follow it, and what it points at. A question about a Ticket is on that Ticket. Then, by its kind:
 
 - **Only the Go**: show what ended the wait (the person's own answers with their date, or the merged pull request), then go to step 4.
 - **A question**: put each unanswered question to the person with your recommended answer and why, from the code. Draft the comment, show it, and post it where the question was asked, on their yes.

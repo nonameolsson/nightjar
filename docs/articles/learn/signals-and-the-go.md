@@ -55,13 +55,15 @@ When Nightjar cannot go on, it **hands back** the work to you. It takes working 
 - **needs info**: it has a question, or it got stuck. Answer it, and Nightjar goes on.
 - **needs a person**: a person must decide or finish this. Nightjar has done what it can.
 
-A question is posted on the Ticket. Any other reason is in the Feature's one comment, which names the Ticket. When the run ends with a Ticket waiting, the Feature carries needs info too, so you see it from the Feature.
+A question is posted on the Ticket. Any other reason is in the Feature's one comment, which names the Ticket. When questions are all the run waits on, the Feature gets no comment, and its [Status note](one-build.md#the-status-note-where-it-stands) links to the Ticket's. When the run ends with a Ticket waiting, the Feature carries needs info too, so you see it from the Feature.
+
+A [Retry](spending-and-waiting.md#a-retry-the-build-tries-again-later) and a [Pause](spending-and-waiting.md#a-pause-the-run-waits-and-loses-nothing) hand nothing back, as you have nothing to do.
 
 Nightjar never takes needs info or needs a person off. You do, when you hand the work back to Nightjar. Until then no run builds the Feature.
 
 ## The Next step
 
-A comment that hands work back opens with your move, then says why Nightjar stopped. Its steps follow, your task first. The last ones say which labels to swap, and what Nightjar then does.
+A comment that hands work back opens with your move, then says why Nightjar stopped in a sentence or two. Then come your steps, or your options side by side, each with what it leads to. A label is named only in the step that changes it. The comment is short: at most 80 words of Nightjar's own.
 
 ```text
 **Make Ticket #44 smaller, or let Nightjar try again**
@@ -73,7 +75,7 @@ Nightjar worked on it for 60 minutes, its time limit, and did not finish. The ot
 3. Here, swap the label `needs-info` for `factory-go`. Nightjar then continues from the branch.
 ```
 
-Both the comment and the Next step use the Signal names your repo set, so you can follow them word for word.
+Those steps are the **Next step**. The terminal and [`nightjar ui`](../reference/cli.md#nightjar-ui) say the same sentences. They use the Signal names your repo set, so you can follow them word for word.
 
 A question about a Ticket is posted on that Ticket. Each one is numbered, with the answer Nightjar suggests beside it, so you can often just agree:
 
@@ -106,7 +108,7 @@ All 4 Tickets are built and the check passes. Nightjar stopped because no Ticket
 Why Nightjar stops for this
 ```
 
-The last line links to the page that explains this kind of stop. The Status note, the terminal and [`nightjar ui`](../reference/cli.md#nightjar-ui) say the same options.
+The last line links to the page that explains this kind of stop. The Status note says the same headline, linked to the comment.
 
 When Nightjar cannot finish work on an open draft, the comment has the same shape. So it is for red CI, a merge conflict, your own push while it worked, or a refused secret. It names the job or the branch you need. For red CI:
 
@@ -161,7 +163,9 @@ Here is the Feature from [Features and Tickets](features-and-tickets.md#a-featur
 | Nightjar takes it again, and builds #44 | working | ready, working |
 | The run ends with the draft pull request | none | ready |
 
-You answer on #44: "Per device: keep it in the browser." You have write access, so your comment is trusted. Then you follow the Next step: needs info off #44 and ready back on, needs info off #42 and the Go back on.
+The question is all that run waits on, so #42 gets no comment. Its Status note links to the one on #44.
+
+You answer on #44: "Per device: keep it in the browser." You have write access, so your comment is trusted. Then you do what the comment says: needs info off #44 and ready back on, needs info off #42 and the Go back on.
 
 The next run goes on from the branch. #43 is already built, so it builds only #44.
 

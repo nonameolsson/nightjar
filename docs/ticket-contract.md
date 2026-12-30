@@ -37,7 +37,7 @@ To make a Ticket wait for another, link them on the Tracker: **blocked by** on G
 
 ### When a Ticket breaks the contract
 
-Nightjar checks a Feature as soon as it takes it, and that costs nothing. The Feature is handed back with [`needs-info`](articles/reference/signals.md#needs-info) and a comment that lists each fault when a Ticket has:
+Nightjar checks a Feature as soon as it takes it, and that costs nothing. The Feature is handed back with [`needs-info`](articles/reference/signals.md#needs-info) and a comment that says what to add or change for each fault when a Ticket has:
 
 - no acceptance criteria;
 - a `**Model:**` or `**Effort:**` line with no value;
@@ -95,7 +95,7 @@ Each goes on a line of its own, anywhere in the Feature's body.
 | `**Base:** deps/date-fns` | Builds on top of that branch: [below](#a-features-base-branch). |
 | `**Repo:** acme/widgets` | Builds in that repo: [below](#a-features-repo). |
 
-A line that names an unknown Workflow, a branch name git can't take, or no repo gets the Feature [`needs-info`](articles/reference/signals.md#needs-info), and nothing is built.
+A line that names an unknown Workflow, a branch name git can't take, or no repo gets the Feature [`needs-info`](articles/reference/signals.md#needs-info), and nothing is built. The comment says what to write in its place.
 
 ### A Feature's base branch
 
@@ -146,7 +146,9 @@ A built Ticket keeps [`ready-for-agent`](articles/reference/signals.md#ready-for
 
 ### Handing work back
 
-Nightjar takes [`needs-info`](articles/reference/signals.md#needs-info) and [`ready-for-human`](articles/reference/signals.md#ready-for-human) off only when the pull request merges. Otherwise you do that, and then give the Go again. Each comment that hands work back says what to change ([The Next step](articles/learn/signals-and-the-go.md#the-next-step)). When the draft waits for you, its **Your move** box says it too.
+Nightjar takes [`needs-info`](articles/reference/signals.md#needs-info) and [`ready-for-human`](articles/reference/signals.md#ready-for-human) off only when the pull request merges. Otherwise you do that, and then give the Go again.
+
+Each stop posts one comment: your move, why, and your steps ([The Next step](articles/learn/signals-and-the-go.md#the-next-step)). A Ticket gets a comment only for its questions. When the draft waits for you, its **Your move** box says it too.
 
 Signals are labels or tags, and never your Tracker's states. With [`issueStatus`](articles/reference/factory-json.md#issuestatus) on, Nightjar also shows its progress in the issue's status, but never reads it.
 

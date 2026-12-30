@@ -83,7 +83,7 @@ Guard more files with [`tripwires`](configure.md#tripwires-guard-more-of-your-fi
 
 ## A secret the Code host refuses
 
-When your Code host's push protection refuses a push that holds a secret, nothing is pushed. The Feature gets [`ready-for-human`](reference/signals.md#ready-for-human) with the Cause **Secret found**. The comment names the file and line, never the value, and says to revoke the secret first.
+When your Code host's push protection refuses a push that holds a secret, nothing is pushed. The Feature gets [`ready-for-human`](reference/signals.md#ready-for-human) with the Cause **Secret found**. The comment names the file and line, never the value, and says to cancel the key first.
 
 1. Revoke the secret where it was issued, as it has left your hands.
 2. Remove it from every commit of the branch, in the checkout Nightjar runs in. The refused work is on the local side branch that ends in `-attempt-secret`.
