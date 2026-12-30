@@ -2,7 +2,7 @@ import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { holds } from './fakes/property.js';
 import { GUARDED_PATTERNS } from './guarded-lines.js';
-import { tripwires } from './tripwires.js';
+import { tripwireLine, tripwires, withTripwires, type Tripwire } from './tripwires.js';
 
 const TEST_FILE = 'src/list.spec.ts';
 const CODE_FILE = 'src/helpers.ts';
@@ -116,6 +116,62 @@ const own = fc
 			.array(fc.constantFrom('.signedOut', '?.queue', '()', '[0]', '.submit()'), { maxLength: 3 })
 			.map((rest) => `${head}${rest.join('')}`)
 	);
+
+// a file name, and the added line a pattern Tripwire quotes: whatever one line of a diff can hold
+const named = fc.oneof(
+	fc.constantFrom('a.spec.ts', 'docs/a b.ts', '$&.ts', '## Tripwires', 'é.ts'),
+	fc.stringMatching(/^[\w $&#<!>.-]{1,20}$/)
+);
+const quoted = fc.oneof(
+	fc.constantFrom('it.skip(', '$& $1', '<!-- x -->', '## Cost', 'x'.repeat(200)),
+	fc.string({ unit: 'binary', maxLength: 40 }).map((s) => s.replaceAll('\n', ' '))
+);
+const tripwire: fc.Arbitrary<Tripwire> = fc.oneof(
+	fc.record({
+		kind: fc.constant('path' as const),
+		file: named,
+		content: fc.constant('id'),
+		guard: fc.constantFrom('check' as const, 'workflow' as const, 'repo' as const)
+	}),
+	fc.record({
+		kind: fc.constant('pattern' as const),
+		file: named,
+		content: fc.constant('id'),
+		line: fc.nat(1000),
+		text: quoted,
+		pattern: fc.constantFrom(...GUARDED_PATTERNS)
+	})
+);
+const some = fc.array(tripwire, { minLength: 1, maxLength: 4 });
+// what a draft's body holds around the section: a summary before it, and the Cost section or a mark after it
+const bodies = fc
+	.tuple(
+		fc.constantFrom('', 'Summary', '## What\n\nText'),
+		fc.constantFrom('', '\n\n## Cost\n\n$1', '\n\n<!-- nightjar-feature: 1 -->')
+	)
+	.map(([before, after]) => `${before}${after}`);
+
+// The lines of a body that are not blank
+const linesOf = (body: string) => body.split('\n').filter((l) => l !== '');
+
+describe("a draft's Tripwires section, while its own Tripwires still wait on a person", () => {
+	it('keeps every line it listed, lists each new one once, and adds nothing twice', async () => {
+		await holds(
+			fc.property(bodies, some, some, (body, first, more) => {
+				const listed = withTripwires(body, first);
+				const got = withTripwires(listed, more, true);
+				const lines = linesOf(got);
+				const before = linesOf(listed);
+				for (const line of before) expect(lines).toContain(line);
+				const added = [...new Set(more.map(tripwireLine))].filter((l) => !before.includes(l));
+				for (const line of added) expect(lines).toContain(line);
+				const twice = withTripwires(got, more, true);
+				expect(twice).toBe(got);
+				expect(lines.filter((l) => l === '## Tripwires')).toHaveLength(1);
+			})
+		);
+	});
+});
 
 describe('a guarded pattern', () => {
 	it('trips where it is written as code, whatever stands before it on the line', async () => {
