@@ -92,6 +92,7 @@ describe('branchCheck', () => {
 					run: 'work',
 					end,
 					durationMs: 420_000,
+					waitedMs: 0,
 					ticket: '2',
 					session: 'build-1'
 				}
@@ -142,6 +143,23 @@ describe('branchCheck', () => {
 			{ run: 'flakeRerun', durationMs: 420_000 },
 			{ run: 'work', durationMs: 420_000 }
 		]);
+	});
+
+	it('logs how long a check waited for its Turn on its one entry, and counts that wait as the work’s', async () => {
+		const { checks, logged, turns, later } = await checking({ result: GREEN, minutes: 7 });
+		const free = taken(turns);
+		const waiting = checks.run(WORK);
+		await settled();
+		later(20);
+		expect(checks.waited()).toBe(1_200_000);
+		free();
+		await waiting;
+		expect(logged()).toMatchObject([{ waitedMs: 1_200_000, durationMs: 420_000 }]);
+		// the next starts at once, and its own time is no wait
+		await checks.run(WORK);
+		expect(logged()).toMatchObject([{ waitedMs: 1_200_000 }, { waitedMs: 0 }]);
+		expect(logged()).toHaveLength(2);
+		expect(checks.waited()).toBe(1_200_000);
 	});
 
 	it('leaves the line at once when a person stops the run, never runs the check, and logs nothing', async () => {

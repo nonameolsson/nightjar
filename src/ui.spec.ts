@@ -7581,6 +7581,21 @@ describe('nightjar ui Logbook page', () => {
 		expect(line).not.toContain('<details');
 	});
 
+	it('says on a check’s line how long it waited for its Turn, and nothing when it started at once', () => {
+		note(0, { kind: 'buildStarted', by: 'go', branch: 'factory/261-logbook', workflow: null });
+		note(0, { kind: 'ticketStarted', ticket: '266' });
+		const check = { kind: 'check', run: 'work', end: 'green', durationMs: 401_000 } as const;
+		note(4, { ...check, ticket: '266', waitedMs: 420_000 });
+		note(9, { ...check, ticket: '266', waitedMs: 0 });
+		const page = drawn();
+		const list = page.slice(page.indexOf('<ol class="book" aria-label="Logbook">'));
+		const [book = ''] = /^.*?<\/ol>/s.exec(list) ?? [];
+		const lines = book.match(/<li class="decision check">.*?<\/li>/gs) ?? [];
+		expect(lines).toHaveLength(2);
+		expect(lines[0]).toContain('took 6m 41s, after waiting 7m 00s for a Turn</p></li>');
+		expect(lines[1]).toContain('Check: green, took 6m 41s</p></li>');
+	});
+
 	it('says how many Logbook lines could not be read, and nothing when all were', () => {
 		seed();
 		const path = join(root, '.factory', 'logbook', '261.jsonl');

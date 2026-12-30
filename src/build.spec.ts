@@ -135,6 +135,7 @@ import {
 	type OpenWorktree
 } from './worktree.js';
 import { BASE_RED_MARKER, reportBaseRuns } from './base-report.js';
+import type { BaseRuns } from './base-run.js';
 import { noteFor, type LogbookEntry } from './logbook.js';
 import { decisionText } from './logbook-text.js';
 import { owedOf } from './owed.js';
@@ -8513,6 +8514,26 @@ const loggedOf = <K extends LogbookEntry['kind']>(world: World, kind: K) => {
 	return world.logbook.all().filter(of);
 };
 
+// Turns in which each command waits before it starts, while `pass` moves the clock
+const turnsAfter = (pass: () => void): Turns => ({
+	run: (ask, command) => {
+		ask.waiting?.(0);
+		pass();
+		return command();
+	}
+});
+
+// The Base runs of `world`, each asked for waiting for `on` first, while `pass` moves the clock
+const behindBase = (world: World, on: 'worktree' | 'baseRun', pass: () => void): BaseRuns => ({
+	...world.baseRuns,
+	of: (base, run, asker) => {
+		asker?.waiting?.({ run: 'baseRun', on });
+		pass();
+		asker?.waiting?.(null);
+		return world.baseRuns.of(base, run, asker);
+	}
+});
+
 describe('the limits of the Pull-check pass', () => {
 	const FAILURES = [
 		{ check: 'CI / test', job: 'test', step: 'Run npm test', logTail: 'Error: TZ is not set' },
@@ -8899,6 +8920,50 @@ describe('the limits of the Pull-check pass', () => {
 		expect(world.tracker.signalsOf('1')).toEqual(['human']);
 		expect(lastSaid(world)).toContain('Pull-check fix 1 gave up: it ran past its 30 minutes.');
 	});
+
+	it.each<[string, (world: World, pass: () => void) => Partial<Deps>]>([
+		['nothing', () => ({})],
+		['a Turn', (_world, pass) => ({ turns: turnsAfter(pass) })],
+		['the base worktree', (world, pass) => ({ baseRuns: behindBase(world, 'worktree', pass) })],
+		[
+			'another build’s Base run',
+			(world, pass) => ({ baseRuns: behindBase(world, 'baseRun', pass) })
+		]
+	])(
+		'leaves an hour spent waiting for %s out of fixMinutes, and counts the time its own check ran',
+		async (_what, arrange) => {
+			const world = makeWorld();
+			await redDraft(world);
+			world.checkOk = false;
+			// the Feature's own failing test, which only the base can tell from a Base failure
+			world.checkOutput = ' FAIL  src/own.spec.ts > it > works\n Duration  1.0s';
+			world.baseOutput = ' FAIL  src/other.spec.ts > it > works\n Duration  1.0s';
+			let clock = new Date(2026, 9, 30, 9).getTime();
+			const waits = arrange(world, () => (clock += 60 * 60_000));
+			const { fixAgent } = world;
+			world.fixAgent = (req) => {
+				clock += (req.of.kind === 'pullChecks' ? 10 : 25) * 60_000;
+				return fixAgent(req);
+			};
+			const inner = deps(world);
+			await watch(world, {
+				deps: {
+					...waits,
+					now: () => new Date(clock),
+					runCheck: (command, cwd, env) => {
+						if (cwd !== baseTree(world)) clock += 5 * 60_000;
+						return inner.runCheck(command, cwd, env);
+					}
+				}
+			});
+			// 30 minutes, less the Session's 10 and the 5 of each of the two checks before the fix round
+			expect(fixes(world).map((f) => [f.of.kind, f.minutes])).toEqual([
+				['pullChecks', 30],
+				['build', 10]
+			]);
+			expect(lastSaid(world)).toContain('Pull-check fix 1 gave up: it ran past its 30 minutes.');
+		}
+	);
 
 	it('runs the round on fixUsd and fixMinutes as factory.json sets them', async () => {
 		const world = makeWorld();
@@ -10385,30 +10450,37 @@ describe('the Conflict fix in --watch', () => {
 		expect(lastSaid(world)).toContain('Conflict fix 1 gave up: it reached its cap of $2.50.');
 	});
 
-	it('gives each Session what is left of fixMinutes, and stops a fix that runs past them as given up', async () => {
-		const world = makeWorld();
-		await conflictingDraft(world);
-		world.checkOk = false;
-		let clock = new Date(2026, 9, 30, 9).getTime();
-		const { conflictsAgent, fixAgent } = world;
-		// the Conflict fix's Session takes 10 minutes, the check's first fix round 25
-		world.conflictsAgent = (req) => {
-			clock += 10 * 60_000;
-			return conflictsAgent(req);
-		};
-		world.fixAgent = (req) => {
-			clock += 25 * 60_000;
-			return fixAgent(req);
-		};
-		const limits = { ...LIMITS, conflictFixUsd: 50 };
-		await queue(watch(world, { deps: { now: () => new Date(clock) }, setup: { limits } }), false);
+	it.each([
+		['started at once', 0],
+		['waited an hour for its Turn', 60]
+	])(
+		'gives each Session what is left of fixMinutes, and stops a fix that runs past them as given up, when its check %s',
+		async (_what, wait) => {
+			const world = makeWorld();
+			await conflictingDraft(world);
+			world.checkOk = false;
+			let clock = new Date(2026, 9, 30, 9).getTime();
+			if (wait > 0) world.turns = turnsAfter(() => (clock += wait * 60_000));
+			const { conflictsAgent, fixAgent } = world;
+			// the Conflict fix's Session takes 10 minutes, the check's first fix round 25
+			world.conflictsAgent = (req) => {
+				clock += 10 * 60_000;
+				return conflictsAgent(req);
+			};
+			world.fixAgent = (req) => {
+				clock += 25 * 60_000;
+				return fixAgent(req);
+			};
+			const limits = { ...LIMITS, conflictFixUsd: 50 };
+			await queue(watch(world, { deps: { now: () => new Date(clock) }, setup: { limits } }), false);
 
-		expect(askedOf(world, 'conflicts').map((r) => r.minutes)).toEqual([30]);
-		const onIt = askedOf(world, 'fix').filter((r) => r.at.branch === BRANCH);
-		expect(onIt.map((r) => r.minutes)).toEqual([20]);
-		expect(pushesOf(world)).toBe(1);
-		expect(lastSaid(world)).toContain('Conflict fix 1 gave up: it ran past its 30 minutes.');
-	});
+			expect(askedOf(world, 'conflicts').map((r) => r.minutes)).toEqual([30]);
+			const onIt = askedOf(world, 'fix').filter((r) => r.at.branch === BRANCH);
+			expect(onIt.map((r) => r.minutes)).toEqual([20]);
+			expect(pushesOf(world)).toBe(1);
+			expect(lastSaid(world)).toContain('Conflict fix 1 gave up: it ran past its 30 minutes.');
+		}
+	);
 
 	describe('a draft the Code host said conflicts that now merges clean', () => {
 		// the base moved on with a file of its own alone, and the Code host's word is stale
@@ -10431,6 +10503,19 @@ describe('the Conflict fix in --watch', () => {
 			expect(world.checks.filter((c) => c.cwd === tree())).toHaveLength(1);
 			expect(pushesOf(world)).toBe(2);
 			expect(world.host.branchMessages(BRANCH)?.at(-1)).toContain('Factory-Conflicts: 1');
+		});
+
+		it('gives the Session all of fixMinutes when the check before it waited an hour for its Turn', async () => {
+			const world = makeWorld();
+			await staleDraft(world);
+			world.checkOk = false;
+			let clock = new Date(2026, 9, 30, 9).getTime();
+			world.turns = turnsAfter(() => (clock += 60 * 60_000));
+			await queue(watch(world, { deps: { now: () => new Date(clock) } }), false);
+
+			expect(askedOf(world, 'conflicts').map((r) => r.minutes)).toEqual([
+				LIMITS.conflictFixMinutes
+			]);
 		});
 
 		it("gets a new Session when the check fails, given the check's output and no file, and is pushed once green", async () => {
@@ -18167,6 +18252,33 @@ describe('the Turns', () => {
 		free();
 		expect(await both).toMatchObject([{ kind: 'pull' }, { kind: 'pull' }]);
 		expect(world.checks).toHaveLength(3);
+	});
+
+	it('gives a Ticket whose check waited an hour the minutes for its fix rounds that one whose check started at once gets, and logs the wait', async () => {
+		const ticket = async (wait: number) => {
+			const world = makeWorld();
+			let clock = new Date(2026, 9, 30, 9).getTime();
+			if (wait > 0) world.turns = turnsAfter(() => (clock += wait * 60_000));
+			world.checkOk = false;
+			const { fixAgent } = world;
+			world.fixAgent = (req) => {
+				world.checkOk = true;
+				return fixAgent(req);
+			};
+			const d: Deps = { ...deps(world), now: () => new Date(clock) };
+			await buildFeature(d, setup(world), '1');
+			return {
+				minutes: askedOf(world, 'fix').map((f) => f.minutes),
+				waited: loggedOf(world, 'check').map((e) => e.waitedMs)
+			};
+		};
+		const atOnce = await ticket(0);
+		const later = await ticket(60);
+
+		expect(atOnce.minutes).toHaveLength(1);
+		expect(later.minutes).toEqual(atOnce.minutes);
+		expect(atOnce.waited).toEqual(atOnce.waited.map(() => 0));
+		expect(later.waited).toEqual(atOnce.waited.map(() => 3_600_000));
 	});
 
 	it('ends a build stopped while its check waits at once, as one stopped during the check: nothing kept, and the check never run', async () => {

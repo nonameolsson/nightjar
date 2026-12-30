@@ -244,7 +244,10 @@ export function decisionText(entry: LogbookEntry, signals: SignalNames): Decisio
 			if (entry.skipped !== undefined)
 				return { line: `${CHECK_RUN[entry.run]}: skipped, as ${entry.skipped}` };
 			const took = entry.durationMs === undefined ? '' : `, took ${elapsed(entry.durationMs)}`;
-			return { line: `${CHECK_RUN[entry.run]}: ${CHECK_END[entry.end]}${took}` };
+			// under a second there is no time to say, and an older entry holds none
+			const ms = entry.waitedMs ?? 0;
+			const waited = ms < 1000 ? '' : `, after waiting ${elapsed(ms)} for a Turn`;
+			return { line: `${CHECK_RUN[entry.run]}: ${CHECK_END[entry.end]}${took}${waited}` };
 		}
 		case 'checkRed':
 			return {

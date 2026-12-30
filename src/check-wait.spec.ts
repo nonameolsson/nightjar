@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { inTurn, waitTeller, waitWords, type Wait } from './check-wait.js';
+import { inTurn, waitClock, waitTeller, waitWords, type Wait } from './check-wait.js';
 import { LeftLine, turns } from './turns.js';
 
 // A command that runs until the spec ends it
@@ -41,6 +41,38 @@ describe('the words of a wait', () => {
 		tell(null);
 		expect(told).toEqual([wait, wait, null]);
 		expect(said).toEqual(['#1: Waiting to run the check, next in line']);
+	});
+});
+
+describe('the time a piece of work waited', () => {
+	it('adds up each wait, whatever it is for, and counts no time between them', () => {
+		let now = 0;
+		const told: (Wait | null)[] = [];
+		const clock = waitClock(
+			() => new Date(now),
+			(wait) => told.push(wait)
+		);
+		expect(clock.waited()).toBe(0);
+		const waits: Wait[] = [
+			{ run: 'check', on: 'turn', ahead: 1 },
+			{ run: 'proofRun', on: 'worktree' },
+			{ run: 'baseRun', on: 'baseRun' }
+		];
+		for (const [n, wait] of waits.entries()) {
+			clock.tell(wait);
+			now += 10;
+			// told again as the line moves, which starts the wait no later
+			clock.tell(wait);
+			now += 5;
+			// a wait that still goes on counts so far
+			expect(clock.waited()).toBe(15 * (n + 1));
+			clock.tell(null);
+			// the command's own time
+			now += 1000;
+			clock.tell(null);
+		}
+		expect(clock.waited()).toBe(45);
+		expect(told).toHaveLength(12);
 	});
 });
 

@@ -1,6 +1,6 @@
-// The one place that runs the repo's check on a Feature's branch: after a piece of work and in its fix rounds, again after `setup` ran again, as a Flake re-run, on a Conflict fix's clean merge, and on a guarded file put back. Each one leaves a `check` entry in the Feature's Logbook: what it was, how it ended and how long it took, or why it was skipped. A build makes one of these, and so does each pass over an open draft, so what it remembers of the last green check goes with them (docs/adr/0070). The Base run, the Proof run and the Verifier's specs run on another commit or command, and `nightjar init` on no branch, so none of them goes through it.
+// The one place that runs the repo's check on a Feature's branch: after a piece of work and in its fix rounds, again after `setup` ran again, as a Flake re-run, on a Conflict fix's clean merge, and on a guarded file put back. Each one leaves a `check` entry in the Feature's Logbook: what it was, how it ended, how long it took and how long it waited for its Turn, or why it was skipped. A build makes one of these, and so does each pass over an open draft, so what it remembers of the last green check goes with them (docs/adr/0070). The Base run, the Proof run and the Verifier's specs run on another commit or command, and `nightjar init` on no branch, so none of them goes through it.
 import type { Deps, Setup } from './build.js';
-import { inTurn, type TellWait } from './check-wait.js';
+import { inTurn, waitClock, type TellWait } from './check-wait.js';
 import type { CheckResult } from './check.js';
 import { envOf } from './coding-agent.js';
 import type { Decision, Note } from './logbook.js';
@@ -34,6 +34,8 @@ export interface BranchCheck {
 	setupRan(): void;
 	// tells what this work waits for before a command (src/check-wait.ts), for the check and for what else the work waits to run
 	readonly waits: TellWait;
+	// how long the work has waited by `waits`, in milliseconds; its minutes leave this out
+	waited(): number;
 }
 
 // The last green check, and what it was green on.
@@ -62,6 +64,7 @@ export function branchCheck(
 	waits: TellWait = () => undefined
 ): BranchCheck {
 	let green: Green | null = null;
+	const clock = waitClock(deps.now, waits);
 	const place = ({ ticket, session }: CheckedWork) => ({
 		...(ticket === null ? {} : { ticket }),
 		...(session === undefined ? {} : { session })
@@ -83,6 +86,8 @@ export function branchCheck(
 			const command = setup.check;
 			const on = { files: await tree.fingerprint(), commit: await tree.head(), command, forTicket };
 			let durationMs = 0;
+			let waitedMs = 0;
+			const waitedBefore = clock.waited();
 			const env = checkEnv(envOf(setup), forTicket);
 			let check: CheckResult;
 			try {
@@ -91,8 +96,9 @@ export function branchCheck(
 					deps.turns,
 					{ kind, signal: setup.signal },
 					'check',
-					waits,
+					clock.tell,
 					async () => {
+						waitedMs = clock.waited() - waitedBefore;
 						// timed inside its Turn, so the wait for one is no part of how long the check took
 						const began = deps.now().getTime();
 						const got = await deps.runCheck(command, tree.at.folder, env);
@@ -112,6 +118,7 @@ export function branchCheck(
 				run,
 				end: endOf(check),
 				durationMs,
+				waitedMs,
 				...place(work)
 			});
 			return check;
@@ -137,6 +144,7 @@ export function branchCheck(
 		setupRan() {
 			green = null;
 		},
-		waits
+		waits: clock.tell,
+		waited: clock.waited
 	};
 }

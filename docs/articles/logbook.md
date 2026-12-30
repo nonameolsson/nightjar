@@ -143,6 +143,12 @@ Flake re-run: green, took 6m 35s
 
 A check ends *green*, *red* or *could not run*. One you stopped has no line.
 
+A check that waited for its [Turn](settings.md#slots-and-turns) says how long, so you can tell a slow check from a long line. The length before it is the check's own time:
+
+```text
+Check: green, took 6m 41s, after waiting 13m 00s for a Turn
+```
+
 When no file changed since the check last passed, Nightjar skips it. The line then says so in place of a length ([when it skips one](red-check.md#when-nightjar-skips-the-check)):
 
 ```text

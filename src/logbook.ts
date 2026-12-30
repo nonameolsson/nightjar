@@ -172,12 +172,13 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		reason: z.string().optional(),
 		unjudged: z.string().optional()
 	}),
-	// one run of the check on the Feature's branch (src/branch-check.ts), whatever came of it: `run` says whether it was a check of the work, the repeat after `setup` ran again (`afterSetup`) or a Flake re-run, `end` how it ended (`broken` for a check that could not run), and `durationMs` how long it took. One that was skipped counts as `green`, and has why in `skipped` in place of `durationMs`. One a person's stop cut short writes none, and neither did a run from before checks were logged.
+	// one run of the check on the Feature's branch (src/branch-check.ts), whatever came of it: `run` says whether it was a check of the work, the repeat after `setup` ran again (`afterSetup`) or a Flake re-run, `end` how it ended (`broken` for a check that could not run), `durationMs` how long it took, and `waitedMs` how long it waited for its Turn before that, 0 when it started at once (entries from before the wait was recorded lack it). One that was skipped counts as `green`, and has why in `skipped` in place of both. One a person's stop cut short writes none, and neither did a run from before checks were logged.
 	z.object({
 		kind: z.literal('check'),
 		run: z.enum(['work', 'afterSetup', 'flakeRerun']),
 		end: z.enum(['green', 'red', 'broken']),
 		durationMs: z.number().optional(),
+		waitedMs: z.number().optional(),
 		skipped: z.string().optional()
 	}),
 	// the check failed, and `report`, the gate report as handed over, starts fix round `round` of `rounds`

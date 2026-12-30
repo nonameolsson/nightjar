@@ -145,6 +145,19 @@ describe('nightjar logbook FEATURE', () => {
 		]);
 	});
 
+	it('says how long a check waited for its Turn, and nothing for one that started at once', async () => {
+		const check = { kind: 'check', run: 'work', end: 'green', durationMs: 390_000 } as const;
+		decided(4, { ...check, waitedMs: 420_000 });
+		decided(20, { ...check, waitedMs: 0 });
+
+		expect(await runNightjar(['logbook', '1'], host(dir))).toBe(0);
+
+		expect(untimed(out.join('\n')).split('\n').slice(1)).toEqual([
+			'<time>  Check: green, took 6m 30s, after waiting 7m 00s for a Turn',
+			'<time>  Check: green, took 6m 30s'
+		]);
+	});
+
 	it("names a Ticket's title with its number where the start recorded one", async () => {
 		decided(0, { kind: 'ticketStarted', ticket: '2', title: 'Retry a `failed` payment' });
 		decided(1, { kind: 'ticketStarted', ticket: '3' });

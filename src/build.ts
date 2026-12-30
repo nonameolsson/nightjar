@@ -6328,7 +6328,9 @@ async function revisitRound(deps: Deps, setup: Setup, o: RevisitRun, pass: Revis
 		return side;
 	};
 	building(session);
-	const deadline = deps.now().getTime() + minutes * 60_000;
+	const due = deps.now().getTime() + minutes * 60_000;
+	// the pass's minutes leave out what the round waited for a Turn or the base (docs/adr/0069)
+	const deadline = () => due + checks.waited();
 	return {
 		// the Session the round is in now
 		session: () => session,
@@ -6340,7 +6342,7 @@ async function revisitRound(deps: Deps, setup: Setup, o: RevisitRun, pass: Revis
 				name,
 				reset: { to: 'commit', commit: before },
 				usd: cap,
-				deadline,
+				deadline: deadline(),
 				line: { step: pass.step, ticket: null },
 				building: (id, attempt) => {
 					inSession(id);
@@ -6427,7 +6429,7 @@ async function revisitRound(deps: Deps, setup: Setup, o: RevisitRun, pass: Revis
 		// Why the fix rounds stopped short of a green check: one of the round's own caps, else they ran out.
 		stillRed: (spent: number) => {
 			if (!allowanceOf(deps)(cap, spent).enough) return `it reached its cap of ${dollars(cap)}`;
-			if (deps.now().getTime() >= deadline) return `it ran past its ${String(minutes)} minutes`;
+			if (deps.now().getTime() >= deadline()) return `it ran past its ${String(minutes)} minutes`;
 			return `\`${setup.check}\` still fails after the fix rounds`;
 		},
 		// The green fix, committed, pushed: on the Code host, set aside because a person pushed first, or failed on a fault. A pushed one says what its check passed on, for the body.

@@ -43,6 +43,7 @@ const checked = (run: 'work' | 'afterSetup' | 'flakeRerun', end: 'green' | 'red'
 	run,
 	end,
 	durationMs: CHECK_TOOK,
+	waitedMs: 0,
 	ticket: '2',
 	session: 'build-1'
 });

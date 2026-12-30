@@ -549,7 +549,7 @@ export async function fixUntilGreen(ctx: FixContext, o: FixWork): Promise<FixEnd
 			start: { kind: 'resume', sessionId: o.sessionId },
 			reset: { to: 'snapshot', mark },
 			usd: budget,
-			...(o.deadline === undefined ? {} : { deadline: o.deadline }),
+			...(o.deadline === undefined ? {} : { deadline: o.deadline() }),
 			line: { step: 'fix', ticket: o.ticket },
 			building: (sessionId, attempt) =>
 				ctx.building(o.ticket, sessionId, { round, rounds: limits.fixRounds }, attempt),
@@ -709,7 +709,7 @@ export async function quickUntilGreen(
 			start: { kind: 'resume', sessionId: o.sessionId },
 			reset: { to: 'snapshot', mark },
 			usd: budget,
-			...(o.deadline === undefined ? {} : { deadline: o.deadline }),
+			...(o.deadline === undefined ? {} : { deadline: o.deadline() }),
 			line: { step: 'quick', ticket: o.ticket },
 			building: (sessionId, attempt) =>
 				ctx.quicking(o.ticket, sessionId, { round, rounds: setup.limits.quickRounds }, attempt),
@@ -779,5 +779,5 @@ const sameFailure = (a: CheckResult, b: CheckResult): boolean =>
 	a.fingerprint === b.fingerprint;
 
 // What is left of the minutes before `deadline`; nothing for work without one.
-const minutesLeft = (now: () => Date, deadline: number | undefined) =>
-	deadline === undefined ? undefined : (deadline - now().getTime()) / 60_000;
+const minutesLeft = (now: () => Date, deadline: FixWork['deadline']) =>
+	deadline === undefined ? undefined : (deadline() - now().getTime()) / 60_000;

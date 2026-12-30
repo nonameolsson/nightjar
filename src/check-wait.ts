@@ -45,6 +45,29 @@ export function waitTeller(
 	};
 }
 
+// A piece of work's teller that also adds up how long the work waited: from the first thing it is told it waits for, to the null that ends it. What the work limits in minutes leaves that time out (docs/adr/0069). Its commands run with no wait told, so their time is no part of it.
+export interface WaitClock {
+	readonly tell: TellWait;
+	// the time waited so far, in milliseconds, a wait that goes on too
+	readonly waited: () => number;
+}
+
+export function waitClock(now: () => Date, tell: TellWait): WaitClock {
+	let ended = 0;
+	let since: number | null = null;
+	const going = () => (since === null ? 0 : now().getTime() - since);
+	return {
+		tell: (wait) => {
+			if (wait === null) {
+				ended += going();
+				since = null;
+			} else since ??= now().getTime();
+			tell(wait);
+		},
+		waited: () => ended + going()
+	};
+}
+
 // Runs `command`, which is `run`, in one of the run's Turns, telling how long the line is while it waits for one. The wait ends as the command starts, or as a stop takes it out of the line.
 export async function inTurn<T>(
 	turns: Turns,
