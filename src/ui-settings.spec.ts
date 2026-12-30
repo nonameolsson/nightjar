@@ -969,13 +969,18 @@ describe('a file that does not load', () => {
 describe('the Settings page', () => {
 	const tabsOf = (doc: Doc) => [...doc.querySelectorAll('.set-tabs [role="tab"]')];
 
-	it('is two tabs, each saying whom it changes Nightjar for, with Your settings open', () => {
+	it('is three tabs, each saying whom it changes Nightjar for, with Your settings open', () => {
 		const doc = page();
 		expect(tabsOf(doc).map((t) => t.querySelector('.set-tab-who')?.textContent)).toEqual([
 			'Only you, in every repo',
-			'Everyone in this repo'
+			'Everyone in this repo',
+			'Only this device'
 		]);
-		expect(tabsOf(doc).map((t) => t.getAttribute('aria-selected'))).toEqual(['true', 'false']);
+		expect(tabsOf(doc).map((t) => t.getAttribute('aria-selected'))).toEqual([
+			'true',
+			'false',
+			'false'
+		]);
 		for (const tab of tabsOf(doc)) {
 			const panel = doc.getElementById(tab.getAttribute('aria-controls') ?? '');
 			expect(panel?.getAttribute('role')).toBe('tabpanel');
@@ -1027,7 +1032,7 @@ describe('the Settings page', () => {
 	it('says Your settings and Repo settings, and calls neither a config', () => {
 		const doc = page();
 		const headings = [...doc.querySelectorAll('main h1, main h2')].map((h) => h.textContent);
-		expect(headings).toEqual(['Settings', 'Your settings', 'Repo settings']);
+		expect(headings).toEqual(['Settings', 'Your settings', 'Repo settings', 'Notifications']);
 		// what the page itself says around the keys, without the two files' names
 		const said = [...doc.querySelectorAll('main h1, main h2, main .wm-line')]
 			.map((e) => e.textContent.replace(/\S*(config|factory)\.json/g, ''))

@@ -16,6 +16,7 @@ See your Fleet, and give the Go, from your phone.
 > - **give the Go**, which starts builds that spend money
 > - **reply** to Open issues on your pull requests as you
 > - **change your limits**, such as how much a run may spend a day
+> - **turn on [Notifications](settings-page.md#turn-on-notifications)** for a device of their own, which then gets yours
 
 ## Steps
 

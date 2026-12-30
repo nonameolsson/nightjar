@@ -107,6 +107,7 @@ import { runSurveyCommand } from './survey.js';
 import { exploreDepsOf, exploreIssue, runExploreCommand } from './explore.js';
 import { runPreflightCommand } from './preflight-command.js';
 import { runUiCommand, UI_USAGE } from './ui-command.js';
+import type { PushPost } from './web-push.js';
 import { APP_USAGE, runAppCommand } from './app-command.js';
 import { runUpgradeCommand, UPGRADE_USAGE } from './upgrade-command.js';
 import { realSeams, startStale } from './stale.js';
@@ -238,6 +239,8 @@ export interface Host {
 	readonly gh?: GhRunner;
 	// reads Alertmanager for `nightjar intake` and `nightjar doctor`; fetch unless a spec passes a fake Alertmanager
 	readonly alertmanager?: AlertmanagerFetch;
+	// posts a Notification to a device's push service (docs/adr/0074); fetch unless a spec passes a fake push service
+	readonly push?: PushPost;
 	// the clock the Nightjar App's JWT and its tokens' expiry are read by, in epoch milliseconds; the machine's unless a spec passes its own
 	readonly appClock?: () => number;
 	// where init's questions are put; standard input unless a spec passes its own

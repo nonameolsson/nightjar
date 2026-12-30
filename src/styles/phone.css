@@ -18,7 +18,8 @@
 	/* a setting on a phone: its key on a line of its own, over its value */
 	.set-row { grid-template-columns: minmax(0, 1fr); }
 	.set-scope > div { grid-template-columns: minmax(0, 1fr); }
-	.set-tabs [role="tab"] { align-content: start; flex: 1 1 0; padding-inline: var(--space-2); }
+	/* three tabs share a phone's width, none narrower than its longest word */
+	.set-tabs [role="tab"] { align-content: start; flex: 1 1 0; min-width: min-content; padding-inline: var(--space-2); }
 	/* the Save bar's buttons go under its words, and a field the keyboard reaches scrolls clear of the taller bar */
 	.set-save { grid-template-columns: minmax(0, 1fr); }
 	/* more than three changes fold behind their count, and a bar whose words are one short line keeps its buttons beside them */

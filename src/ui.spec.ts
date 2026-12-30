@@ -2720,6 +2720,20 @@ describe('nightjar ui board', () => {
 		expect(await (await fetch(`${base}/workflows`)).text()).toContain('rel="manifest"');
 	});
 
+	it('serves its service worker at the root as a script, asked for again each time, which no page but Settings may give the browser', async () => {
+		await open();
+		const base = `http://127.0.0.1:${String(ui?.port)}`;
+		const got = await fetch(`${base}/service-worker.js`);
+		expect(got.status).toBe(200);
+		expect(got.headers.get('content-type')).toBe('text/javascript; charset=utf-8');
+		expect(got.headers.get('cache-control')).toBe('no-cache');
+		expect(await got.text()).toContain('serviceWorker(self)');
+		const policy = async (path: string) =>
+			(await fetch(`${base}${path}`)).headers.get('content-security-policy');
+		expect(await policy('/settings')).toContain("worker-src 'self'");
+		expect(await policy('/')).not.toContain('worker-src');
+	});
+
 	it('shows the build in flight in a detail panel: its Tickets in order, clock, cost and the Session tail', async () => {
 		status().doing({
 			kind: 'building',

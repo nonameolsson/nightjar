@@ -1,4 +1,4 @@
-/* the Settings page (src/ui-settings.ts, src/ui-repo-settings.ts): Your settings and Repo settings, a tab each, and in it a flat list of its keys split by Hairlines, with no box round it: the key, then its value or the field that holds it, where the value comes from in Muted, and one line on what the key does. A long value wraps, so nothing scrolls sideways */
+/* the Settings page (src/ui-settings.ts, src/ui-repo-settings.ts, src/ui-notifications.ts): Your settings, Repo settings and Notifications, a tab each, and in the first two a flat list of its keys split by Hairlines, with no box round it: the key, then its value or the field that holds it, where the value comes from in Muted, and one line on what the key does. A long value wraps, so nothing scrolls sideways */
 /* the page keeps a measure, as Today's column does, and its own lines of prose a shorter one */
 :is(.set-part, .set-tabs) { max-width: 60rem; }
 .set-part { margin-top: var(--space-5); scroll-margin-top: 5.5rem; }
@@ -96,6 +96,10 @@
 .set-said { font-size: var(--text-sm); min-width: 0; overflow-wrap: anywhere; }
 .set-said:empty { display: none; }
 .set-said[data-ok="false"] { color: var(--fault); font-weight: 500; }
+/* Notifications: whether this device is on, then the one button that applies, and what the press did under it */
+.set-device { font-weight: 600; margin: var(--space-3) 0 0; }
+.set-notify { display: flex; flex-wrap: wrap; gap: var(--space-1_5); margin: var(--space-2) 0; }
+.set-notify button[aria-disabled="true"] { color: var(--muted); cursor: progress; }
 /* in a short window, such as a wide one zoomed to 400% or a phone on its side, the bar would cover the field being typed in (WCAG 2.4.11), so it stands at the form's end instead */
 @media (max-height: 480px) {
 	.set-save { position: static; }

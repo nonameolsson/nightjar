@@ -468,6 +468,17 @@ import {
 	settingPath,
 	settingsMain
 } from './ui-settings.js';
+import {
+	DEVICE_TEST_PATH,
+	deviceAnswer,
+	DEVICES_BODY_MOST,
+	DEVICES_PATH,
+	deviceTestAnswer,
+	type DeviceAnswer,
+	type DevicePost
+} from './ui-notifications.js';
+import { SERVICE_WORKER, SERVICE_WORKER_PATH } from './service-worker.js';
+import { fetchPush, type PushPost } from './web-push.js';
 import { throughAllowHost } from './ui-settings-parts.js';
 import {
 	REPO_SETTINGS_MOST,
@@ -563,6 +574,8 @@ export interface UiOptions {
 	readonly features?: () => Promise<FeatureMaker | string>;
 	// what a save of Repo settings on the Settings page pushes and opens its draft pull request with (docs/adr/0067), and what says whether one is open; left out, Repo settings are read-only
 	readonly repoSettings?: () => Promise<SettingsHost>;
+	// posts a Notification to a push service (docs/adr/0074); fetch unless a spec passes a fake push service
+	readonly push?: PushPost;
 	// how long a Stop waits for the run that holds the Slot to answer; 10 seconds unless a spec passes its own
 	readonly stopWaitMs?: number;
 	// how long the Settings page waits for the Code host and origin before it is drawn as they last stood; 4 seconds unless a spec passes its own
@@ -7481,12 +7494,14 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			json: true
 		});
 	};
+	// `worker` is a page that gives the browser the service worker
 	const sendPage = (
 		req: IncomingMessage,
 		res: ServerResponse,
 		status: number,
 		live: boolean,
-		page: string
+		page: string,
+		worker = false
 	) => {
 		sendText(
 			req,
@@ -7495,7 +7510,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			{
 				'content-type': 'text/html; charset=utf-8',
 				'cache-control': 'no-store',
-				'content-security-policy': html`default-src 'none'; script-src 'unsafe-inline'; style-src 'self' 'unsafe-inline';${live ? " connect-src 'self';" : ''} img-src 'self' data:; font-src 'self'; manifest-src 'self'`
+				'content-security-policy': html`default-src 'none'; script-src 'unsafe-inline'; style-src 'self' 'unsafe-inline';${live ? " connect-src 'self';" : ''} img-src 'self' data:; font-src 'self'; manifest-src 'self'${worker ? "; worker-src 'self'" : ''}`
 			},
 			page
 		);
@@ -7912,6 +7927,40 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			});
 		});
 	};
+	// The Settings page's writes to the person's devices (docs/adr/0074), `POST /settings/devices` and `POST /settings/devices/test`: a press of Notify me on this device, and of Send a test (src/ui-notifications.ts, which refuses another site).
+	const answerDevice = (
+		req: IncomingMessage,
+		res: ServerResponse,
+		port: number,
+		answer: (post: DevicePost) => DeviceAnswer | Promise<DeviceAnswer>
+	) => {
+		const chunks: Buffer[] = [];
+		let size = 0;
+		req.on('data', (chunk: Buffer) => {
+			size += chunk.length;
+			if (size <= DEVICES_BODY_MOST) chunks.push(chunk);
+		});
+		req.on('end', () => {
+			void Promise.resolve(
+				answer({
+					env: o.env ?? process.env,
+					headers: req.headers,
+					port,
+					allowHost: o.allowHost,
+					raw: size > DEVICES_BODY_MOST ? null : Buffer.concat(chunks).toString('utf8'),
+					now: clockNow(),
+					push: o.push ?? fetchPush
+				})
+			).then(({ status, body }) => {
+				res.writeHead(status, {
+					'content-type': 'application/json; charset=utf-8',
+					'cache-control': 'no-store',
+					'x-content-type-options': 'nosniff'
+				});
+				res.end(JSON.stringify(body));
+			});
+		});
+	};
 	// The settings pull requests as the page is drawn. While the Code host or origin fails or is slow, the page is drawn as they last stood, and says so: a save asks again, and goes by what it hears then.
 	const settingsPullsNow = async (): Promise<SettingsStand & Pick<RepoState, 'unasked'>> => {
 		if (settingsPulls === null) return { open: null, merged: [] };
@@ -7954,6 +8003,10 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			answerSettings(req, res, port);
 		} else if (req.method === 'POST' && pathOf(req.url) === REPO_SETTINGS_PATH) {
 			answerRepoSettings(req, res, port);
+		} else if (req.method === 'POST' && pathOf(req.url) === DEVICES_PATH) {
+			answerDevice(req, res, port, deviceAnswer);
+		} else if (req.method === 'POST' && pathOf(req.url) === DEVICE_TEST_PATH) {
+			answerDevice(req, res, port, deviceTestAnswer);
 		} else if (req.method !== 'GET' && req.method !== 'HEAD') {
 			res.writeHead(405, { allow: 'GET, HEAD' }).end();
 		} else if (pathOf(req.url) === MANIFEST_PATH) {
@@ -7963,6 +8016,13 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				'x-content-type-options': 'nosniff'
 			});
 			res.end(req.method === 'HEAD' ? undefined : appManifest());
+		} else if (pathOf(req.url) === SERVICE_WORKER_PATH) {
+			res.writeHead(200, {
+				'content-type': 'text/javascript; charset=utf-8',
+				'cache-control': 'no-cache',
+				'x-content-type-options': 'nosniff'
+			});
+			res.end(req.method === 'HEAD' ? undefined : SERVICE_WORKER);
 		} else if (icon(pathOf(req.url)) !== null) {
 			res.writeHead(200, {
 				'content-type': 'image/png',
@@ -8086,7 +8146,7 @@ export function startUi(o: UiOptions): Promise<Ui> {
 						o.alive
 					);
 					// its forms post to this server, so its policy lets it connect here
-					sendPage(req, res, 200, true, page);
+					sendPage(req, res, 200, true, page, true);
 				})
 				.catch(() => res.destroy());
 		} else if (pathOf(req.url).startsWith(html`${TEMPLATES_PATH}/`)) {

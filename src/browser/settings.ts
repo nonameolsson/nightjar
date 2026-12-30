@@ -1,6 +1,7 @@
 // The Settings page's two forms (docs/adr/0067): Your settings (`yourSettings` in src/ui-settings.ts) and Repo settings (`repoForm` in src/ui-repo-settings.ts). Nothing is saved while the person types: each form lists what its Save would change, old and new, and one press of Save posts the changed keys. What the schema refuses is said beside its field.
 // Your settings post with the mark of the file the page was drawn from, so a file changed since is left as it is. The answer brings the rows drawn again and the values that undo the save, which Undo posts the same way.
 // Repo settings post each value beside the one the page showed, and the answer brings the part drawn again: the link to the pull request, and the form over its branch, which the next save goes into. What was typed while the save ran stays.
+// Below the forms are the buttons of the third tab, Notifications, and then the tabs themselves.
 type SettingValue = string | number | boolean | null | readonly string[];
 type SettingField = HTMLInputElement | HTMLTextAreaElement;
 // a change's words, with a command apart to be set as code
@@ -508,7 +509,161 @@ window.addEventListener('resize', () => {
 	for (const { fit } of setForms) fit();
 });
 
-// The page's two tabs (`settingsTabs` in src/ui-settings-parts.ts), by the usual tab pattern: one Tab stop, the arrow keys, Home and End. The open tab is in the address, so a reload, a shared link or the Handbook's way back opens it again.
+// Notifications for the device in hand (`notificationsPart` in src/ui-notifications.ts, docs/adr/0074): whether it is on, the button that turns it on, and the test. The browser holds the address and Nightjar the list, so it is on where the list holds the id of the browser's address. Nothing asks for permission, or gives the browser the service worker, before the press.
+const notifyId = async (address: string): Promise<string> => {
+	const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(address));
+	return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+};
+
+// The browser's address for this page, null where it has none
+async function notifyHeld(): Promise<PushSubscription | null> {
+	const worker = await navigator.serviceWorker.getRegistration('/');
+	return (await worker?.pushManager.getSubscription()) ?? null;
+}
+
+async function notifyPost(path: string, body: object): Promise<ReadonlyMap<string, unknown>> {
+	const res = await fetch(path, {
+		method: 'POST',
+		headers: { 'content-type': 'application/json' },
+		body: JSON.stringify(body)
+	}).catch(() => null);
+	if (res === null)
+		return new Map([['why', 'the page did not answer. Is `nightjar ui` still running?']]);
+	const answer = new Map(setEntries(await res.json().catch(() => null)));
+	if (!answer.has('ok')) answer.set('why', `the page answered ${String(res.status)}`);
+	return answer;
+}
+
+function notifyUp(part: HTMLElement): void {
+	const find = (selector: string) => part.querySelector<HTMLElement>(selector);
+	const on = find('[data-notify-on]');
+	const test = find('[data-notify-test]');
+	const devices: unknown = JSON.parse(part.dataset.devices ?? '[]');
+	const known = new Set<unknown>(Array.isArray(devices) ? devices : []);
+	let key = part.dataset.key ?? '';
+	// the id of this device where it is on
+	let id: string | null = null;
+	let busy = false;
+
+	const tell = (text: string, ok: boolean) => {
+		const said = find('[data-notify-said]');
+		if (said === null) return;
+		said.textContent = text;
+		said.dataset.ok = String(ok);
+	};
+	const show = (state: string, can = true) => {
+		const line = find('[data-notify-state]');
+		if (line) line.textContent = state;
+		if (on) on.hidden = !can || id !== null;
+		if (test) test.hidden = !can || id === null;
+	};
+	const showNow = () => show(`Notifications are ${id === null ? 'off' : 'on'} for this device.`);
+
+	// Asks the browser for an address for Nightjar's key, in place of one it has: that one may be for another key, or one its push service has dropped
+	const newAddress = async (worker: ServiceWorkerRegistration) => {
+		await (await worker.pushManager.getSubscription())?.unsubscribe();
+		return worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+	};
+
+	const turnOn = async () => {
+		// asked first: Safari takes the question only while the press is fresh
+		const allowed = await Notification.requestPermission();
+		if (allowed !== 'granted') {
+			tell(
+				allowed === 'denied'
+					? 'Not turned on: your browser refuses Notifications from this page. Allow them for it in the browser’s own settings, then press again.'
+					: 'Not turned on: your browser was not told to allow it. Press again to be asked again.',
+				false
+			);
+			return;
+		}
+		tell('Turning it on…', true);
+		await navigator.serviceWorker.register(SERVICE_WORKER_PATH, { scope: '/' });
+		const worker = await navigator.serviceWorker.ready;
+		const old = await worker.pushManager.getSubscription();
+		const was = old === null ? undefined : await notifyId(old.endpoint);
+		let got = await newAddress(worker);
+		const add = () => {
+			const { p256dh, auth } = got.toJSON().keys ?? {};
+			return notifyPost(DEVICES_PATH, { address: got.endpoint, p256dh, auth, key, was });
+		};
+		let answer = await add();
+		// Nightjar was started again since the page was drawn, or another page added the first device: once more, for the key it goes by now
+		const other = answer.get('key');
+		if (typeof other === 'string') {
+			key = other;
+			got = await newAddress(worker);
+			answer = await add();
+		}
+		const added = answer.get('id');
+		if (typeof added !== 'string') {
+			// an address Nightjar did not keep is of no use to anyone
+			await got.unsubscribe();
+			tell(`Not turned on: ${String(answer.get('why'))}`, false);
+			return;
+		}
+		known.add(added);
+		id = added;
+		showNow();
+		tell('Turned on. Send a test to see one arrive.', true);
+		// the button the person pressed is gone, so the keyboard goes to the next one
+		test?.focus();
+	};
+
+	const sendTest = async () => {
+		tell('Sending a test…', true);
+		const answer = await notifyPost(DEVICE_TEST_PATH, { id });
+		if (answer.get('ok') === true) {
+			tell('Sent. It arrives in a few seconds.', true);
+			return;
+		}
+		if (answer.get('gone') === true) {
+			known.delete(id);
+			id = null;
+			showNow();
+			on?.focus();
+		}
+		tell(`The test was not sent: ${String(answer.get('why'))}`, false);
+	};
+
+	const press = (button: HTMLElement | null, act: () => Promise<void>, failed: string) => {
+		button?.addEventListener('click', () => {
+			if (busy) return;
+			busy = true;
+			for (const b of [on, test]) b?.setAttribute('aria-disabled', 'true');
+			void act()
+				.catch((fault: unknown) => {
+					tell(`${failed}: ${fault instanceof Error ? fault.message : String(fault)}`, false);
+				})
+				.finally(() => {
+					busy = false;
+					for (const b of [on, test]) b?.removeAttribute('aria-disabled');
+				});
+		});
+	};
+	press(on, turnOn, 'Not turned on');
+	press(test, sendTest, 'The test was not sent');
+
+	if (!('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window)) {
+		show('This browser cannot turn Notifications on from this page.', false);
+		return;
+	}
+	showNow();
+	void notifyHeld()
+		.then(async (held) => {
+			if (held === null) return;
+			const mine = await notifyId(held.endpoint);
+			if (!known.has(mine) || busy) return;
+			id = mine;
+			showNow();
+		})
+		// a browser that will not say is off, and a press says why
+		.catch(() => undefined);
+}
+
+for (const part of document.querySelectorAll<HTMLElement>('[data-notify]')) notifyUp(part);
+
+// The page's tabs (`settingsTabs` in src/ui-settings-parts.ts), by the usual tab pattern: one Tab stop, the arrow keys, Home and End. The open tab is in the address, so a reload, a shared link or the Handbook's way back opens it again.
 const setTabs = () => Array.from(document.querySelectorAll<HTMLElement>('.set-tabs [role="tab"]'));
 const setPanel = (tab: Element) => document.getElementById(tab.getAttribute('aria-controls') ?? '');
 
