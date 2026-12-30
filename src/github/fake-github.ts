@@ -1450,8 +1450,10 @@ export class FakeGitHub {
 								{
 									number: sub.number,
 									title: sub.title,
+									body: sub.body ?? '',
 									state: state(sub),
 									updatedAt: r.fake.updatedAt(sub.number),
+									subIssuesSummary: { total: sub.subIssues.length },
 									repository: { nameWithOwner: r.fake.repo },
 									issueDependenciesSummary: { totalBlockedBy: sub.blockedBy.length }
 								}

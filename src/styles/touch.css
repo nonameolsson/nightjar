@@ -40,8 +40,8 @@
 	:is(.who, .yrow, .table td, .building, .mo-list) a.ext:not(.act)::after, .lastbuild a.lb::after { content: ""; height: 44px; left: 50%; min-width: 44px; position: absolute; top: 50%; transform: translate(-50%, -50%); width: 100%; }
 	dialog.case-file-copy a { align-items: center; display: inline-flex; min-height: 44px; }
 	dialog.case-file-copy div { gap: var(--space-4); }
-	/* a Shortlist row's issue id is a short word on the title's line, and its fold a line of its own */
-	.shortlist .slid a { align-items: center; display: inline-flex; justify-content: center; min-height: 44px; min-width: 44px; }
+	/* a Shortlist row's title is its link, id and all, and wraps as words do inside its 44px; its fold is a line of its own */
+	.shortlist .slrow h4 a.ext { display: inline-block; margin-block: 0; padding-block: var(--space-3); }
 	.shortlist .sldropped > summary { min-height: 44px; }
 	.shortlist .slform textarea { font-size: var(--text-xl); }
 	.shortlist .sllacks a { align-items: center; display: inline-flex; min-height: 44px; }

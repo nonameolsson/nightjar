@@ -1,6 +1,6 @@
 // A Tracker kept in memory, for the build loop's specs and for anyone testing against the seam.
 import { DiePoint } from './die.js';
-import { repoOf, reposOf } from '../repo-line.js';
+import { isTicketUnder, repoOf, reposOf } from '../repo-line.js';
 import { featureSignals, type Signal } from '../signals.js';
 import type {
 	ClosedAs,
@@ -314,7 +314,11 @@ export class FakeTracker implements Tracker, FeatureWriter, SweepMaker {
 			for (const id of ids) {
 				const item = this.items.get(id);
 				if (item === undefined) continue;
-				const open = item.children.map((c) => this.get(c)).filter((c) => c.open);
+				const open = item.children
+					.map((c) => this.get(c))
+					.filter(
+						(c) => c.open && isTicketUnder({ body: c.body, children: c.children.length }, item.body)
+					);
 				found.set(id, {
 					feature: await this.feature(id),
 					standing: await this.standing(id),

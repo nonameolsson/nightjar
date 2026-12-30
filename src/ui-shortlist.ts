@@ -148,6 +148,14 @@ export function shortlistAsk(read: ShortlistRead): ShortlistAsk | undefined {
 	};
 }
 
+// The ranked issues the last read of the Tracker found open, with nothing lacking for a run to build them and no run on them, which the page offers Give the Go on.
+export const buildableIssues = (tracker: TrackerLists | undefined): ReadonlySet<ItemId> =>
+	new Set(
+		[...(tracker?.last?.shortlisted ?? [])].flatMap(([id, item]) =>
+			item.lacks?.length === 0 && !item.signals.includes('working') ? [id] : []
+		)
+	);
+
 // The Tracker's read of the Shortlist's issues, where it is later than the Shortlist.
 function readSince(
 	s: ShortlistFile,
@@ -286,9 +294,9 @@ const isOver = (since: Since | null) => since?.kind === 'merged' || since?.kind 
 const rowHtml = (since: Since | null, kind: 'pull' | 'next' | 'close', body: Html): Html =>
 	html`<li class="slrow" data-row="${kind}"${isOver(since) ? html` data-over` : html``}>${body}</li>`;
 
-// One finished pull request: its title opens it, over the whole row.
+// One finished pull request: its title, or that none is known, opens it, over the whole row.
 function pullHtml(pull: Pull, since: Since | null, links: Links): Html {
-	const name = pull.title ?? `Pull request #${String(pull.number)}`;
+	const name = pull.title ?? 'Title not known';
 	const title = safeUrl(pull.url)
 		? html`<a class="slopen" href="${escape(pull.url)}" ${EXTERNAL}>${escape(name)}<span class="slaway" aria-hidden="true"></span></a>`
 		: escape(name);

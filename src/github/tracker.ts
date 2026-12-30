@@ -8,7 +8,7 @@ import {
 	type Signal,
 	type SignalNames
 } from '../signals.js';
-import { inProject, repoOf, reposOf } from '../repo-line.js';
+import { inProject, isTicketUnder, repoOf, reposOf } from '../repo-line.js';
 import { why } from '../say.js';
 import { loneTicket } from '../ticket-making.js';
 import type {
@@ -890,10 +890,15 @@ export class GitHubTracker implements Tracker, FeatureWriter, SweepMaker {
 		return found;
 	}
 
-	// as `openItems` gives the same values
+	// as `openItems` gives the same values; its Tickets are the sub-issues a Shortlist reads as part of it (src/shortlist-gather.ts): open, in a repo this Tracker reads, and no Feature of their own
 	private stateOfNode(node: IssueNode): { state?: ItemState } {
 		if (node.updatedAt === undefined) return {};
-		const open = (node.subIssues?.nodes ?? []).filter((s) => s.state === 'OPEN');
+		const open = (node.subIssues?.nodes ?? []).filter(
+			(s) =>
+				s.state === 'OPEN' &&
+				this.reaches(s.repository.nameWithOwner) &&
+				isTicketUnder({ body: s.body ?? '', children: s.subIssuesSummary?.total ?? 0 }, node.body)
+		);
 		return {
 			state: {
 				updatedAt: node.updatedAt,

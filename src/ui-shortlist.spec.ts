@@ -1,9 +1,11 @@
 // The Shortlist tab, from a Shortlist's file to its markup, over a stand-in Tracker and Code host.
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Window } from 'happy-dom';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { over, ratio, type Rgba } from '../scripts/site/contrast.js';
+import { mockShortlist } from '../scripts/ui-dev-shortlist.js';
 import { FakeCodeHost } from './fakes/code-host.js';
 import { ownLogin } from './fakes/login.js';
 import { FakeTracker, type NewItem } from './fakes/tracker.js';
@@ -18,6 +20,7 @@ import { readFactory } from './status-reader.js';
 import { NO_LINKS, type Links } from './ui-links.js';
 import type { PullsCache } from './ui-pulls.js';
 import {
+	buildableIssues,
 	closeKey,
 	issueChanges,
 	noClosePresses,
@@ -26,6 +29,7 @@ import {
 	shortlistTab,
 	type ShortlistNow
 } from './ui-shortlist.js';
+import { STYLE } from './ui-style.js';
 import { readUpcoming } from './ui-tracker.js';
 import { renderPanels } from './ui.js';
 
@@ -216,6 +220,13 @@ describe('the Shortlist tab', () => {
 		expect(more).toEqual([]);
 	});
 
+	it('says a finished pull request’s title is not known, rather than its number a second time', () => {
+		const doc = draw(shortlist({ pulls: [{ ...pull(7, '10'), title: null }] }));
+		const [r] = rows(doc, 'finished');
+		expect(r?.querySelector('h4 a')?.textContent).toBe('Title not known');
+		expect(r?.textContent.split('#7')).toHaveLength(2);
+	});
+
 	it('marks what an untrusted author wrote and escapes it, and says nothing of a trusted one', () => {
 		const doc = draw(
 			shortlist({
@@ -374,6 +385,39 @@ describe('Give the Go on a ranked issue', () => {
 		const button = document.querySelector('.shortlist button.act.go');
 		expect(button?.getAttribute('data-cgo')).toBe('1');
 		expect(button?.hasAttribute('data-alone')).toBe(false);
+	});
+
+	it('is on an issue a run would build that no list of the page holds, and not on one it would not', async () => {
+		// 8 is a Feature under 7, so the Shelf leaves it out, and 10 is assigned to nobody
+		const { tracker, rowOf } = await tracked(
+			{ id: '7', title: 'Epic', assignees: ['ann'], children: ['8'] },
+			{ id: '8', title: 'Child Feature', assignees: ['ann'], children: ['9'] },
+			{ id: '9', title: 'Ticket', signals: ['ready'] },
+			{ id: '10', title: 'Nobody’s' }
+		);
+		const s = shortlist({ next: ['8', '10'].map((id) => ({ ...rowOf(id), reason: 'Why.' })) });
+		writeShortlistFile(root, MADE, s);
+		const drawn = async () => {
+			const { document } = new Window();
+			document.body.innerHTML = String(
+				renderPanels(
+					root,
+					readFactory(root),
+					NO_LINKS,
+					await readNow(tracker, s),
+					false,
+					undefined,
+					undefined,
+					{ repos: [{ name: 'o/app', root }], now: NOW, actions: true }
+				)
+			);
+			return [...document.querySelectorAll('[data-cgo]')]
+				.map((b) => b.getAttribute('data-cgo'))
+				.filter((id) => id === '8' || id === '10');
+		};
+		expect(await drawn()).toEqual(['8']);
+		await tracker.addSignal('8', 'go');
+		expect(await drawn()).toEqual([]);
 	});
 });
 
@@ -655,6 +699,190 @@ describe('what changed since', () => {
 		expect(head({ tracker: await readNow(plain, s) })).toContain(
 			'This Tracker does not say when an issue last changed'
 		);
+	});
+});
+
+// happy-dom lays nothing out, so these hold the markup the tab draws and the rules it is drawn by: the tab of `npm run ui:dev -- shortlist`, which has a row in each state
+describe('reading the tab at 1280 and 390 pixels wide, by keyboard, and in light and dark', () => {
+	const whole = async (can = true) => {
+		const tracker = new FakeTracker('ann', () => NOW)
+			.add({ id: '302', title: 'Fix a typo', assignees: ['ann'], signals: ['ready'] })
+			.add({ id: '281', title: 'Audit log', assignees: ['ann'], signals: ['go'] })
+			.answerMany();
+		const s = await mockShortlist(tracker, (minutes) =>
+			new Date(NOW.getTime() - minutes * 60_000).toISOString()
+		);
+		return draw(s, {
+			tracker: await readNow(tracker, s),
+			closing: { can: can || 'This Tracker cannot close an issue.', presses: noClosePresses() }
+		});
+	};
+	// each rule of the tab's own sheet, by its selector
+	const RULES = readFileSync(new URL('./styles/shortlist.css', import.meta.url), 'utf8')
+		.replace(/\/\*[\s\S]*?\*\//g, '')
+		.split('\n')
+		.flatMap((line) => {
+			const [, selector, body] = /^(.*?) \{ (.*) \}$/.exec(line) ?? [];
+			return selector === undefined || body === undefined ? [] : [{ selector, body }];
+		});
+	const bodyOf = (selector: string) => {
+		const found = RULES.find((r) => r.selector === selector);
+		if (found === undefined) throw new Error(`no rule ${selector}`);
+		return found.body;
+	};
+	const TOUCH = STYLE.split('@media (pointer: coarse) {')[1]?.split('\n}')[0] ?? '';
+
+	it('fits 390 pixels with no sideways scroll: nothing is given a width, rows wrap and long words break', () => {
+		expect(RULES.length).toBeGreaterThan(40);
+		for (const { selector, body } of RULES) {
+			// marks and ranks alone have a size of their own, and only a chip's two words stay on one line
+			for (const [, size] of body.matchAll(
+				/(?<![-\w])(?:min-)?width: (\d+(?:\.\d+)?(?:px|rem|ch))/g
+			))
+				expect(['8px', '20px', '4px'], selector).toContain(size);
+			if (body.includes('white-space: nowrap'))
+				expect(selector).toBe('.shortlist :is(.slstranger, .slsince) b');
+		}
+		for (const row of ['.slmade', 'h3', '.slfacts', '.slform .act-row'])
+			expect(bodyOf(`.shortlist ${row}`), row).toContain('flex-wrap: wrap');
+		expect(bodyOf('.shortlist .slbody')).toContain('min-width: 0; overflow-wrap: anywhere;');
+		for (const text of ['.slmade li', '.slsummary', '.slede', '.sldropped ul'])
+			expect(bodyOf(`.shortlist ${text}`), text).toContain('overflow-wrap: anywhere');
+		expect(bodyOf('.shortlist .slform textarea')).toContain('width: 100%');
+	});
+
+	it('gives a finger 44 pixels on the title’s link, the fold and the link that closes elsewhere, by rules that match what is drawn', async () => {
+		// a row has the form or, where the page cannot close it, the link
+		const docs = [await whole(), await whole(false)];
+		const rules = TOUCH.split('\n').filter((l) => l.trimStart().startsWith('.shortlist'));
+		expect(rules).toHaveLength(4);
+		for (const rule of rules) {
+			const selector = rule.trim().split(' {')[0] ?? '';
+			expect(
+				docs.some((d) => d.querySelector(selector) !== null),
+				selector
+			).toBe(true);
+		}
+		expect(TOUCH).toContain('.shortlist .slrow h4 a.ext { display: inline-block;');
+	});
+
+	it('keeps a line readable at 1280 pixels: one column of 60rem, no text over 75 characters', () => {
+		expect(bodyOf('.shortlist')).toContain('max-width: 60rem');
+		for (const [text, most] of [
+			['.slsummary', '58ch'],
+			['.slede', '75ch'],
+			['.slbody > p', '75ch'],
+			['.slform', '75ch'],
+			['.slbody > .fresult', '75ch'],
+			['.sldropped ul', '75ch']
+		] as const)
+			expect(bodyOf(`.shortlist ${text}`), text).toContain(`max-width: ${most}`);
+	});
+
+	it('is worked by Tab alone: each control is a native one with a name, in the order it is read, with a ring', async () => {
+		const doc = await whole();
+		const controls = [...doc.querySelectorAll('.shortlist :is(a, button, textarea, summary)')];
+		for (const c of controls) {
+			const label = doc.querySelector(`label[for="${c.id}"]`)?.textContent;
+			const name = c.getAttribute('aria-label') ?? (label || c.textContent);
+			expect(name.trim(), c.outerHTML).not.toBe('');
+			expect(c.hasAttribute('tabindex'), c.outerHTML).toBe(false);
+			if (c.tagName === 'A') expect(c.getAttribute('href')).toMatch(/^https:/);
+		}
+		// nothing else takes a press, and what is made focusable by hand is for the script to move to
+		for (const n of doc.querySelectorAll('.shortlist [tabindex]'))
+			expect(n.getAttribute('tabindex')).toBe('-1');
+		// a row to close: its title, Close, then the form Close opens
+		const row = doc.querySelector('.slrow:has(form)');
+		expect(
+			[...(row?.querySelectorAll('a, button, textarea') ?? [])].map((c) =>
+				c.tagName === 'TEXTAREA' ? 'the comment' : c.textContent
+			)
+		).toEqual([
+			expect.stringContaining('#702'),
+			'Close',
+			'the comment',
+			'Comment and close as done',
+			'Leave it open'
+		]);
+		expect(bodyOf('.shortlist :is(.slform, .slclose button)[hidden]')).toBe('display: none;');
+		const ring = 'outline: 2px solid var(--accent)';
+		expect(STYLE).toContain(`a:focus-visible, button:focus-visible { ${ring};`);
+		for (const c of ['.slform textarea', '.sldropped > summary'])
+			expect(bodyOf(`.shortlist ${c}:focus-visible`), c).toContain(ring);
+		// the one link with no ring of its own draws it round its row
+		expect(RULES.filter((r) => r.body.includes('outline: none')).map((r) => r.selector)).toEqual([
+			'.shortlist .slopen:focus-visible'
+		]);
+		expect(bodyOf('.shortlist .slopen:focus-visible::after')).toContain(ring);
+	});
+
+	it('takes every colour from a token, and each meets WCAG AA in light and in dark, by the machine’s scheme or a held one', () => {
+		for (const { selector, body } of RULES)
+			expect(body, selector).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i);
+		const inks = RULES.flatMap((r) => /(?<![-\w])color: ([^;]+);/.exec(r.body)?.[1] ?? []);
+		expect([...new Set(inks)].sort()).toEqual([
+			'inherit',
+			'var(--bg)',
+			'var(--ink)',
+			'var(--muted)'
+		]);
+		const grounds = RULES.flatMap((r) => /(?<![-\w])background: ([^;]+);/.exec(r.body)?.[1] ?? []);
+		expect([...new Set(grounds)].sort()).toEqual([
+			'var(--ask)',
+			'var(--bg)',
+			'var(--ink)',
+			'var(--muted)',
+			'var(--surface-2)'
+		]);
+		for (const head of [
+			':root { color-scheme: light;',
+			':root { color-scheme: dark;',
+			':root[data-theme="light"] { color-scheme: light;',
+			':root[data-theme="dark"] { color-scheme: dark;'
+		]) {
+			const line = STYLE.split('\n').find((l) => l.startsWith(head)) ?? '';
+			const token = (name: string, alpha = 1): Rgba => {
+				const hex = new RegExp(`--${name}: #([0-9a-f]{6});`).exec(line)?.[1];
+				if (hex === undefined) throw new Error(`no --${name} in ${head}`);
+				const [r = 0, g = 0, b = 0] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16));
+				return [r, g, b, alpha];
+			};
+			const least = (what: string, ink: Rgba, ground: Rgba, want: number) =>
+				expect(ratio(ink, ground), `${what}, ${head}`).toBeGreaterThanOrEqual(want);
+			// a row at rest, and a finished one under the pointer
+			for (const ground of ['bg', 'surface-2'])
+				for (const ink of ['ink', 'muted'])
+					least(`${ink} on ${ground}`, token(ink), token(ground), 4.5);
+			// a rank's disc, and that of a row that is over
+			for (const disc of ['ink', 'muted']) least(`rank on ${disc}`, token('bg'), token(disc), 4.5);
+			least('Give the Go', token('accent'), token('bg'), 4.5);
+			least('why a press failed', token('fault'), token('bg'), 4.5);
+			// the second press, on the wash the armed button takes
+			const wash = Number(/--wash: (\d+)%;/.exec(line)?.[1]) / 100;
+			least('the armed press', token('fault'), over(token('fault', wash), token('bg')), 4.5);
+			// what is no text: the focus ring and the unreadable file's diamond
+			for (const mark of ['accent', 'ask']) least(mark, token(mark), token('bg'), 3);
+		}
+	});
+});
+
+describe('the issues a run would build', () => {
+	it('are the ranked ones the last read found nothing lacking of, and none before a read', async () => {
+		expect([...buildableIssues(undefined)]).toEqual([]);
+		expect([...buildableIssues({ last: null, fault: null })]).toEqual([]);
+		const { tracker, rowOf } = await tracked(
+			{ id: '1', title: 'Ready', assignees: ['ann'] },
+			{ id: '2', title: 'Nobody' },
+			{ id: '3', title: 'Working', assignees: ['ann'], signals: ['working'] },
+			{ id: '4', title: 'Has the Go', assignees: ['ann'], signals: ['go'] },
+			{ id: '5', title: 'To close', assignees: ['ann'] }
+		);
+		const s = shortlist({
+			next: ['1', '2', '3', '4'].map((id) => ({ ...rowOf(id), reason: 'Why.' })),
+			close: [{ ...rowOf('5'), as: 'done', why: 'Built.' }]
+		});
+		expect([...buildableIssues(await readNow(tracker, s))]).toEqual(['1']);
 	});
 });
 

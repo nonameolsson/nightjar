@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
 	awayRepo,
 	inProject,
+	isTicketUnder,
 	manyRepos,
 	namesRepo,
 	oneRepo,
@@ -80,6 +81,18 @@ describe('the **Repo:** line', () => {
 		for (const bad of ['a b', 'a/b/c/d', 'a//b', '/a', 'a/']) {
 			expect(repoOf(`**Repo:** ${bad}`), bad).toHaveProperty('fault');
 		}
+	});
+});
+
+describe('whether a child is a Ticket of its parent', () => {
+	it('is one with no children, and under a Sweep one with no **Repo:** line', () => {
+		const child = (children: number, body = '') => ({ children, body });
+		expect(isTicketUnder(child(0), 'A Feature.')).toBe(true);
+		expect(isTicketUnder(child(2), 'A Feature.')).toBe(false);
+		// outside a Sweep the line makes no Feature of a Ticket
+		expect(isTicketUnder(child(0, repoLine('o/a')), 'A Feature.')).toBe(true);
+		expect(isTicketUnder(child(0, repoLine('o/a')), '**Repos:** o/a')).toBe(false);
+		expect(isTicketUnder(child(0), '**Repos:** o/a')).toBe(true);
 	});
 });
 

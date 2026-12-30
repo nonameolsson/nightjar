@@ -22,7 +22,7 @@ import { ledgerPath, spends } from './ledger.js';
 import { everyLogbook } from './logbook.js';
 import { fenced, UNTRUSTED } from './prompt.js';
 import { NO_CHECKS_WAIT_MS, publishMarkOf } from './publish.js';
-import { repoOf, reposOf } from './repo-line.js';
+import { isTicketUnder } from './repo-line.js';
 import { pidAlive } from './status-reader.js';
 import { buildsOf, readStatus, statusPath } from './status.js';
 import type { Comment, ItemId, OpenItem, Tracker } from './tracker.js';
@@ -176,17 +176,13 @@ function recordsOf(roots: readonly string[], alive: (pid: number) => boolean): R
 	return { evidence, latest, holding, watching };
 }
 
-// Whether `item` is a Ticket of `parent`, so it is read as part of it: one with no children, and under a Sweep one with no `**Repo:**` line, which makes it a Feature.
-const isTicketOf = (item: OpenItem, parent: OpenItem): boolean =>
-	item.children === 0 && !(reposOf(parent.body) !== null && repoOf(item.body) !== null);
-
 // The open items as the Shortlist's rows: a Ticket goes with its Feature; one whose Feature is closed or not read here is a row of its own, so it is never lost.
 function rowsOf(items: readonly OpenItem[]): Omit<ShortlistIssue, 'evidence' | 'file'>[] {
 	const byId = new Map(items.map((i) => [i.id, i]));
 	const featureOf = new Map<ItemId, ItemId>();
 	for (const item of items) {
 		const parent = item.parent === null ? undefined : byId.get(item.parent);
-		if (parent !== undefined && isTicketOf(item, parent)) featureOf.set(item.id, parent.id);
+		if (parent !== undefined && isTicketUnder(item, parent.body)) featureOf.set(item.id, parent.id);
 	}
 	const rowOf = (id: ItemId) => featureOf.get(id) ?? id;
 	const blocks = new Map<ItemId, Set<ItemId>>();

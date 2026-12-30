@@ -7,6 +7,8 @@ import type { CodeHost, Pull } from './code-host.js';
 import { FakeCodeHost } from './fakes/code-host.js';
 import { statusFile } from './fakes/status.js';
 import { FakeTracker } from './fakes/tracker.js';
+import { FakeGitHub } from './github/fake-github.js';
+import { GitHubTracker } from './github/tracker.js';
 import { ledgerPath, record } from './ledger.js';
 import { fileLogbook, type Decision } from './logbook.js';
 import { publishMark } from './publish.js';
@@ -18,6 +20,7 @@ import {
 	type GatherOptions,
 	type PullStanding
 } from './shortlist-gather.js';
+import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 
 let home: string;
 let other: string;
@@ -134,6 +137,54 @@ describe('the issues of a Shortlist', () => {
 			['7', []]
 		]);
 	});
+
+	it.each(['repo', 'owner'] as const)(
+		'gives each issue the Tickets GitHub says it has when it is read again, with reach "%s", so a child Feature or one in a repo not read marks no change',
+		async (reach) => {
+			const github = new FakeGitHub('o/app', 'ann');
+			const lib = github.other('o/lib');
+			const away = github.other('p/away');
+			const made = (on: FakeGitHub, title: string, body = '') =>
+				on.issue({ title, body, state: 'open', labels: [], assignees: [] });
+			const epic = made(github, 'Epic');
+			const child = made(github, 'Child Feature');
+			github.addSubIssue(child, made(github, 'Its Ticket'));
+			github.addSubIssue(epic, child);
+			github.addSubIssue(epic, made(github, 'Ticket'));
+			github.addSubIssue(epic, made(lib, 'In lib'), lib);
+			github.addSubIssue(epic, made(away, 'Elsewhere'), away);
+			const sweep = made(github, 'Sweep', '**Repos:** app, lib');
+			github.addSubIssue(sweep, made(github, 'In app', '**Repo:** app'));
+			github.addSubIssue(sweep, made(github, 'For every repo'));
+			const real = new GitHubTracker(
+				'o/app',
+				github.gh,
+				DEFAULT_SIGNAL_NAMES,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				reach
+			);
+			const { issues } = await gather({ tracker: real });
+			const again = await real.readMany(
+				issues.map((i) => i.item.id),
+				{ state: true }
+			);
+			// the two reads order them each their own way, and the page compares them by id
+			const byId = (tickets: readonly { id: string; updatedAt: string }[] = []) =>
+				Object.fromEntries(tickets.map((x) => [x.id, x.updatedAt]));
+			for (const { item, tickets } of issues)
+				expect(byId(again.get(item.id)?.state?.tickets), item.title).toEqual(byId(tickets));
+			const titles = (id: number) =>
+				issues
+					.find((i) => i.item.id === String(id))
+					?.tickets.map((x) => x.title)
+					.sort();
+			expect(titles(epic)).toEqual(reach === 'owner' ? ['In lib', 'Ticket'] : ['Ticket']);
+			expect(titles(sweep)).toEqual(['For every repo']);
+		}
+	);
 
 	it('counts what an issue holds up by Feature, once each, and not what waits inside it', async () => {
 		tracker

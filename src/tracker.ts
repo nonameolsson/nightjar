@@ -229,7 +229,7 @@ export interface ItemState {
 	readonly labels: readonly string[];
 	// the milestone's title, or null
 	readonly milestone: string | null;
-	// its open Tickets, whose changes do not show in the item's own `updatedAt`; none for a lone item
+	// its open Tickets, whose changes do not show in the item's own `updatedAt`; none for a lone item. A child that is a Feature of its own (it has children, or under a Sweep a `**Repo:**` line), or that `openItems` does not list, is none of them
 	readonly tickets: readonly { readonly id: ItemId; readonly updatedAt: string }[];
 }
 

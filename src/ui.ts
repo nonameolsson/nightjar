@@ -204,6 +204,7 @@ import { measuresLine, measuresTab } from './ui-measures-tab.js';
 import { readNewestShortlist } from './shortlist-file.js';
 import { readNewestSurvey } from './survey-file.js';
 import {
+	buildableIssues,
 	NO_CLOSER,
 	noClosePresses,
 	SHORTLIST_CLOSE_PATH,
@@ -5113,7 +5114,7 @@ function withSettled(
 	};
 }
 
-// The repos the Fleet lists, with their Builds, and the Features that carry the Go, as `renderPanels` reads them with the same arguments: what a press of Give the Go or Take over is checked against when it is posted
+// The repos the Fleet lists, with their Builds, the Features that carry the Go, and those a view beside the Fleet offers it on, as `renderPanels` reads them with the same arguments: what a press of Give the Go or Take over is checked against when it is posted
 function fleetNow(
 	root: string,
 	view: FactoryView,
@@ -5122,12 +5123,11 @@ function fleetNow(
 	opens: boolean,
 	code: PullsView | undefined,
 	fleet: FleetOptions
-): { repos: FleetRepo[]; goes: Set<string> } {
+): { repos: FleetRepo[]; goes: Set<string>; canGo: (feature: string) => boolean } {
 	const { all } = placedFeatures(root, view, tracker, opens, code, fleet);
-	return {
-		repos: fleetRepos(root, view, all, links, tracker, fleet),
-		goes: new Set((all.queue ?? []).map((c) => c.id))
-	};
+	const repos = fleetRepos(root, view, all, links, tracker, fleet);
+	const goes = new Set((all.queue ?? []).map((c) => c.id));
+	return { repos, goes, canGo: goOffers(repos, goes, buildableIssues(tracker)) };
 }
 
 // Which pull requests' conflicts a Conflict fix takes, by the Code host's last read
@@ -5159,7 +5159,7 @@ function drawnFrom(
 		fleet.actions === true
 			? {
 					...known,
-					canGo: goOffers(repos, goes),
+					canGo: goOffers(repos, goes, buildableIssues(tracker)),
 					canCall: true,
 					canTakeBack: (id: string) => goes.has(id) && fleet.given?.has(id) === true
 				}
@@ -7296,13 +7296,12 @@ export function startUi(o: UiOptions): Promise<Ui> {
 	// The Fleet's actions on the Feature's latest Build in the repo at `at`, as the Fleet draws them now: only Give the Go, as the Feature page offers no other. Undefined where the page writes nothing to the Tracker; none for a Feature with no Build there, or a repo the Fleet does not list.
 	const featureActions = (at: string, feature: string): FleetAction[] | undefined => {
 		if (o.signals === undefined) return undefined;
-		const { repos, goes } = fleetRead();
+		const { repos, goes, canGo } = fleetRead();
 		const repo = repos.find((r) => r.root === at);
 		const latest =
 			repo === undefined ? undefined : newestBuilds(repo.builds).find((b) => b.feature === feature);
 		// one never built here is on no line of the Fleet, so it is offered the Go as its card on the Board is
-		if (repo === undefined || latest === undefined)
-			return goOffers(repos, goes)(feature) ? ['giveGo'] : [];
+		if (repo === undefined || latest === undefined) return canGo(feature) ? ['giveGo'] : [];
 		return buildActions(feature, latest.nth, repo, repos, goes).filter((a) => a === 'giveGo');
 	};
 	// whether the Feature carries the Go, as the Fleet's last read of the Tracker says
@@ -7563,11 +7562,8 @@ export function startUi(o: UiOptions): Promise<Ui> {
 			fleetOptions()
 		);
 	const offeredNow = (action: SignalAction, feature: string) => {
-		const { repos, goes } = fleetRead();
-		return (
-			stillOffered(action, feature, repos, goes) ||
-			(action === 'giveGo' && goOffers(repos, goes)(feature))
-		);
+		const { repos, goes, canGo } = fleetRead();
+		return stillOffered(action, feature, repos, goes) || (action === 'giveGo' && canGo(feature));
 	};
 
 	// The Fleet's write (docs/adr/0021): `POST /fleet/<action>?feature=<id>`, the person's own press of Stop, Give the Go or Take over, on a Fleet line or in a Session page's header. Give the Go and Take over put a Signal on the Feature in their name; Stop asks the run that holds the Build's Slot to end it, and answers once that run has. Give the Go and Take over are checked against the Fleet as it is now and refused with 409 where its line no longer offers them. A request that shows another site is refused before anything is read or written.

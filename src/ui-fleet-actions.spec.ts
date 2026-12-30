@@ -11,6 +11,7 @@ import { FakeCodeHost } from './fakes/code-host.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { fileSpend, ledgerPath } from './ledger.js';
 import { fileLogbook, type Decision } from './logbook.js';
+import { writeShortlistFile } from './shortlist-file.js';
 import { STOPPED_BY_A_PERSON } from './standing.js';
 import { StatusFile, type Building } from './status.js';
 import { stopsFolder, watchStops } from './stop-request.js';
@@ -18,6 +19,7 @@ import { startUi, type Ui, type UiOptions } from './ui.js';
 import { FLEET_SCRIPT } from './ui-fleet.js';
 import {
 	fromAnotherSite,
+	goOffers,
 	lineOffers,
 	NOT_OFFERED,
 	ACTION_WORDS,
@@ -646,6 +648,68 @@ describe('the Fleet’s Give the Go and Take over', () => {
 			// it has the Go now, so a second press on an older page is refused
 			expect((await post(`/fleet/giveGo?feature=${feature}`)).status, feature).toBe(409);
 		}
+	});
+
+	it('gives the Go to a ranked issue of the Shortlist that a run would build, though no list of the page holds it, and refuses one it would not', async () => {
+		world();
+		const mine = tracker();
+		// 8 is a Feature under 7, so the Shelf leaves it out, and 10 is assigned to nobody
+		mine.add({ id: '7', title: 'Epic', assignees: ['ann'], children: ['8'] });
+		mine.add({ id: '8', title: 'Child Feature', assignees: ['ann'], children: ['9'] });
+		mine.add({ id: '9', title: 'Ticket', signals: ['ready'] });
+		mine.add({ id: '10', title: 'Nobody’s' });
+		const ranked = (issue: string) => ({
+			issue,
+			title: `Issue ${issue}`,
+			author: 'ann',
+			trusted: true,
+			state: { updatedAt: t(0), labels: [], signals: [], milestone: null, tickets: [] },
+			evidence: null,
+			reason: 'Why.'
+		});
+		writeShortlistFile(root, at, {
+			at: t(0),
+			session: 's-1',
+			costUsd: 1,
+			summary: '',
+			pulls: [],
+			pullsUnread: [],
+			next: [ranked('8'), ranked('10')],
+			close: [],
+			dropped: []
+		});
+		await open(mine, mine, {
+			tracker: (candidates, ended, shortlist) =>
+				readUpcoming(
+					{
+						tracker: mine,
+						person: 'ann',
+						hosts: { tracker: mine, codeHost: new FakeCodeHost() },
+						workflows: []
+					},
+					() => at,
+					candidates,
+					ended,
+					shortlist
+				)
+		});
+		const page = await get();
+		expect(page).toContain('data-cgo="8"');
+		expect(page).not.toContain('data-cgo="10"');
+		expect((await post('/fleet/giveGo?feature=10')).status).toBe(409);
+		expect(mine.signalsOf('10')).toEqual([]);
+		expect((await post('/fleet/giveGo?feature=8')).status).toBe(200);
+		expect(mine.signalsOf('8')).toEqual(['go']);
+		// once the Tracker is read again it has the Go, so a second press is refused
+		await vi.waitFor(async () => expect(await get()).not.toContain('data-cgo="8"'));
+		expect((await post('/fleet/giveGo?feature=8')).status).toBe(409);
+	});
+
+	it('offers a ranked issue a run would build wherever it stands, and never one with the Go', () => {
+		const repos = [{ builds: [], standingOf: () => ({ standing: null }) }];
+		expect(goOffers(repos, new Set())('8')).toBe(false);
+		expect(goOffers(repos, new Set(), new Set(['8']))('8')).toBe(true);
+		expect(goOffers(repos, new Set(['8']), new Set(['8']))('8')).toBe(false);
 	});
 
 	it('refuses a Give the Go on a Feature that has it, one being built and one no list names, and an action on a Feature with no Build', async () => {
