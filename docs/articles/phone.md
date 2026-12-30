@@ -43,6 +43,17 @@ See your Fleet, and give the Go, from your phone.
 
 4. **Open `https://my-mac.tail1234.ts.net` on your phone.**
 
+## Find your way around
+
+On a phone the page works like an app:
+
+- **The tabs at the bottom** open [Today](reference/cli.md#today), the [Board](reference/cli.md#board), the [Fleet](reference/cli.md#fleet) and [Measures](reference/cli.md#measures). Each keeps its place while you look at another. Tap the open tab to go back to its top.
+- **More** has every other page, and the look and theme.
+- **A Feature's title** opens a sheet over the page. Swipe it down to put it away, or use **Close** or your phone's own Back.
+- **The arrow under the page's name** shows which accounts the run uses and when the page last read your Tracker.
+
+To open it without the browser's bars, add the page to your home screen from the browser's share menu.
+
 ## Try the factory on your phone
 
 Answer everything that waits on you from one page. [The factory](try-the-factory.md) is a new page of [`nightjar ui`](reference/cli.md#nightjar-ui) to try, beside [Today](reference/cli.md#today).

@@ -24,6 +24,7 @@ import {
 } from './ui.js';
 import { inView, linksFor, namedIn, NO_LINKS, type Links } from './ui-links.js';
 import { STYLE } from './ui-style.js';
+import { compareTrail, sessionTrail, templateTrail, workflowTrail } from './ui-trail.js';
 import { readUpcoming, type TrackerLists } from './ui-tracker.js';
 
 // the machine's own Claude login and its Pause never reach a page
@@ -56,7 +57,9 @@ const at = new Date(Date.UTC(2026, 10, 10, 9, 0));
 // The trail a page draws: each part's words and where it goes, and which part is the page itself
 const trailOf = (page: string) => {
 	const nav = /<nav class="trail" aria-label="([^"]*)"><ol>(.*?)<\/ol><\/nav>/s.exec(page);
-	const parts = [...(nav?.[2] ?? '').matchAll(/<li>(.*?)<\/li>/gs)].map((m) => m[1] ?? '');
+	const parts = [...(nav?.[2] ?? '').matchAll(/<li(?: data-up)?>(.*?)<\/li>/gs)].map(
+		(m) => m[1] ?? ''
+	);
 	return {
 		label: nav?.[1],
 		words: parts.map((p) => /<(?:a|span)\b[^>]*>([^<]*)</.exec(p)?.[1]),
@@ -66,6 +69,10 @@ const trailOf = (page: string) => {
 		)
 	};
 };
+
+// the one part a phone's bar shows, as its way back
+const upOf = (page: string) =>
+	[...page.matchAll(/<li data-up><a [^>]*>([^<]*)</g)].map((m) => m[1]);
 
 const withFrom = (links: Links, from: Parameters<typeof inView>[1]) => inView(links, from);
 
@@ -154,13 +161,39 @@ describe('the trail of a Logbook', () => {
 		});
 	});
 
+	it('marks the one page a phone’s bar leads back to: the view for a Logbook, the Logbook for a Session, the Workflows or their Templates for one of them', () => {
+		const from = withFrom(NO_LINKS, 'today');
+		expect(upOf(logbookPage(readLogbook(root, '264'), alive(), from))).toEqual(['Today']);
+		const where: SessionWhere = {
+			feature: '264',
+			repo: null,
+			home: true,
+			base: null,
+			branch: null,
+			build: null,
+			building: false,
+			attempt: null,
+			model: null,
+			effort: null,
+			commit: null,
+			pullUrl: null,
+			running: null,
+			review: false
+		};
+		expect(upOf(String(sessionTrail(where, 'SSO', from)))).toEqual(['Logbook']);
+		expect(upOf(String(sessionTrail(null, undefined, from)))).toEqual(['Today']);
+		expect(upOf(String(compareTrail(where, 'SSO', from, 's-1')))).toEqual(['Session']);
+		expect(upOf(String(workflowTrail('design')))).toEqual(['Workflows']);
+		expect(upOf(String(templateTrail('qa')))).toEqual(['Templates']);
+	});
+
 	it('starts at the Board when the link named no view', () => {
 		const trail = trailOf(logbookPage(readLogbook(root, '264'), alive()));
 		expect(trail.words).toEqual(['Board', '#264', 'Logbook']);
 		expect(trail.hrefs).toEqual(['/#board', '/features/264', undefined]);
 		// its start takes the Board's icon and hue, as the sidebar's entry does; the parts after it name no place
 		const page = logbookPage(readLogbook(root, '264'), alive());
-		expect(page).toContain('<li><a href="/#board" data-place="board">Board</a></li>');
+		expect(page).toContain('<li data-up><a href="/#board" data-place="board">Board</a></li>');
 		expect(page.match(/<nav class="trail".*?<\/nav>/s)?.[0].match(/data-place/g)).toHaveLength(1);
 	});
 

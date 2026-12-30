@@ -6,6 +6,7 @@
 	"files": [
 		"session-values.d.ts",
 		"shell.ts",
+		"phone.ts",
 		"morph.ts",
 		"transcript.ts",
 		"session.ts",

@@ -212,35 +212,21 @@ describe('the sidebar of nightjar ui', () => {
 		expect(bar).toMatch(/\.side \{[^}]*flex-direction: row;/);
 		expect(bar).toMatch(/\.side ul\.side-quick \{[^}]*flex-direction: row;/);
 		// as many as fit, the first ones first: never a row cut at its edge
-		for (const [width, first] of [
-			[900, 6],
-			[679, 4],
-			[479, 3],
-			[399, 2]
-		] as const)
-			expect(STYLE).toMatch(
-				new RegExp(
-					`@media \\(max-width: ${String(width)}px\\) \\{[^@]*\\.side-quick li:nth-child\\(n \\+ ${String(first)}\\) \\{ display: none; \\}`
-				)
-			);
+		expect(STYLE).toMatch(
+			/@media \(max-width: 900px\) \{[^@]*\.side-quick li:nth-child\(n \+ 6\) \{ display: none; \}/
+		);
 		// Dusk 2's words are wider, so its bar gives each view up sooner
 		for (const [width, first] of [
 			[1039, 6],
-			[819, 4],
-			[549, 3],
-			[459, 2]
+			[819, 4]
 		] as const)
 			expect(STYLE).toMatch(
 				new RegExp(
 					`@media \\(max-width: ${String(width)}px\\) \\{[^@]*\\[data-look="dusk2"\\] \\.side-quick li:nth-child\\(n \\+ ${String(first)}\\) \\{ display: none; \\}`
 				)
 			);
-		// and on the narrowest phones its mark drops its word for Today
-		expect(STYLE).toMatch(
-			/@media \(max-width: 359px\) \{\s*\[data-look="dusk2"\] \.side:has\(\.side-quick\) \.mark \{ font-size: 0; gap: 0; \}/
-		);
 		expect(bar).not.toContain('flex-wrap: wrap');
-		const flow = STYLE.split('@media (max-height: 480px), (max-width: 400px) {')[1]?.split(
+		const flow = STYLE.split('@media (max-height: 480px), (max-width: 760px) {')[1]?.split(
 			'\n}'
 		)[0];
 		expect(flow).toContain('body { height: auto; overflow: visible; }');
@@ -277,9 +263,11 @@ describe('the places of nightjar ui', () => {
 
 	it('starts a trail at its place, and marks a link to a pull request or to the Tracker as that place', async () => {
 		const pages = await detailPages();
-		expect(pages.logbook).toContain('<li><a href="/#board" data-place="board">Board</a></li>');
+		expect(pages.logbook).toContain(
+			'<li data-up><a href="/#board" data-place="board">Board</a></li>'
+		);
 		expect(pages.workflow).toContain(
-			'<li><a href="/workflows" data-place="workflows">Workflows</a></li>'
+			'<li data-up><a href="/workflows" data-place="workflows">Workflows</a></li>'
 		);
 		const board = await get('/');
 		for (const m of board.matchAll(/<a class="act ext[^"]*"[^>]*>(Open pull request|Answer)<\/a>/g))

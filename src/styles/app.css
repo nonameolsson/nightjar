@@ -1,0 +1,120 @@
+/* nightjar ui on a phone (ADR 0080), in every look: the page is one scroll between two bars, as a phone's own apps are. The bar at the top names where you are, the tab bar at the foot is in a thumb's reach, and what opens over the page is a sheet that rises from the foot and a swipe puts away. It adds no hue and changes no mark. The Docs keep their own bar and the factory its own page. --dock is the tab bar's height, which what sticks to the window's foot stands on */
+@media (max-width: 760px) {
+	/* a phone's text is read at arm's length: 15px for the page's words, as Dusk 2 has at every width; a map is drawn around 12 and 13px words and keeps them */
+	:root:not([data-look="dusk2"]) { --text-2xs: 12px; --text-xs: 13px; --text-sm: 14px; --text-base: 15px; --text-md: 15.5px; --text-lg: 16px; --text-xl: 18px; --text-2xl: 24px; }
+	:root:not([data-look="dusk2"]) .wm-svg { --text-xs: 12px; --text-sm: 12.5px; --text-base: 13px; }
+	:root[data-look="dusk2"] { --head: 30px; }
+	body { --gut: 16px; --reach: 44px; }
+	body:has(.side-quick) { --dock: calc(56px + env(safe-area-inset-bottom)); display: block; min-height: 100dvh; padding-bottom: var(--dock); position: relative; }
+	html:has(.side-quick) { scroll-padding-block: calc(80px + env(safe-area-inset-top)) calc(72px + env(safe-area-inset-bottom)); }
+	#scroll, .side + #scroll { overscroll-behavior: auto; }
+	/* a press shows on what is pressed, not as the browser's grey flash */
+	a, button, summary, label, .yrow { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+	.yrow:not([data-not-building]):active:not(:has(:is(a, button):active)) { background: var(--surface-2); }
+	:is(button, a.act):active { opacity: 0.6; }
+
+	/* the tab bar: four places and More, each an icon over its word, the open one's icon on a pill of its hue's wash (the lit window in both Dusk looks, which light the whole entry elsewhere, so its fill and ink are outranked here). A page of its own keeps the tab it was opened from lit */
+	.side:has(.side-quick):not(.hb-side) { --tab-ask: var(--ask); --tab-ink: var(--ink); --tab-muted: var(--muted); align-items: stretch; background: var(--canvas); border: 0; border-top: 1px solid var(--line-strong); display: grid; gap: 0; grid-template-columns: repeat(5, minmax(0, 1fr)); inset: auto 0 0; min-height: 0; padding: 0 var(--space-1) env(safe-area-inset-bottom); position: fixed; z-index: 10; }
+	[data-look^="dusk"] .side:has(.side-quick):not(.hb-side) { --tab-on: var(--on-lit); --tab-pill: var(--lit); border-top: 3px solid var(--pen); }
+	.side:has(.side-quick) > :is(.mark, .side-pick) { display: none; }
+	.side:has(.side-quick) ul.side-quick { display: contents; }
+	.side:has(.side-quick):not(.hb-side) ul.side-quick > li { display: block; }
+	.side:has(.side-quick):not(.hb-side) ul.side-quick > li:has([data-view="table"], [data-view="overview"], [data-view="survey"]) { display: none; }
+	.side:has(.side-quick) :is(.side-quick a, .side-menu) { align-items: center; background: none; border: 0; border-radius: 0; color: var(--tab-muted); display: flex; flex-direction: column; font-size: var(--text-2xs); font-weight: 500; gap: var(--space-1_5); height: 56px; isolation: isolate; justify-content: flex-start; line-height: 1.2; margin: 0; padding: var(--space-2) 0 0; position: relative; width: 100%; }
+	.side:has(.side-quick) :is(.side-quick a, .side-menu)::before { content: ""; height: 22px; mask-size: 22px 22px; width: 22px; }
+	.side:has(.side-quick) :is(.side-quick a, .side-menu):focus-visible { outline-offset: -3px; }
+	.side:has(.side-quick) .side-quick a[aria-current="page"], .side:has(.side-quick):has(:is(.side-in [data-view="table"], .side-in [data-view="overview"], .side-in [data-view="survey"], .side-pages a)[aria-current="page"]) .side-menu, body:has(.trail [data-place="today"]) .side:has(.side-quick) .side-quick [data-view="today"], body:has(.trail [data-place="board"]) .side:has(.side-quick) .side-quick [data-view="board"], body:has(.trail [data-place="fleet"]) .side:has(.side-quick) .side-quick [data-view="fleet"], body:has(.trail [data-place="measures"]) .side:has(.side-quick) .side-quick [data-view="measures"], body:has(.trail :is([data-place="table"], [data-place="overview"], [data-place="survey"], [data-place="workflows"])) .side:has(.side-quick) .side-menu { background: none !important; color: var(--tab-ink) !important; font-weight: 700; }
+	.side:has(.side-quick) .side-quick a[aria-current="page"]::after, .side:has(.side-quick):has(:is(.side-in [data-view="table"], .side-in [data-view="overview"], .side-in [data-view="survey"], .side-pages a)[aria-current="page"]) .side-menu::after, body:has(.trail [data-place="today"]) .side:has(.side-quick) .side-quick [data-view="today"]::after, body:has(.trail [data-place="board"]) .side:has(.side-quick) .side-quick [data-view="board"]::after, body:has(.trail [data-place="fleet"]) .side:has(.side-quick) .side-quick [data-view="fleet"]::after, body:has(.trail [data-place="measures"]) .side:has(.side-quick) .side-quick [data-view="measures"]::after, body:has(.trail :is([data-place="table"], [data-place="overview"], [data-place="survey"], [data-place="workflows"])) .side:has(.side-quick) .side-menu::after { background: var(--tab-pill, color-mix(in oklab, var(--nav, var(--ink)) var(--nav-wash), var(--canvas))); border-radius: 99px; content: ""; height: 28px; left: 50%; position: absolute; top: 5px; transform: translateX(-50%); width: 56px; z-index: -1; }
+	.side:has(.side-quick) .side-quick a[aria-current="page"]::before, .side:has(.side-quick):has(:is(.side-in [data-view="table"], .side-in [data-view="overview"], .side-in [data-view="survey"], .side-pages a)[aria-current="page"]) .side-menu::before, body:has(.trail [data-place="today"]) .side:has(.side-quick) .side-quick [data-view="today"]::before, body:has(.trail [data-place="board"]) .side:has(.side-quick) .side-quick [data-view="board"]::before, body:has(.trail [data-place="fleet"]) .side:has(.side-quick) .side-quick [data-view="fleet"]::before, body:has(.trail [data-place="measures"]) .side:has(.side-quick) .side-quick [data-view="measures"]::before, body:has(.trail :is([data-place="table"], [data-place="overview"], [data-place="survey"], [data-place="workflows"])) .side:has(.side-quick) .side-menu::before { color: var(--tab-on, var(--nav, currentColor)); }
+	/* a count sits at its icon's shoulder, on the bar's own ground, so the pill never runs under it */
+	.side:has(.side-quick) .side-quick [data-count]:not(:empty) { --ask: var(--tab-ask); --ink: var(--tab-ink); --muted: var(--tab-muted); background: var(--canvas); border-radius: 99px; left: calc(50% + 7px); line-height: 1.3; margin: 0; padding: 0 var(--space-1); position: absolute; top: 2px; }
+	.side:has(.side-quick) .side-quick .cnt { font-size: var(--text-2xs); gap: 3px; }
+
+	/* the sheets: More, a Feature's drawer and How this works each rise from the foot under a grab edge, over the page's scrim. src/browser/phone.ts lets a swipe down put one away */
+	#feature, .how, .side-in[popover], .side-in[popover]:popover-open { --sheet: var(--bg); border: 0; border-radius: 16px 16px 0 0; inset: auto 0 0; max-height: calc(100dvh - 44px - env(safe-area-inset-top)); max-width: none; overflow-y: auto; overscroll-behavior: contain; position: fixed; width: 100%; }
+	.how { padding: 0 var(--gut) calc(var(--space-4) + env(safe-area-inset-bottom)); }
+	.how::before, .side-in[popover]::before { background: linear-gradient(var(--line-strong), var(--line-strong)) center / 36px 5px no-repeat, var(--sheet); content: ""; display: block; flex: none; height: 28px; margin: 0 calc(-1 * var(--gut)); position: sticky; top: 0; z-index: 2; }
+	:is(.how, .side-in)::backdrop { background: var(--scrim); opacity: 0; transition: opacity 180ms ease-in, overlay 180ms allow-discrete, display 180ms allow-discrete; }
+	:is(.how, .side-in):popover-open::backdrop { opacity: 1; }
+	.how, .side-in[popover] { transform: translateY(100%); transition: transform 180ms cubic-bezier(0.4, 0, 1, 1), overlay 180ms allow-discrete, display 180ms allow-discrete; }
+	.how:popover-open, .side-in[popover]:popover-open { transform: none; transition: transform 320ms cubic-bezier(0.16, 1, 0.3, 1), overlay 320ms allow-discrete, display 320ms allow-discrete; }
+	#feature { height: calc(100dvh - 44px - env(safe-area-inset-top)); opacity: 1; padding-bottom: env(safe-area-inset-bottom); transform: translateY(100%); transition: transform 180ms cubic-bezier(0.4, 0, 1, 1), overlay 180ms allow-discrete, display 180ms allow-discrete; }
+	#feature[open] { transform: none; transition: transform 320ms cubic-bezier(0.16, 1, 0.3, 1), overlay 320ms allow-discrete, display 320ms allow-discrete; }
+	#feature .fp-bar { padding-top: var(--space-5); }
+	#feature .fp-bar::before { background: var(--line-strong); border-radius: 99px; content: ""; height: 5px; left: calc(50% - 18px); position: absolute; top: 8px; width: 36px; }
+	@starting-style {
+		#feature[open], .how:popover-open, .side-in[popover]:popover-open { transform: translateY(100%); }
+		:is(.how, .side-in):popover-open::backdrop { opacity: 0; }
+	}
+	/* a sheet under a finger moves with it */
+	[data-drag] { transition: none !important; }
+
+	/* More: every place the tab bar has no room for, in groups of 48px rows on Paper, as a phone's settings are */
+	.side-in[popover], .side-in[popover]:popover-open { --sheet: var(--canvas); background: var(--canvas); gap: var(--space-4); padding: 0 var(--gut) calc(var(--space-4) + env(safe-area-inset-bottom)); }
+	.side-in #views li:has([data-view="today"], [data-view="board"], [data-view="fleet"], [data-view="measures"]) { display: none; }
+	.side-in ul { background: var(--bg); border-radius: 12px; flex: none; gap: 0; overflow: hidden; }
+	.side-in li + li { border-top: 1px solid var(--line); }
+	.side-in #views li:has([data-view="overview"]) { border-top: 1px solid var(--line); }
+	.side-in #views li:has([data-view="table"]) { border-top: 0; }
+	.side .side-in a { border-radius: 0; font-size: var(--text-lg); gap: var(--space-3); height: 48px; padding: 0 var(--space-3_5); }
+	.side .side-in a:focus-visible { outline-offset: -3px; }
+	.side .side-in a::before { height: 20px; mask-size: 20px 20px; width: 20px; }
+	.side .side-in .side-pages { margin: 0; order: 1; }
+	.side-in .side-h { margin: 0 0 calc(-1 * var(--space-2)) var(--space-3_5); order: 2; }
+	.side-in .side-repos { min-height: 0; order: 3; }
+	.side-in[popover] .side-foot { flex: none; gap: var(--space-4); margin: 0; order: 4; padding: 0; }
+	.side-in .side-switches { justify-content: space-between; padding: 0; }
+
+	/* the bar at the top: the view's name set large, with the repo and how the run stands under it, held while the page scrolls. The run's accounts, its next poll and its reads wait behind the chevron; a read that failed is always said */
+	#top { display: contents; }
+	#top header { background: var(--bg); border-bottom: 1px solid var(--line); gap: var(--space-0_5) var(--space-2); min-height: 0; padding: calc(var(--space-2) + env(safe-area-inset-top)) calc(var(--gut) + var(--reach)) var(--space-2) var(--gut); position: sticky; top: 0; z-index: 9; }
+	[data-look="dusk2"] #top header { background: var(--canvas); border-bottom: 3px solid var(--pen); padding-block: calc(var(--space-2) + env(safe-area-inset-top)) var(--space-2); row-gap: 0; }
+	#top header h1 { flex: 1 0 100%; line-height: 1.2; }
+	#top h1 > .view-head { font-size: var(--text-2xl); font-weight: 700; letter-spacing: -0.02em; }
+	.view-head > i, .view-head::after { content: none; display: none; }
+	#top header > .repo { color: var(--muted); font-size: var(--text-sm); font-weight: 500; margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	[data-look="dusk2"] #top header > .repo { margin: 0; }
+	#top header > .how-open { right: calc(var(--gut) - 6px); top: calc(var(--space-2) + env(safe-area-inset-top)); }
+	.facts-open { align-items: center; background: none; border: 0; color: var(--muted); cursor: pointer; display: inline-flex; height: 24px; justify-content: center; margin: 0 calc(-1 * var(--space-1_5)); padding: 0; position: relative; width: 28px; }
+	.facts-open::before { border-bottom: 2px solid currentColor; border-right: 2px solid currentColor; content: ""; height: 7px; margin-top: calc(-1 * var(--space-1)); transform: rotate(45deg); transition: transform 150ms ease-out; width: 7px; }
+	/* its reach is a finger's, past the chevron */
+	.facts-open::after { content: ""; inset: -10px -8px; position: absolute; }
+	[data-facts] .facts-open::before { margin-top: var(--space-1); transform: rotate(225deg); }
+	#top header > .reads { margin: 0; }
+	body:not([data-facts]) #top header > :is(span:not(.repo, .state, .reads), .reads:not(:has(.stale))), body:not([data-facts]) #top .reads > :not(.stale) { display: none; }
+	#cards { font-size: var(--text-sm); padding: var(--space-3) var(--gut) 0; }
+	#top > .held { margin: var(--space-3) var(--gut) 0; }
+	#panels { padding: var(--space-5) var(--gut) var(--space-8); }
+
+	/* the ? is a quiet disc in a finger's reach, so the page's name leads its bar; a phone has no keys to name */
+	:is(#top header, .pagebar) > .how-open { background: var(--surface-3); background-clip: padding-box; border: 7px solid transparent; }
+	[data-look="dusk2"] :is(#top header, .pagebar) > .how-open { background: color-mix(in oklab, var(--ink) 12%, transparent); background-clip: padding-box; border: 5px solid transparent; }
+	.how-keys { display: none; }
+
+	/* the head of a page of its own: one step back, named, at a thumb's height, in place of the whole trail */
+	.pagebar:has(.trail, .pagebar-do) { border: 0; border-bottom: 1px solid var(--line); min-height: 52px; padding: calc(var(--space-1) + env(safe-area-inset-top)) var(--gut) var(--space-1); position: sticky; top: 0; z-index: 9; }
+	.trail li:not([data-up]) { display: none; }
+	.trail li[data-up] { flex: 0 1 auto; gap: var(--space-1); }
+	.trail li[data-up]::before { border-bottom: 2px solid var(--accent); border-left: 2px solid var(--accent); content: ""; flex: none; height: 10px; margin-inline: var(--space-1) var(--space-0_5); transform: rotate(45deg); width: 10px; }
+	.trail li[data-up] a { align-items: center; color: var(--accent); display: inline-flex; font-size: var(--text-lg); font-weight: 500; line-height: 1.2; margin-left: calc(-1 * var(--space-5)); min-height: 44px; padding: 0 var(--space-2) 0 var(--space-5); }
+	.trail li[data-up] a::before { content: none; }
+	/* a page whose bar holds its ? alone gives it no row: it stands at the end of the page's first line */
+	.pagebar:not(:has(.trail)):not(:has(.pagebar-do)) { background: none; border: 0; min-height: 0; padding: 0; position: absolute; right: calc(var(--gut) - 6px); top: calc(var(--space-3) + env(safe-area-inset-top)); z-index: 3; }
+	.pagebar:not(:has(.trail)):not(:has(.pagebar-do)) ~ #scroll #panels { padding-top: calc(var(--space-2) + env(safe-area-inset-top)); }
+	.pagebar:not(:has(.trail)):not(:has(.pagebar-do)) ~ #scroll header { padding-right: var(--reach); }
+	body:has(.side-quick) #scroll header h1 { font-size: var(--text-2xl); font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; overflow-wrap: anywhere; }
+
+	/* what sticks to the window's foot stands on the tab bar */
+	:is(.set-save, .tx-follow) { bottom: var(--dock, 0px); }
+	.fleet .fnotice { bottom: calc(var(--dock, 0px) + 12px); }
+	.set-tabs { top: env(safe-area-inset-top); }
+
+	/* Your move: a row's why is two lines, as the whole of it is a tap away; what is held for safety is said whole. Its buttons share the row's width */
+	.cfam:not([data-family="held"]) .cwhy { -webkit-box-orient: vertical; -webkit-line-clamp: 2; display: -webkit-box; overflow: hidden; }
+	.yrow { padding-block: var(--space-3); }
+	.yrow .act { gap: var(--space-2); }
+}
+/* a phone on its side: nothing under the notch */
+@media (max-height: 480px) {
+	body:has(.side-quick) { padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
+}

@@ -4743,7 +4743,7 @@ describe('nightjar ui audit fixes', () => {
 	it('lets the whole page scroll on a short or narrow viewport', async () => {
 		const { style } = await css();
 		const block =
-			style.split('@media (max-height: 480px), (max-width: 400px)')[1]?.split('\n}')[0] ?? '';
+			style.split('@media (max-height: 480px), (max-width: 760px)')[1]?.split('\n}')[0] ?? '';
 		expect(block).toContain('height: auto');
 		expect(block).toContain('overflow: visible');
 	});
@@ -5989,7 +5989,9 @@ describe('nightjar ui Session page', () => {
 		transcript('sess-1', [assistant({ type: 'text', text: 'hello' })]);
 		await open();
 		const page = (await get('/sessions/sess-1')).text;
-		expect(page).toContain('<meta name="viewport" content="width=device-width, initial-scale=1">');
+		expect(page).toContain(
+			'<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">'
+		);
 		expect(page).toContain('<a class="skip" href="#panels">');
 		expect(page).toContain('<a href="/#board" data-view="board">Board</a>');
 		expect(page).toContain('id="scroll" role="region" aria-label="Session" tabindex="0"');
@@ -7352,7 +7354,7 @@ describe('nightjar ui Session page', () => {
 			const [mine = '', other = ''] = sides;
 			// the trail goes back through the first try's page, and the page has How this works
 			expect(got.text).toContain(
-				'<li><a href="/sessions/try-2">Session</a></li><li><span aria-current="page">Compare</span></li>'
+				'<li data-up><a href="/sessions/try-2">Session</a></li><li><span aria-current="page">Compare</span></li>'
 			);
 			expect(got.text).toContain('id="how-compare"');
 			// what both share, once: the Feature, Ticket and kind
@@ -8726,7 +8728,9 @@ describe('nightjar ui Logbook page', () => {
 		seed();
 		await open();
 		const page = (await get('/features/261')).text;
-		expect(page).toContain('<meta name="viewport" content="width=device-width, initial-scale=1">');
+		expect(page).toContain(
+			'<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">'
+		);
 		expect(page).toContain('<a class="skip" href="#panels">Skip to the Logbook</a>');
 		expect(page).toContain('<a href="/#board" data-view="board">Board</a>');
 		expect(page).toContain('id="scroll" role="region" aria-label="Logbook" tabindex="0"');
