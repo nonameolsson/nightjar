@@ -34,14 +34,20 @@ function what(status: Seen, nowMs: number): string | undefined {
 	if (builds.length > 1) {
 		const ids = builds.map((b) => `#${b.feature}`).join(' ');
 		const dollars = (n: number) => `$${Number.isInteger(n) ? String(n) : n.toFixed(2)}`;
-		return `nightjar: building ${String(builds.length)} · ${ids} · ${dollars(spent)} of ${dollars(status.dailyUsd)} today`;
+		const waits = builds.flatMap((b) =>
+			b.wait === undefined ? [] : [`#${b.feature}: ${b.wait.words}`]
+		);
+		const waiting = waits.length === 0 ? '' : ` · ${waits.join('; ')}`;
+		return `nightjar: building ${String(builds.length)} · ${ids}${waiting} · ${dollars(spent)} of ${dollars(status.dailyUsd)} today`;
 	}
 	const where = d.ticket === null ? `#${d.feature}` : `#${d.feature} › #${d.ticket}`;
 	const round =
 		d.round !== null && d.rounds !== null && (d.step === 'fix' || d.step === 'quick' || d.round > 1)
 			? ` ${String(d.round)}/${String(d.rounds)}`
 			: '';
-	return `nightjar: ${where} ${d.step}${round} · ${minutes(d.startedAt, nowMs)} · ${today}`;
+	// a wait to run a command stands in the step's place
+	const now = d.wait?.words ?? `${d.step}${round}`;
+	return `nightjar: ${where} ${now} · ${minutes(d.startedAt, nowMs)} · ${today}`;
 }
 
 export function toast(e: Event): string {

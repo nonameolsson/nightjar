@@ -50,6 +50,7 @@ describe('liveSettings', () => {
 			dailyUsd: 80,
 			useOverage: true,
 			parallel: 2,
+			parallelChecks: 5,
 			pollSeconds: 60,
 			pauseMinutes: 5,
 			backoffSeconds: 10
@@ -62,6 +63,7 @@ describe('liveSettings', () => {
 				'usageReserve',
 				'useOverage',
 				'parallel',
+				'parallelChecks',
 				'pollSeconds',
 				'pauseMinutes',
 				'backoffSeconds'

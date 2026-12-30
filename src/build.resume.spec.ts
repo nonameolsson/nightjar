@@ -25,6 +25,7 @@ import { publishedByNightjar } from './publish.js';
 import { conflictsPass, publishPass, pullChecksPass, queue, type QueueDeps } from './queue.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import { isStatusNote } from './tracker.js';
+import { turns } from './turns.js';
 import { TICKET_TRAILER, trailersOf } from './worktree.js';
 
 const FEATURE = '1';
@@ -90,7 +91,7 @@ function world(issue?: ReviewIssue): World {
 		(folder, file) => trees.has(folder, file)
 	);
 	if (issue !== undefined) agent.issue = issue;
-	const turns = baseTurns();
+	const inBase = baseTurns();
 	// Session ids run on across runs, as each Session's is new
 	let id = 0;
 	const deps: Deps = {
@@ -107,8 +108,9 @@ function world(issue?: ReviewIssue): World {
 		logbook: memoryLogbook(),
 		openWorktree: trees.open,
 		openBaseWorktree: trees.openBase,
-		baseRuns: baseRuns(undefined, turns),
-		baseTurns: turns,
+		baseRuns: baseRuns(undefined, inBase),
+		baseTurns: inBase,
+		turns: turns(3),
 		holds: (folder, file) => Promise.resolve(trees.has(folder, file)),
 		now: () => new Date(2026, 9, 30, 9),
 		sleep: () => Promise.resolve(),

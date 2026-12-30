@@ -174,7 +174,11 @@ export interface WallFeatures {
 	readonly waitingRead: boolean;
 	// the Tracker cannot say who waits
 	readonly trackerCannotList: boolean;
-	readonly building: readonly (Placed & { readonly progress: Built | null })[];
+	readonly building: readonly (Placed & {
+		readonly progress: Built | null;
+		// what its Slot says of it, as far as the wall says it: what it waits for before a command
+		readonly doing?: { readonly wait?: { readonly words: string } };
+	})[];
 	readonly pull: readonly (Placed & PullAsk)[];
 	readonly queue:
 		readonly (Placed & { readonly place?: number; readonly retry?: object })[] | undefined;
@@ -289,13 +293,14 @@ export function wallOf(
 		group('yours', moves, yours.count === undefined ? 'unread' : null, 0, waitingLacks),
 		group(
 			'building',
-			rest(all.building).map((c) =>
-				c.progress === null
-					? windowOf(c, `${GROUP_NAMES.building}, no Ticket planned yet`)
-					: windowOf(c, `${GROUP_NAMES.building}, ${builtWords(c.progress)}`, {
+			rest(all.building).map((c) => {
+				const wait = c.doing?.wait === undefined ? '' : `, ${c.doing.wait.words}`;
+				return c.progress === null
+					? windowOf(c, `${GROUP_NAMES.building}, no Ticket planned yet${wait}`)
+					: windowOf(c, `${GROUP_NAMES.building}, ${builtWords(c.progress)}${wait}`, {
 							built: { built: c.progress.built, total: c.progress.total }
-						})
-			)
+						});
+			})
 		),
 		group(
 			'pull',

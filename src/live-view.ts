@@ -64,7 +64,8 @@ function progressText(doing: Building, tickets: readonly TicketProgress[] | unde
 	const round =
 		doing.round === null ? '' : `, round ${String(doing.round)}/${String(doing.rounds)}`;
 	const again = doing.retry === undefined ? '' : `, ${retryText(doing.retry)}`;
-	const step = `${stepText(doing.step)}${round}${again}`;
+	// a wait to run a command stands in the step's place
+	const step = doing.wait?.words ?? `${stepText(doing.step)}${round}${again}`;
 	if (tickets === undefined) return step;
 	const built = tickets.filter((t) => t.state === 'built').length;
 	const at = tickets.findIndex((t) => t.id === doing.ticket);

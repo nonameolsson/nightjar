@@ -4,7 +4,8 @@ A run with several Slots (ADR 0008) starts each build's check the moment its Ses
 
 - **What takes a Turn.** The check, wherever it runs (a Ticket, a Step, a round, a Pull-check fix or a Conflict fix), the Base run, the Proof run and the Verifier's specs. `quickCheck` and `setup` take none, as they are short. A command a Session runs in its sandbox takes none, as Nightjar does not start it.
 - **The person's number.** `parallelChecks` in the person's own `config.json`, 1 to 8 and 3 by default, taken up by a running Nightjar when it changes (ADR 0067). How much a machine can carry is the machine's, so no repo sets it.
-- **The order.** First come, first served, with two exceptions: a Base run goes first, as its answer can free several Features, and then a Flake re-run, so work that has waited once finishes before new work starts. A Turn is given back when its command ends.
+- **The order.** First come, first served, with two exceptions: every command in the base worktree goes first, and then a Flake re-run, so work that has waited once finishes before new work starts. A Turn is given back when its command ends.
+- **Why every command in the base worktree, and not the Base run alone.** A Base run's answer can free several Features, so it goes first. But the base worktree is used by one piece of work at a time, and a Proof run or the Verifier's specs may hold it. If their commands waited in the last place, a Base run that waits for the worktree would wait behind the whole line too. Work gets the worktree first and asks for a Turn after that, one for each command. So nothing holds a Turn while it waits for the worktree, and the two queues cannot block each other.
 - **Waiting is not working.** The wait for a Turn counts toward no time limit and never makes a Build Stuck. The page and the terminal say what the build waits for. A Stop leaves the line at once. A Pause does not hold checks back, as they cost no money.
 
 ## Considered Options

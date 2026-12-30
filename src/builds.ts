@@ -15,7 +15,7 @@ import { STOPPED_BY, STOPPED_BY_A_PERSON } from './standing.js';
 import { stepStandings, stepsEndedIn } from './step-standing.js';
 import type { FactoryView } from './status-reader.js';
 import { stepsOf } from './cause.js';
-import type { Cause, HandBackStep, HandedReview } from './status-shape.js';
+import type { Cause, CheckWait, HandBackStep, HandedReview } from './status-shape.js';
 import { featureStart, type Building } from './status.js';
 import type { ItemId } from './tracker.js';
 import { buildViews, running, titlesOf } from './view-text.js';
@@ -66,8 +66,10 @@ export interface Build {
 	readonly pullUrl: string | null;
 	// set on a Failed or Handed back Build whose entries name a Session, one no entry ended included: the Session it ended in and the kind of work it was (`FoldedBuild.endSession`), whose Transcript says where it went wrong (`readEndedIn`, src/logbook-reader.ts); the Fleet reads that on drawing, not here
 	readonly endSession?: FoldedBuild['endSession'];
-	// only while Building: the latest sign of life, which is the latest of a Logbook entry of the Feature, a write to the running Session's Transcript, and the start of the step the Slot is in; null otherwise, and where no file gives a time
+	// only while Building: the latest sign of life, which is the latest of a Logbook entry of the Feature, a write to the running Session's Transcript, the start of the step the Slot is in, and the end of its last wait to run a command; null otherwise, and where no file gives a time
 	readonly lastActivityAt: string | null;
+	// only while Building and waiting to run a command: what it waits for, which keeps it from being Stuck
+	readonly wait?: CheckWait;
 	// only while Building: what the running work has cost so far, its ended Sessions from the ledger and the Session in flight estimated from its Transcript's token usage (src/live-cost.ts); null otherwise
 	readonly sessionUsd: number | null;
 	// only while Building, and only once it costs anything: what the Session in flight has cost so far, estimated from its Transcript, which `costUsd` does not hold until its ledger line is written
@@ -422,13 +424,17 @@ function lastStepOf(
 	return entry === undefined ? null : oneLine(decisionText(entry, signals).line);
 }
 
-// When a Build in a Slot last showed life: the latest of its Feature's Logbook entries, the write time of the running Session's Transcript, and the start of the step. A file that is not there gives no time; null when none does.
+// When a Build in a Slot last showed life: the latest of its Feature's Logbook entries, the write time of the running Session's Transcript, the start of the step, and the end of its last wait to run a command. A file that is not there gives no time; null when none does.
 function lastActivity(
 	root: string,
 	slot: Building,
 	entries: readonly LogbookEntry[]
 ): string | null {
-	const times = [Date.parse(slot.startedAt), ...entries.map((e) => Date.parse(e.at))];
+	const times = [
+		Date.parse(slot.startedAt),
+		Date.parse(slot.waitedUntil ?? ''),
+		...entries.map((e) => Date.parse(e.at))
+	];
 	if (slot.session !== null) {
 		try {
 			times.push(statSync(join(logsPath(root), `${slot.session}.jsonl`)).mtimeMs);
@@ -790,6 +796,7 @@ export function readBuilds(root: string, view: FactoryView, o: BuildsOptions): B
 				pullUrl: b.pullUrl,
 				...(b.endSession === undefined ? {} : { endSession: b.endSession }),
 				lastActivityAt: live ? lastActivity(root, slot.build, entries) : null,
+				...(live && slot.build.wait !== undefined ? { wait: slot.build.wait } : {}),
 				sessionUsd: live ? workUsd(root, slot.build, own) : null,
 				...(live && inFlightUsd(root, slot.build) > 0
 					? { inFlightUsd: inFlightUsd(root, slot.build) }

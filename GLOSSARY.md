@@ -461,7 +461,7 @@ One piece of a run's work on one **Feature** in one repo, in one **Slot**: its b
 _Avoid_: run, attempt, job, agent run, retry
 
 **Stuck**:
-A **Build** that is Building but has written nothing for a set time. A long Build is not Stuck while it moves.
+A **Build** that is Building but has written nothing for a set time. A long Build is not Stuck while it moves, nor while it waits to run a command, such as for a **Turn** (ADR 0069).
 _Avoid_: hung, long-running, slow, stalled
 
 **Costly**:

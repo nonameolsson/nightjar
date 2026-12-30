@@ -92,7 +92,9 @@ function buildLine(b: Build): string {
 	const title = b.title === null ? '' : ` ${b.title}`;
 	const parts: string[] = [BUILD_STATE_WORDS[b.state]];
 	if (b.costUsd > 0) parts.push(dollars(b.costUsd));
-	if (b.state === 'building' && b.lastStep !== null) parts.push(`now: ${b.lastStep}`);
+	// a Build that waits to run a command does that now, whatever it did last
+	if (b.wait !== undefined) parts.push(b.wait.words);
+	else if (b.state === 'building' && b.lastStep !== null) parts.push(`now: ${b.lastStep}`);
 	if (b.reason !== null) parts.push(b.reason);
 	if (b.pullUrl !== null) parts.push(b.pullUrl);
 	return `- ${idText(b.feature)}${title}: ${parts.join('; ')}`;
@@ -135,7 +137,8 @@ export function status(deps: McpDeps): ToolAnswer {
 				reason: b.reason,
 				costUsd: b.costUsd,
 				pullUrl: b.pullUrl,
-				startedAt: b.startedAt
+				startedAt: b.startedAt,
+				...(b.wait === undefined ? {} : { wait: b.wait })
 			})),
 			waitingOnYou: waiting.map((w) => ({ id: w.id, title: w.title, kind: w.kind, why: w.why }))
 		}

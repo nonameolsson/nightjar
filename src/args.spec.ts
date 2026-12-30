@@ -20,6 +20,13 @@ describe('USAGE', () => {
 });
 
 describe('the usage of build and doctor', () => {
+	it('names the key that limits the checks beside the flag that sets the Slots', () => {
+		const line = usageFor(['build'])
+			.split('\n')
+			.find((l) => l.trimStart().startsWith('--parallel N '));
+		expect(line).toContain('its parallelChecks sets how many checks run at once');
+	});
+
 	it.each(['build', 'doctor'])('says --profile of %s wins over the Login pool', (command) => {
 		const line = usageFor([command])
 			.split('\n')

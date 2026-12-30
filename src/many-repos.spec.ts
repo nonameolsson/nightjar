@@ -140,6 +140,7 @@ const run = (argv: string[], more: Partial<Host> = {}) =>
 		cwd: m.root,
 		env,
 		request: ado.request,
+		bootedAt: 0,
 		...more
 	});
 // a fixed moment for a spec that counts the day's spend, so no run crosses midnight
@@ -450,6 +451,127 @@ describe('a run started in its Home repo', () => {
 		).toHaveLength(1);
 		expect(pushed('fabrikam-app', 'factory/1-one-escape')).toBe(false);
 		expect(pushed('other-app', 'factory/3-two-escapes')).toBe(false);
+	});
+});
+
+// The run's Turns (docs/adr/0069): one line for the machine, over every Slot and every repo.
+describe('the checks of a run with one Turn', () => {
+	// says when the check starts and ends, and holds its Turn until the spec writes the file `free`
+	const holding = (repo: string) =>
+		`echo "start ${repo}" >> "$HOME/checks.txt"; while [ ! -e "$HOME/free" ]; do sleep 0.05; done; echo "end ${repo}" >> "$HOME/checks.txt"`;
+	const checks = () => lines(join(home(), 'checks.txt'));
+	const free = () => writeFileSync(join(home(), 'free'), '');
+	const until = (held: () => void) => vi.waitFor(held, { timeout: 50_000, interval: 50 });
+	// the run's own word that a second check is in line, so no spec guesses how long to wait before it says none started
+	const secondWaits = () =>
+		until(() =>
+			expect(out.some((l) => l.endsWith(': Waiting to run the check, next in line'))).toBe(true)
+		);
+
+	it('run one at a time across two repos, while the Session in the other repo goes on', async () => {
+		world(
+			{ 'factory.json': json(config('other-app', { check: holding('other-app') })) },
+			{ parallel: 2, parallelChecks: 1 },
+			{ check: holding('fabrikam-app') }
+		);
+		feature('One escape', '**Repo:** other-app');
+		feature('Two escapes', `**Repo:** ${HOME_REPO}`);
+		const running = run(['--once']);
+		await until(() => {
+			expect(checks()).toHaveLength(1);
+			expect(sessions()).toHaveLength(2);
+		});
+		await secondWaits();
+		expect(checks()).toHaveLength(1);
+		free();
+		expect(await running).toBe(0);
+		// each check that started ended before the next one started
+		const ran = checks();
+		expect(new Set(ran.map((l) => l.split(' ')[1]))).toEqual(
+			new Set(['other-app', 'fabrikam-app'])
+		);
+		for (let i = 0; i < ran.length; i += 2) {
+			expect(ran[i + 1]).toBe(ran[i]?.replace('start', 'end'));
+		}
+		expect(draftsOn('other-app')).toHaveLength(1);
+		expect(draftsOn('fabrikam-app')).toHaveLength(1);
+	});
+
+	it('start a waiting one at once when parallelChecks is raised in the person’s file under --watch, and the run says so', async () => {
+		world(undefined, { parallel: 2, parallelChecks: 1 }, { check: holding('fabrikam-app') });
+		feature('One escape', `**Repo:** ${HOME_REPO}`);
+		feature('Two escapes', `**Repo:** ${HOME_REPO}`);
+		const stopRun = new AbortController();
+		const running = run(['--watch'], {
+			stopRun: stopRun.signal,
+			sleep: (ms, signal) =>
+				new Promise<void>((done) => {
+					if (signal?.aborted === true) done();
+					signal?.addEventListener('abort', () => done(), { once: true });
+					setTimeout(done, Math.min(ms, 20));
+				})
+		});
+		await until(() => {
+			expect(sessions()).toHaveLength(2);
+			expect(checks()).toHaveLength(1);
+		});
+		await secondWaits();
+		expect(checks()).toHaveLength(1);
+		writeFileSync(
+			join(home(), '.config', 'nightjar', 'config.json'),
+			json({ parallel: 2, parallelChecks: 2 })
+		);
+		// the second starts while the first still runs
+		await until(() => expect(checks()).toHaveLength(2));
+		expect(checks().every((l) => l.startsWith('start'))).toBe(true);
+		expect(out.filter((l) => l.includes('your settings changed'))).toEqual([
+			'nightjar: your settings changed: parallelChecks 1 → 2'
+		]);
+		expect(readStatus(statusPath(m.root))?.turns).toBe(2);
+		free();
+		await until(() => expect(draftsOn('fabrikam-app')).toHaveLength(2));
+		stopRun.abort();
+		await running;
+	});
+
+	it('still run while the run is Paused on a limit, those that waited for the Turn too', async () => {
+		world(undefined, { parallel: 3, parallelChecks: 1 }, { check: holding('fabrikam-app') });
+		env = {
+			...env,
+			FAKE_CLAUDE_LIMITED_IN: '/other-app-',
+			FAKE_CLAUDE_RESETS_AT: String(NOON.getTime() / 1000 + 3600)
+		};
+		feature('One escape', '**Repo:** other-app');
+		feature('Two escapes', `**Repo:** ${HOME_REPO}`);
+		feature('Three escapes', `**Repo:** ${HOME_REPO}`);
+		// the Pause lasts until the spec ends the run; any other wait is short
+		let pausing = false;
+		const sleep = (ms: number, signal?: AbortSignal) =>
+			new Promise<void>((done) => {
+				if (ms !== 3_600_000) {
+					setTimeout(done, Math.min(ms, 20));
+					return;
+				}
+				pausing = true;
+				if (signal?.aborted === true) done();
+				signal?.addEventListener('abort', () => done(), { once: true });
+			});
+		const stopRun = new AbortController();
+		const running = run(['--watch'], { now: () => NOON, sleep, stopRun: stopRun.signal });
+		await until(() => {
+			expect(pausing).toBe(true);
+			expect(sessions()).toHaveLength(3);
+			expect(checks()).toHaveLength(1);
+		});
+		await secondWaits();
+		expect(checks()).toHaveLength(1);
+		free();
+		await until(() => {
+			expect(draftsOn('fabrikam-app')).toHaveLength(2);
+		});
+		expect(checks().filter((l) => l.startsWith('start')).length).toBeGreaterThanOrEqual(2);
+		stopRun.abort();
+		await running;
 	});
 });
 

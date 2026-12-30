@@ -32,6 +32,7 @@ const KEYS = [
 	'dailyUsd',
 	'pollSeconds',
 	'parallel',
+	'parallelChecks',
 	'stuckMinutes',
 	'costlyShare',
 	'assignee',
@@ -49,6 +50,7 @@ const DRAWN = [
 	'usageReserve',
 	'useOverage',
 	'parallel',
+	'parallelChecks',
 	'pollSeconds',
 	'pauseMinutes',
 	'backoffSeconds',
@@ -169,6 +171,7 @@ describe('Your settings', () => {
 			dailyUsd: 'decimal',
 			pollSeconds: 'decimal',
 			parallel: 'decimal',
+			parallelChecks: 'decimal',
 			stuckMinutes: 'decimal',
 			costlyShare: 'decimal',
 			assignee: 'text',
@@ -366,6 +369,7 @@ describe('Your settings through the --allow-host name', () => {
 		'dailyUsd',
 		'pollSeconds',
 		'parallel',
+		'parallelChecks',
 		'stuckMinutes',
 		'costlyShare',
 		'usageReserve',
@@ -656,6 +660,21 @@ describe('the form in the browser', () => {
 		expect(field.getAttribute('aria-describedby')).toBe('set-parallel-by set-parallel-about');
 	});
 
+	it('saves Turns, and says what is allowed beside one out of range', async () => {
+		const p = open();
+		p.type('parallelChecks', '9');
+		p.save();
+		await vi.waitFor(() => expect(p.said()).toBe('Nothing was saved: give Turns another value'));
+		expect(p.find('#set-parallelChecks-wrong').textContent).toBe(
+			'Needs a whole number from 1 to 8.'
+		);
+		expect(existsSync(myFile())).toBe(false);
+		p.type('parallelChecks', '5');
+		p.save();
+		await vi.waitFor(() => expect(p.said()).toMatch(/^Saved: Turns /));
+		expect(mine()).toEqual({ parallelChecks: 5 });
+	});
+
 	it('takes a decimal comma for a point, but not one that may group thousands', async () => {
 		const p = open();
 		p.type('costlyShare', '0,9');
@@ -844,9 +863,22 @@ describe('what the run going says beside Your settings', () => {
 	});
 
 	it('marks every changed setting a run outside --watch goes by, which picks up none', () => {
-		run({ watching: false, usageReserve: 20 });
-		writeMine(JSON.stringify({ dailyUsd: 80, parallel: 2, useOverage: true, usageReserve: 20 }));
-		expect(notes(page())).toEqual({ dailyUsd: RESTART, parallel: RESTART, useOverage: RESTART });
+		run({ watching: false, usageReserve: 20, turns: 3 });
+		writeMine(
+			JSON.stringify({
+				dailyUsd: 80,
+				parallel: 2,
+				parallelChecks: 2,
+				useOverage: true,
+				usageReserve: 20
+			})
+		);
+		expect(notes(page())).toEqual({
+			dailyUsd: RESTART,
+			parallel: RESTART,
+			parallelChecks: RESTART,
+			useOverage: RESTART
+		});
 	});
 
 	it('says nothing from a status.json of a run that did not write what it started with', () => {

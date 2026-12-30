@@ -69,7 +69,7 @@ A line whose latest Build Failed or was Handed back has a row under it: the [Cau
 
 A Build that is still running gets a row when it may need you:
 
-- **Stuck**: it has written nothing for your [Stuck time](settings.md). Open its Logbook, and Stop it if it hangs.
+- **Stuck**: it has written nothing for your [Stuck time](settings.md), and is not [waiting for a Turn](troubleshooting.md#a-build-shows-as-stuck). Open its Logbook, and Stop it if it hangs.
 - **Costly**: it is close to its cap, where Nightjar hands it back to you. Stop it, or let it run on.
 
 ## The health strip and filters

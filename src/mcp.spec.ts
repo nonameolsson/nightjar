@@ -103,6 +103,34 @@ describe('status', () => {
 		expect(a.data).toMatchObject({ run: 'off', features: [], waitingOnYou: [] });
 	});
 
+	it('says what a build waits for before its command, in the words every view uses', () => {
+		const file = new StatusFile({
+			path: join(root, '.factory', 'status.json'),
+			spend: fileSpend(ledgerPath(root)),
+			now: () => new Date(Date.UTC(2026, 9, 30, 12, 0)),
+			pid: 42,
+			dailyUsd: 20
+		});
+		file.doing({
+			kind: 'building',
+			feature: '5',
+			title: 'Five',
+			ticket: null,
+			step: 'build',
+			round: null,
+			rounds: null,
+			session: null,
+			startedAt: t(30),
+			featureStartedAt: t(30)
+		});
+		file.waiting('5', { run: 'check', on: 'turn', ahead: 0 });
+		const a = status(depsWith(null, { alive: true }));
+		expect(a.text).toContain('Building; Waiting to run the check, next in line');
+		expect(a.data?.features).toMatchObject([
+			{ feature: '5', wait: { words: 'Waiting to run the check, next in line' } }
+		]);
+	});
+
 	it("lists each Feature's latest Build with why it ended and its draft", () => {
 		failedBuild('5');
 		draftBuild('6');

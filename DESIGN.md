@@ -437,7 +437,7 @@ Marks: one row per mark, its shape and what it means. Hue never tells a state al
 | Building | Ticket | half-filled ring | Building Blue | the Ticket is being built (the Standing's mark: one idea, one mark) |
 | Needs a person | Ticket | disc with a bang | Needs-Person Amber | the Ticket asks a question |
 | Not started | Ticket | dashed ring | Pending Grey | the Ticket has not started |
-| Stuck | Trouble | hourglass | Needs-Person Amber | a Building Build wrote nothing for too long |
+| Stuck | Trouble | hourglass | Needs-Person Amber | a Building Build wrote nothing for too long, and waits to run no command |
 | Costly | Trouble | bordered bar | Needs-Person Amber | a Building Build is near its cap |
 | Draft | Pull request | page with a folded corner | Shelf Grey | the pull request is a draft |
 | Published | Pull request | flag on a pole | Built Green | the pull request is published |

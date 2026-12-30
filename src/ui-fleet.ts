@@ -168,7 +168,7 @@ function nameHtml(
 	return html`<span class="clip" title="${known === null ? escape(`${idText(feature)}: ${UNTITLED}`) : named}">${shown}</span>`;
 }
 
-// What is wrong with a Building Build: Stuck (it has written no Logbook entry and no Transcript line for the person's set time, so a long Build that moves is never) or Costly (its running work's Sessions passed the person's set share of their cap).
+// What is wrong with a Building Build: Stuck (it has written no Logbook entry and no Transcript line for the person's set time, so a long Build that moves is never, nor one that waits to run a command) or Costly (its running work's Sessions passed the person's set share of their cap).
 export type Trouble = 'stuck' | 'costly';
 
 const TROUBLE_WORDS = { stuck: 'Stuck', costly: 'Costly' } as const satisfies Readonly<
@@ -180,7 +180,7 @@ export function troublesOf(b: Build, now: Date, limits: FleetLimits): Trouble[] 
 	if (b.state !== 'building') return [];
 	const troubles: Trouble[] = [];
 	const idle = b.lastActivityAt === null ? NaN : now.getTime() - Date.parse(b.lastActivityAt);
-	if (idle >= limits.stuckMs) troubles.push('stuck');
+	if (b.wait === undefined && idle >= limits.stuckMs) troubles.push('stuck');
 	if (b.sessionUsd !== null && b.capUsd !== null && b.sessionUsd > limits.costlyShare * b.capUsd)
 		troubles.push('costly');
 	return troubles;
@@ -393,6 +393,7 @@ function reasonHtml(b: Build, text: string): Html {
 
 // What a Build is doing now, or why it ended as it did, whole and wrapped, as the opened Builds are where a reason is read in full; a reason a newer Build of the same Feature gave already is named by that Build, so a repeated fault is read once
 function saidHtml(b: Build, sameAs: number | null): Html {
+	if (b.wait !== undefined) return html`<span class="said">${escape(b.wait.words)}</span>`;
 	if (b.state === 'building' && b.lastStep !== null)
 		return html`<code class="clip" title="${escape(b.lastStep)}">${escape(b.lastStep)}</code>`;
 	if (b.reason === null) return html``;
@@ -679,10 +680,12 @@ function featureLines(
 				: b.kind === 'build' && b.nth === 1
 					? html``
 					: html`<small>${KIND_WORDS[b.kind]}, ${escape(ordinal(b.nth))} Build</small>`;
+	// a Build that waits to run a command says so under its title, before what else is said there
+	const waits = b.wait === undefined ? html`` : html`<small>${escape(b.wait.words)}</small>`;
 	const subtitle =
 		whys.length === 0
-			? under
-			: html`${under}<div class="whys">${joinHtml(whys.map(whyLine))}</div>`;
+			? html`${waits}${under}`
+			: html`${waits}${under}<div class="whys">${joinHtml(whys.map(whyLine))}</div>`;
 	// what all its Builds cost, a running one's Session in flight too, estimated from its Transcript until its ledger line is written
 	const inFlight = s.lines.reduce((sum, l) => sum + (l.build.inFlightUsd ?? 0), 0);
 	const spent =

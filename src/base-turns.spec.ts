@@ -1,6 +1,7 @@
 // The turns in the base worktree: one use at a time, whoever asks, and a use that throws gives the worktree on.
 import { describe, expect, it } from 'vitest';
 import { baseTurns } from './base-turns.js';
+import { LeftLine } from './turns.js';
 
 // A use that ends only when the spec lets it, counting how often it started.
 function held<T>(answer: T) {
@@ -47,6 +48,34 @@ describe('the turns in the base worktree', () => {
 		const next = turns.take(() => Promise.resolve('next'));
 		await expect(failed).rejects.toThrow('boom');
 		expect(await next).toBe('next');
+	});
+
+	it('takes a use that is stopped while it waits out at once, never starts it, and gives the worktree to the next', async () => {
+		const turns = baseTurns();
+		const one = held('one');
+		const two = held('two');
+		const stop = new AbortController();
+		const first = turns.take(one.use);
+		const second = turns.take(two.use, stop.signal);
+		const third = turns.take(() => Promise.resolve('three'));
+		stop.abort();
+		// while the first still holds it
+		await expect(second).rejects.toThrow(LeftLine);
+		one.release();
+		expect(await first).toBe('one');
+		expect(await third).toBe('three');
+		expect(two.started()).toBe(0);
+	});
+
+	it('leaves a use that has begun to end by itself when it is stopped', async () => {
+		const turns = baseTurns();
+		const one = held('one');
+		const stop = new AbortController();
+		const first = turns.take(one.use, stop.signal);
+		await new Promise((done) => setImmediate(done));
+		stop.abort();
+		one.release();
+		expect(await first).toBe('one');
 	});
 
 	it('gives the worktree on when a use throws before it returns a promise', async () => {

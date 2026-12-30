@@ -9,7 +9,7 @@
 	const bar = document.getElementById('follow-bar');
 	const said = document.getElementById('follow-said');
 	if (!panels || !scroller || !head || !view || !bar || !said) return;
-	// how long the running Session has run and when it last wrote, ticked each second; once the newer of the two (the one carrying `data-stuck`) is older than the person's Stuck limit, the status beside them says Stuck, as the Fleet would, and says it once
+	// how long the running Session has run and when it last wrote, ticked each second; once its last sign of life (the status's `data-quiet-since`) is older than the person's Stuck limit (`data-limit`), the status beside them says Stuck, as the Fleet would, and says it once. A status with neither is one whose Build waits to run a command, which is never Stuck
 	const tick = () => {
 		const now = Date.now();
 		for (const t of head.querySelectorAll<HTMLElement>('time[data-since]')) {
@@ -18,11 +18,10 @@
 			const ms = now - Date.parse(since);
 			t.textContent = t.dataset.ago === undefined ? elapsed(ms) : ago(ms);
 		}
-		const quiet = head.querySelector<HTMLElement>('time[data-stuck]');
 		const stuck = head.querySelector<HTMLElement>('.stuck');
-		if (!quiet || !stuck) return;
-		const limit = Number(quiet.dataset.stuck);
-		const isStuck = now - Date.parse(quiet.dataset.since ?? '') >= limit;
+		if (!stuck) return;
+		const { quietSince, limit } = stuck.dataset;
+		const isStuck = quietSince !== undefined && now - Date.parse(quietSince) >= Number(limit);
 		if (isStuck === stuck.childElementCount > 0) return;
 		stuck.replaceChildren();
 		if (!isStuck) return;
