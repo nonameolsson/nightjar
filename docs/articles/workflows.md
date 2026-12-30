@@ -60,7 +60,7 @@ Give the Step an `until`, a condition in plain words. Nightjar runs it again, in
 
 A Step may finish with something only you can decide, such as a bug older than the Feature. It names each one in its answer, and the draft's Build fold lists them under the Step. A Step that ran out of rounds lists what is still to do there too.
 
-The draft's [Your move](pull-request.md#your-move) box counts them in one line. They hold nothing back: the Feature stays complete, and [Publish](learn/talk-back.md#publish-out-of-draft) goes on as before.
+The draft's [Your move](pull-request.md#your-move) box has [a line for each](pull-request.md#your-move), and shows a long one in short. They hold nothing back: the Feature stays complete, and [Publish](learn/talk-back.md#publish-out-of-draft) goes on as before.
 
 ### Pass findings to the next Step
 

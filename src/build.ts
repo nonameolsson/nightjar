@@ -201,6 +201,7 @@ import type { HandBackStep, HandedReview, SteppedTripwire } from './status-shape
 import { lastVerdicts } from './step-standing.js';
 import { NOTES_FOLDER } from './settings.js';
 import {
+	boxAsks,
 	withYourMove,
 	yourMove,
 	type HandBack,
@@ -4671,7 +4672,6 @@ class FeatureRun {
 								? 'needsInfo'
 								: 'none';
 		const steps = this.steps?.reports(ids) ?? [];
-		const leftSteps = leftBySteps(steps);
 		const leftToAPerson: LeftToAPerson = {
 			feature: tracker.reference(id).text,
 			signals: this.setup.signals,
@@ -4681,10 +4681,7 @@ class FeatureRun {
 			// an agent's issue is a person's only once no Review round is left to fix it; a stopped build ran none
 			unfixed: handsReview && !stops ? unfixed : 0,
 			unverified,
-			steps:
-				leftSteps === 0 || this.steps === null
-					? null
-					: { workflow: this.steps.name, left: leftSteps },
+			steps: this.steps === null ? null : { workflow: this.steps.name, items: leftBySteps(steps) },
 			red:
 				red === null
 					? null
@@ -6258,7 +6255,7 @@ async function holdOnTripwires(
 			next: tripwireStep(setup.signals),
 			left: { kind: 'tripwires', tripwires: found }
 		},
-		withTripwires(body, found)
+		withTripwires(body, found, boxAsks(body))
 	);
 }
 

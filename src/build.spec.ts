@@ -6279,6 +6279,96 @@ describe('Workflows', () => {
 		expect(world.tracker.signalsOf('1')).not.toContain('needsInfo');
 	});
 
+	const boxLines = (world: World) => body(world).match(/^> - .*/gm) ?? [];
+	const leaves = (world: World, ...left: string[]) => {
+		world.stepAgent = (req) => stepDone(req, { left: req.step.name === 'polish' ? left : [] });
+	};
+	const WHERE = '([Workflow `design-review`](#workflow-design-review) in the Build fold).';
+
+	it('names each item a Step left on a line of its own in Your move', async () => {
+		const world = makeWorld();
+		leaves(world, 'Keep the old key?', 'Pick a tone for the empty state.');
+		await buildFeature(deps(world), withFlow(world), '1');
+
+		expect(boxLines(world)).toEqual([
+			`> - Keep the old key? ${WHERE}`,
+			`> - Pick a tone for the empty state ${WHERE}`
+		]);
+	});
+
+	it('shortens a Step’s item over 160 characters in Your move, and keeps it whole in the Build fold', async () => {
+		const world = makeWorld();
+		const first = 'Pick a tone for the empty state.';
+		const item = `${first} ${'The other one reads as a joke. '.repeat(6).trim()}`;
+		leaves(world, item);
+		await buildFeature(deps(world), withFlow(world), '1');
+
+		expect(boxLines(world)).toEqual([`> - ${first.slice(0, -1)} ${WHERE}`]);
+		expect(body(world).split('<!-- nightjar-build -->')[1]).toContain(`\n  - ${item}`);
+	});
+
+	// two files that trip, a person's Review issue and five items of a Step: eight things
+	const eight = () => {
+		const world = touching({
+			'src/x.ts': '// eslint-disable-next-line\n',
+			'src/y.ts': '// eslint-disable-next-line\n'
+		});
+		leaves(world, 'One.', 'Two.', 'Three.', 'Four.', 'Five.');
+		world.reviewAgent = (req) =>
+			reviewed(req, 'changes', [
+				{ file: 'README.md', problem: 'Pick a cache size.', fix: 'person' }
+			]);
+		return world;
+	};
+
+	it('shows five of eight things in Your move, Tripwires and the person’s Review issue first, and says where the other 3 are', async () => {
+		const world = eight();
+		await buildFeature(deps(world), withFlow(world), '1');
+
+		const lines = boxLines(world);
+		expect(lines).toHaveLength(6);
+		expect(lines[0]).toContain('`src/x.ts`');
+		expect(lines[1]).toContain('`src/y.ts`');
+		expect(lines[2]).toContain("Settle the Review's issue on `README.md`");
+		expect(lines.slice(3, 5)).toEqual([`> - One ${WHERE}`, `> - Two ${WHERE}`]);
+		expect(lines[5]).toMatch(/^> - and 3 more, under Build below\. <!-- nightjar-more: /);
+		for (const item of ['Three.', 'Four.', 'Five.'])
+			expect(body(world).split('<!-- nightjar-build -->')[1]).toContain(`\n  - ${item}`);
+	});
+
+	it('puts a Conflict fix’s line first in a full Your move, which keeps five lines and a right count', async () => {
+		const world = eight();
+		await buildFeature(deps(world), withFlow(world), '1');
+		const pull = world.host.pulls[0];
+		if (pull === undefined) throw new Error('no draft was opened');
+		world.trees.moveBase('main', 'ticket-2.txt', 'from the base\n');
+		world.host.setConflict(pull, 'yes');
+		world.conflictsAgent = (req) => ({
+			kind: 'blocked',
+			blocker: 'which side?',
+			sessionId: req.sessionId,
+			costUsd: 1
+		});
+		await fixConflicts(deps(world), setup(world), {
+			feature: '1',
+			draft: {
+				pull: { id: pull.id, url: pull.url },
+				branch: pull.head,
+				headCommit: '',
+				body: pull.body,
+				checks: pull.checks,
+				personEngaged: false,
+				conflicts: 'yes'
+			}
+		});
+
+		const lines = boxLines(world);
+		expect(lines).toHaveLength(6);
+		expect(lines[0]).toMatch(/^> - Merge `origin\/main` into the branch and resolve the conflicts/);
+		expect(lines[1]).toContain('`src/x.ts`');
+		expect(lines[5]).toMatch(/^> - and 4 more, under Build below\. /);
+	});
+
 	it('throws a Step away that fails on the worktree, and still runs the next one', async () => {
 		const world = makeWorld();
 		world.stepAgent = (req) => {
@@ -19670,6 +19760,95 @@ describe('the opening of the draft pull request body', () => {
 		expect(body).toContain(`${BUILT_BOTH}The check was green at \`2\`.`);
 	});
 
+	// 116 added lines that trip, over 5 files
+	const PER_FILE = [40, 30, 20, 15, 11];
+	const manyTripwires = () =>
+		touching(
+			Object.fromEntries(
+				PER_FILE.map((n, i) => [
+					`src/q${String(i + 1)}.ts`,
+					Array.from({ length: n }, (_, k) => `// eslint-disable-next-line ${String(k)}\n`).join('')
+				])
+			)
+		);
+
+	it('says 116 Tripwires in 5 files as 5 lines of Your move, each with its file and count, and lists all 116 in the Build fold', async () => {
+		const world = manyTripwires();
+		await buildFeature(deps(world), setup(world), '1');
+
+		const body = bodyOf(world);
+		const lines = body.match(/^> - .*/gm) ?? [];
+		expect(lines).toHaveLength(5);
+		PER_FILE.forEach((n, i) => {
+			expect(lines[i]).toContain(
+				`${String(n)} added lines in \`src/q${String(i + 1)}.ts\` tripped (\`eslint-disable\`)`
+			);
+		});
+		expect(body.split('<!-- nightjar-build -->')[1]?.match(/^- `src\/q\d\.ts:\d+`/gm)).toHaveLength(
+			116
+		);
+	});
+
+	it('still names every move in the Status note and the hand-back’s steps when Your move counts some', async () => {
+		const world = manyTripwires();
+		world.assumed['2'] = [];
+		world.writes = { '3': ['package.json'] };
+		personsIssue(world);
+		await buildFeature(deps(world), setup(world), '1');
+
+		// seven lines' worth: six files and the person's issue
+		expect(bodyOf(world)).toMatch(/^> - and 2 more, /m);
+		const handed = (world.logbook.read('1') ?? []).flatMap((e) =>
+			e.kind === 'handed' ? [e.steps ?? []] : []
+		);
+		expect(handed.at(-1)?.map((s) => s.cause)).toEqual(['review', 'tripwire']);
+		const stepped = JSON.stringify(handed.at(-1));
+		for (const file of ['src/q1.ts', 'src/q5.ts', 'package.json']) expect(stepped).toContain(file);
+		const note = world.tracker.note('1');
+		expect(note).toContain('1. ☐');
+		expect(note).toContain('2. ☐');
+	});
+
+	it('keeps the lines of a box written before this when a Conflict fix that gives up adds its own', async () => {
+		const world = touching({});
+		await buildFeature(deps(world), setup(world), '1');
+		const pull = world.host.pulls[0];
+		if (pull === undefined) throw new Error('no draft was opened');
+		const old = ['> - Look at 2 items.', '> - 1 Ticket waited: #4; see what it waits on.'];
+		await world.host.editBody(
+			pull,
+			pull.body.replace(
+				'\n\n',
+				() => `\n\n> [!IMPORTANT]\n> **Your move**\n>\n${old.join('\n')}\n\n`
+			)
+		);
+		world.trees.moveBase('main', 'ticket-2.txt', 'from the base\n');
+		world.host.setConflict(pull, 'yes');
+		world.conflictsAgent = (req) => ({
+			kind: 'blocked',
+			blocker: 'which side?',
+			sessionId: req.sessionId,
+			costUsd: 1
+		});
+		const draft = world.host.pulls[0] ?? pull;
+		await fixConflicts(deps(world), setup(world), {
+			feature: '1',
+			draft: {
+				pull: { id: draft.id, url: draft.url },
+				branch: draft.head,
+				headCommit: '',
+				body: draft.body,
+				checks: draft.checks,
+				personEngaged: false,
+				conflicts: 'yes'
+			}
+		});
+
+		const lines = bodyOf(world).match(/^> - .*/gm) ?? [];
+		expect(lines[0]).toMatch(/^> - Merge `origin\/main` into the branch/);
+		expect(lines.slice(1)).toEqual(old);
+	});
+
 	it('shows Your move, then Check these choices, and nothing else outside the folds of a green, approved build', async () => {
 		const world = touching({ 'package.json': '{"scripts":{"check":"true"}}\n' });
 		world.assumed['2'] = ['Used the older helper.'];
@@ -20927,7 +21106,7 @@ describe('a Tripwire in a round after the first draft', () => {
 			const lines = bodyOf(world).split('\n');
 			expect(lines.slice(1, 4)).toEqual(['', '> [!IMPORTANT]', '> **Your move**']);
 			expect(lines.filter((l) => l.startsWith('> - '))).toEqual([
-				`> - **${termLink('Tripwire')}**: \`${FILE}:1\` added \`eslint-disable\`, and no Ticket names the file; keep it or undo it ([Tripwires](#tripwires) in the Build fold).`
+				`> - **${termLink('Tripwire')}**: 1 added line in \`${FILE}\` tripped (\`eslint-disable\`), and no Ticket names the file; keep it or undo it ([Tripwires](#tripwires) in the Build fold).`
 			]);
 			expect(bodyOf(world)).toContain(
 				`> Then hand it back: on #1, remove \`ready-for-human\` and add \`factory-go\` (${termLink('Go', 'the Go')}).`

@@ -202,10 +202,20 @@ export function tripwireLine(t: Tripwire): string {
 // The draft's `## Tripwires` section, to its next heading or hidden mark.
 const SECTION = /\n\n## Tripwires\n\n[\s\S]*?(?=\n\n## |\n\n<!--|$)/;
 
-// The body of a draft a round pushed to, with the Tripwires that round found: its `## Tripwires` section made, in the Build fold, or replaced, and the Publish mark saying one holds. A round that finds none leaves the body as it is.
-export function withTripwires(body: string, found: readonly Tripwire[]): string {
-	const section = tripwiresSection(found);
-	if (section === null) return body;
+// The body of a draft a round pushed to, with the Tripwires that round found: its `## Tripwires` section made, in the Build fold, or replaced, and the Publish mark saying one holds. A round that finds none leaves the body as it is. `asks`: whether the Your move box still asks about a file, whose lines the section keeps when the round did not find it again, as the box counts some and names them only there.
+export function withTripwires(
+	body: string,
+	found: readonly Tripwire[],
+	asks: (file: string) => boolean = () => false
+): string {
+	const fresh = tripwiresSection(found);
+	if (fresh === null) return body;
+	const files = new Set(found.map((t) => t.file));
+	const earlier = (SECTION.exec(body)?.[0] ?? '').split('\n').filter((line) => {
+		const file = /^- (``|`) ?(.+?) ?\1/.exec(line.trimEnd())?.[2]?.replace(/:\d+$/, '');
+		return file !== undefined && !files.has(file) && asks(file);
+	});
+	const section = [fresh, ...earlier].join('\n');
 	const placed = SECTION.test(body)
 		? body.replace(SECTION, () => `\n\n${section}`)
 		: withBuildSection(body, section);

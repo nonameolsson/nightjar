@@ -120,7 +120,7 @@ A **Tripwire** is a change no Ticket asked for to what judges the branch. Two th
 
 Nightjar's own code looks for them on every push. No Session decides it, so nothing in the diff can talk Nightjar out of one.
 
-A Tripwire refuses nothing. The push goes up, the Review runs, and the draft's Your move has a line for each Tripwire, with the full list in its Build fold. Then the Feature gets [needs a person](signals-and-the-go.md#needs-info-and-needs-a-person-nightjar-hands-it-back), with the Cause **Tripwire** ([Five families](the-cause.md#five-families-what-kind-of-move)). The draft is never Published while one holds.
+A Tripwire refuses nothing. The push goes up, the Review runs, and the draft's Your move has a line for each file, with the full list in its Build fold. Then the Feature gets [needs a person](signals-and-the-go.md#needs-info-and-needs-a-person-nightjar-hands-it-back), with the Cause **Tripwire** ([Five families](the-cause.md#five-families-what-kind-of-move)). The draft is never Published while one holds.
 
 A Ticket or the Feature that names the file lifts its Tripwire. Every guarded file, and the ways to lift one: [Tripwires](../pull-request.md#tripwires). Why it was built this way: [ADR 0050](../../adr/0050-a-tripwire-holds-a-feature-for-a-person.md).
 

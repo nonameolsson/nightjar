@@ -51,21 +51,28 @@ On Azure Repos, a description has no box and no folds. Your move is a plain quot
 
 ### Your move
 
-Do what each line of the box says. A line links to where you act, and can be about:
+Do what each line of the box says. A line links to where you act. The lines come in this order:
 
-- a [Tripwire](#tripwires) to keep or undo;
-- a Review issue with [a Choice to pick](#pick-a-choice), or one its rounds did not fix;
-- an acceptance criterion the Review could not verify;
-- the items a Workflow's Steps left for you;
-- a check that failed, or tests that also fail on the base;
-- Tickets left waiting, or a pause;
-- a note a Workflow wrote for you.
+1. [Tripwires](#tripwires) to keep or undo, one line for each file. It gives how many added lines tripped and which patterns, or says that the branch changed the file.
+2. Review issues with [a Choice to pick](#pick-a-choice), with the Choice the Review recommends.
+3. Issues the Review's rounds did not fix, and acceptance criteria it could not verify.
+4. What a Workflow's Steps left for you, one line for each item.
+5. A check that failed, and tests that also fail on the base.
+6. Tickets left waiting, a note a Workflow wrote for you, and a pause.
 
-The last line says how to hand the Feature back, such as "remove [`ready-for-human`](reference/signals.md#ready-for-human) and add [`factory-go`](reference/signals.md#factory-go)". A Pull-check fix or a Conflict fix that needs you adds its own line later.
+The box shows five lines. A last line counts the rest and says where they are, such as "and 3 more, under Build below".
+
+A Step's item longer than 160 characters shows only its first sentence. When that sentence is too long as well, it is cut at a word and ends in "…". The Build fold holds the whole text.
+
+The box ends by saying how to hand the Feature back, such as "remove [`ready-for-human`](reference/signals.md#ready-for-human) and add [`factory-go`](reference/signals.md#factory-go)".
+
+A Pull-check fix or a Conflict fix that needs you puts its lines first. The limit still holds, so the lines it pushes out join the count.
+
+Only the box is limited. The Status note, the Feature's steps and [`nightjar ui`](reference/cli.md#nightjar-ui) still list every move.
 
 ## Tripwires
 
-A Tripwire holds the Feature for you when its branch changes what judges it, and no Ticket asked for that ([why](learn/trusting-the-check.md#a-tripwire-the-branch-changed-what-judges-it)). The Feature gets [`ready-for-human`](reference/signals.md#ready-for-human), and Your move has a line for each file or added line. The draft's Build fold lists them in full, under **Tripwires**.
+A Tripwire holds the Feature for you when its branch changes what judges it, and no Ticket asked for that ([why](learn/trusting-the-check.md#a-tripwire-the-branch-changed-what-judges-it)). The Feature gets [`ready-for-human`](reference/signals.md#ready-for-human), and Your move has a line for each file. The draft's Build fold lists every Tripwire in full, under **Tripwires**.
 
 **To lift one**, open the Feature's page in [`nightjar ui`](reference/cli.md#nightjar-ui), then its **To settle** tab and the Tripwire's step. Press a button for each file ([A Feature's page: its steps](feature-page.md#settle-its-steps)):
 

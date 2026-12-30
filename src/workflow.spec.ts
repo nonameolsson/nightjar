@@ -732,7 +732,12 @@ describe('the Steps of a Workflow', () => {
 		expect(steps.section([], ref)).toBe(
 			'## Workflow `w`\n\n- `tidy`: done. Left for you:\n  - Keep the old key?\n  - Is b.ts used?\n- `critique`: done. Left for you:\n  - Pick a tone.\n- `polish`: done. Left for you:\n  - Pick a tone.'
 		);
-		expect(leftBySteps(steps.reports([]))).toBe(4);
+		expect(leftBySteps(steps.reports([]))).toEqual([
+			'Keep the\n  old key?',
+			'Is b.ts used?',
+			'Pick a tone.',
+			'Pick a tone.'
+		]);
 	});
 
 	it('still lists what a Step left in an earlier run, which this run does not run again', async () => {

@@ -1559,6 +1559,15 @@ describe('the Tickets a Review round and a Step are given', () => {
 			);
 		});
 
+		it('asks for each item left as one sentence of at most 160 characters', () => {
+			expect(stepPrompt(stepShared)).toContain(
+				'Write each item as one sentence of at most 160 characters'
+			);
+			expect(STEP_SCHEMA.properties.left.description).toContain(
+				'one sentence of at most 160 characters'
+			);
+		});
+
 		it('holds the built Tickets as written, in the order given, for an afterAllTickets Step', () => {
 			const prompt = stepPrompt({ ...stepShared, tickets: [first, second] });
 			expect(prompt).toContain(heading);
