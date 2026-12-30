@@ -14,18 +14,19 @@ With several drafts open, one merge can give the others conflicts. The Board of 
 
 ## Read the body
 
-What you can see at once is what asks something of you. The rest is a record, in three folds at the end. A part with nothing to say is left out, so a small change has a short body.
+What you can see at once is what changed, and what asks something of you. The rest is a record, in three folds at the end. A part with nothing to say is left out, so a small change has a short body.
 
-Start with **Your move**, what the build left for you to do. Then read **Check these choices**, where the agent guessed. The parts in view, in order:
+Start with **Your move**, what the build left for you to do. Then read **What changed**, and **Check these choices**, where the agent guessed. The parts in view, in order:
 
 1. **Why the build ended**, in one line, and at which commit. When every Ticket is built and the check passed, it also says what the Review came to.
 2. **Your move**, [a box](#your-move) with what is left for you.
-3. **Check these choices**, each Ticket's [Assumptions](learn/one-build.md#assumptions-where-the-agent-guessed).
-4. **The check fails**, with the names of the failing tests, and the end of its output in a fold. A check that could not start is under **The check could not run**.
-5. **Waiting**, the Tickets not built, and what each waits on.
-6. **A note, not code**, when the Workflow wrote a note for you to read.
-7. **Review issues still open**, each issue the last Review left.
-8. **Tests not proven**, each test file that passes without the change too, when no Session said why ([Proof](proof.md#when-a-test-is-not-proven)).
+3. **What changed**, [two or three sentences](#what-changed) on the problem and what is different now.
+4. **Check these choices**, each Ticket's [Assumptions](learn/one-build.md#assumptions-where-the-agent-guessed).
+5. **The check fails**, with the names of the failing tests, and the end of its output in a fold. A check that could not start is under **The check could not run**.
+6. **Waiting**, the Tickets not built, and what each waits on.
+7. **A note, not code**, when the Workflow wrote a note for you to read.
+8. **Review issues still open**, each issue the last Review left.
+9. **Tests not proven**, each test file that passes without the change too, when no Session said why ([Proof](proof.md#when-a-test-is-not-proven)).
 
 The body records the build. The Status note on the Feature says where it stands now ([why the body does not](../adr/0049-the-pull-request-body-records-the-build-and-never-says-the-features-state.md)).
 
@@ -39,7 +40,7 @@ Then come the folds. Each title gives the result, such as "Review: approved afte
   - **Settled**: the issues you picked a Choice on.
   - **Review history**: each Review and round before the last.
 - **Build**: what was built, and how:
-  - the Tickets, and [how each Step ended](workflows.md#see-what-a-step-left-for-you);
+  - the Tickets, those What changed had no room for, and [how each Step ended](workflows.md#see-what-a-step-left-for-you);
   - each Conflict fix, Pull-check fix and Feedback round;
   - the Takes, the [Tripwires](#tripwires) in full, and the tests that are red on the base too;
   - a pause, and the [Evidence](running-app.md);
@@ -69,6 +70,14 @@ The box ends by saying how to hand the Feature back, such as "remove [`ready-for
 A Pull-check fix or a Conflict fix that needs you puts its lines first. The limit still holds, so the lines it pushes out join the count.
 
 Only the box is limited. The Status note, the Feature's steps and [`nightjar ui`](reference/cli.md#nightjar-ui) still list every move.
+
+### What changed
+
+Read it before you open the diff. You need not have read the Tickets.
+
+The Review writes it, from the whole branch ([how](learn/the-review.md#what-changed-the-branch-in-a-few-sentences)). After a Review round, the next Review corrects it, so it describes the branch as the build left it.
+
+Without the Review's words, it lists the first line of each built Ticket's own summary. That is so when the Review is off or paused, or did not say. The list shows six Tickets. A last line counts the rest, and the Build fold has them under **What the other Tickets changed**.
 
 ## Tripwires
 

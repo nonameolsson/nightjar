@@ -368,6 +368,10 @@ _Avoid_: lint review, style review, conventions check
 The Review's axis that holds the diff to the Feature and its Tickets: does the code do what they ask, correctly, with nothing they rule out, and is that behaviour tested? Bugs are its concern. It is given none of the rules, which are Standards'.
 _Avoid_: intent review, correctness review, acceptance check
 
+**What changed**:
+Two or three plain sentences in the draft pull request, right after **Your move**, on the problem and what is different now, for a person who has not read the **Tickets**. The **Review**'s **Spec** axis writes them for the whole branch, and each later Review of the build corrects them. They change no verdict. With no such words, it lists the first line of each built Ticket's own summary.
+_Avoid_: summary, overview, description, TL;DR
+
 **Review thread**:
 A thread on a line of the draft pull request that Nightjar starts for one issue of a **Review**. A person's reply in it is **Feedback** while it is open.
 _Avoid_: review comment (that word is GitHub's), inline finding, annotation

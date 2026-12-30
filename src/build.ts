@@ -338,6 +338,7 @@ import {
 	type OpenBaseWorktree,
 	type OpenWorktree,
 	type TicketAssumptions,
+	type TicketSummary,
 	type TakeOf,
 	type TestShown,
 	type TicketTest,
@@ -2190,6 +2191,8 @@ class FeatureRun {
 	private unanswered: readonly Unanswered[] = [];
 	// the person's issues a person settled by picking a Choice, read from the pull request before the run's first Review: every Review is told them, and the pull request's Review section lists them
 	private settled: readonly Settled[] = [];
+	// what the last Review of the build that said it told of the branch's change: the next Review corrects it, and the pull request shows it
+	private whatChanged: string | undefined;
 	// the Feature's Workflow, which runs its own Steps
 	private steps: WorkflowRun | null = null;
 	// what the status file shows now, so a Ticket built can change its Tickets alone
@@ -4703,6 +4706,8 @@ class FeatureRun {
 		// the box the body opens with; while there is one, a hand-back's comment and Status note point to it in one line
 		const box = yourMove(leftToAPerson);
 		const body = pullBody({
+			whatChanged: this.whatChanged ?? null,
+			summaries: await this.tree.summaries(),
 			assumptions,
 			unasked,
 			tripwires: tripped,
@@ -5178,7 +5183,7 @@ class FeatureRun {
 		// the Verifier's specs run before each Review, so a Review round's change is held to them again
 		const verified = await this.verify(done);
 		if (verified.kind === 'paused') return { paused: verified.pause };
-		return reviewFeature(
+		const got = await reviewFeature(
 			this.deps,
 			this.setup,
 			this.tree,
@@ -5194,8 +5199,12 @@ class FeatureRun {
 			proofs,
 			verified.results,
 			check,
-			since
+			since,
+			this.whatChanged
 		);
+		// a Review whose Spec axis did not finish, or did not say, leaves the last one's words
+		if (got !== null && 'verdict' in got) this.whatChanged = got.whatChanged ?? this.whatChanged;
+		return got;
 	}
 
 	// The scope of the Review after a round, on each axis but those in `whole`: the issues of the Review that asked for the round, how the round answered each, and what it changed from the commit `from` before it.
@@ -5347,6 +5356,7 @@ class FeatureRun {
 		const { deps } = this;
 		const rounds = this.setup.review?.fixRounds ?? DEFAULT_REVIEW_FIX_ROUNDS;
 		const from = cut?.review;
+		this.whatChanged = from?.whatChanged ?? this.whatChanged;
 		let declined: readonly Declined[] = from?.declined ?? [];
 		// the Review that asked for a cut or a carried round ran in a build before, so this run's list starts with the round
 		const asked = from?.issues ?? (carried.length > 0 ? [...carried] : undefined);
@@ -5415,7 +5425,8 @@ class FeatureRun {
 							issues: [...given.issues],
 							declined: [...given.declined],
 							...(noticed.length === 0 ? {} : { advisory: [...noticed] }),
-							...(whole.length === 0 ? {} : { whole: [...whole] })
+							...(whole.length === 0 ? {} : { whole: [...whole] }),
+							...(this.whatChanged === undefined ? {} : { whatChanged: this.whatChanged })
 						}
 					})
 			});
@@ -7035,7 +7046,9 @@ async function reviewFeature(
 	verified: readonly VerifierResult[] = [],
 	// the check that passed on the commit under review, for the Spec axis alone
 	check: GreenCheck | null = null,
-	since: Scopes = {}
+	since: Scopes = {},
+	// what the last Review said the branch changes, for the Spec axis alone to correct
+	whatChanged?: string
 ): Promise<Review | null | { readonly paused: Pause }> {
 	const before = await tree.head();
 	const review = (axis: ReviewAxis) =>
@@ -7058,6 +7071,7 @@ async function reviewFeature(
 			// Standards judges the code against the rules, never what the app looks like
 			...(axis === 'spec' && evidence !== undefined ? { evidence } : {}),
 			...(axis === 'spec' && check !== null ? { check } : {}),
+			...(axis === 'spec' && whatChanged !== undefined ? { whatChanged } : {}),
 			...(since[axis] === undefined ? {} : { since: since[axis] })
 		});
 	const [standards, spec] = await Promise.all([review('standards'), review('spec')]);
@@ -7088,6 +7102,7 @@ async function reviewAxis(o: {
 	readonly check?: GreenCheck;
 	readonly evidence?: ReviewEvidence;
 	readonly since?: RoundScope;
+	readonly whatChanged?: string;
 }): Promise<AxisReview | { readonly kind: 'paused'; readonly pause: Pause }> {
 	const {
 		deps,
@@ -7147,6 +7162,7 @@ async function reviewAxis(o: {
 				...(o.check === undefined ? {} : { check: o.check }),
 				...(o.evidence === undefined ? {} : { evidence: o.evidence }),
 				...(o.since === undefined ? {} : { since: o.since }),
+				...(o.whatChanged === undefined ? {} : { whatChanged: o.whatChanged }),
 				...(minutes === undefined ? {} : { minutes }),
 				budgetUsd
 			}),
@@ -7200,7 +7216,11 @@ async function reviewAxis(o: {
 				o.since === undefined
 					? {}
 					: { prior: (got.review.prior ?? []).map((i) => ({ ...i, axis })) };
-			const also = advisory.length === 0 ? {} : { advisory };
+			const { whatChanged } = got.review;
+			const also = {
+				...(advisory.length === 0 ? {} : { advisory }),
+				...(whatChanged === undefined ? {} : { whatChanged })
+			};
 			note({
 				kind: 'review',
 				axis,
@@ -7378,8 +7398,38 @@ function assumptionsSection(
 	return `## Check these choices\n\nWhere a Ticket left the answer open, the Sessions chose. Check that each is the one you want.\n\n${each.join('\n\n')}`;
 }
 
+// The most Tickets What changed names in view; more are counted, and the Build fold has them.
+const MOST_CHANGES = 6;
+
+const changeLine = (ref: (id: ItemId) => string) => (t: TicketSummary) =>
+	`- ${ref(t.ticket)}: ${t.line}`;
+
+// The What changed section: what the Review's Spec axis said the whole branch changes, else the first line of each built Ticket's own summary; null when there is neither.
+function whatChangedSection(p: BodyFacts, ref: (id: ItemId) => string): string | null {
+	const heading = '## What changed';
+	if (p.whatChanged !== null) return `${heading}\n\n${p.whatChanged}`;
+	if (p.summaries.length === 0) return null;
+	const more = p.summaries.length - MOST_CHANGES;
+	const lines = [
+		...p.summaries.slice(0, MOST_CHANGES).map(changeLine(ref)),
+		...(more > 0 ? [`- and ${String(more)} more, in the Build fold below`] : [])
+	];
+	return `${heading}\n\n${lines.join('\n')}`;
+}
+
+// The Tickets' lines What changed had no room for, for the Build fold; null when it showed them all, or shows the Review's words.
+function otherChangesSection(p: BodyFacts, ref: (id: ItemId) => string): string | null {
+	const rest = p.whatChanged === null ? p.summaries.slice(MOST_CHANGES) : [];
+	if (rest.length === 0) return null;
+	return `## What the other Tickets changed\n\n${rest.map(changeLine(ref)).join('\n')}`;
+}
+
 // What a draft pull request body is written from.
 interface BodyFacts {
+	// what the last Review of the build that said it told of the whole branch's change; null when none did
+	whatChanged: string | null;
+	// the first line of each built Ticket's summary, from the branch's commits, in the order built
+	summaries: readonly TicketSummary[];
 	// what each Ticket's commit on the branch lists as its Assumptions, in the order built, with the earlier runs' Tickets
 	assumptions: readonly TicketAssumptions[];
 	// the tests the branch edited or deleted that no Ticket names
@@ -7444,7 +7494,7 @@ interface BodyFacts {
 	note: string | null;
 }
 
-// The body: the ended line, what the person does, the choices to check and what else asks something of them, each part left out when it has nothing; then the folds, which hold all the rest under a title that gives its result; then the hidden marks Nightjar reads back.
+// The body: the ended line, what the person does, what the branch changes, the choices to check and what else asks something of them, each part left out when it has nothing; then the folds, which hold all the rest under a title that gives its result; then the hidden marks Nightjar reads back.
 function pullBody(p: BodyFacts): string {
 	const ref = (id: ItemId) => p.tracker.reference(id).text;
 	const { reviewSessions } = p;
@@ -7455,6 +7505,7 @@ function pullBody(p: BodyFacts): string {
 	const parts = [
 		p.ended,
 		p.move,
+		whatChangedSection(p, ref),
 		assumptionsSection(p.assumptions, ref, p.titleOf),
 		// what else asks something of the person
 		p.red === null ? null : redSection(p.check, p.red, ref(p.red.ticket)),
@@ -7547,6 +7598,7 @@ function buildFold(p: BodyFacts, ref: (id: ItemId) => string): string {
 			onBase,
 			reviewed: p.reviewSessions !== 'off'
 		}),
+		otherChangesSection(p, ref),
 		p.workflow,
 		p.feedback?.section ?? null,
 		p.takes.length === 0 ? null : takesSection(p.takes, ref, p.titleOf),

@@ -248,6 +248,33 @@ export function ticketAssumptionsOf(messages: readonly string[]): TicketAssumpti
 	});
 }
 
+// A built Ticket with the first line of the summary its commit holds, which says what it changed.
+export interface TicketSummary {
+	readonly ticket: string;
+	readonly line: string;
+}
+
+// The first line of the summary a Ticket's commit message holds; its subject, less the Ticket's number, when it holds none.
+function summaryLineOf(message: string): string {
+	const [subject = '', ...rest] = message.trim().split(/\n\s*\n/);
+	// the last paragraph is the trailers
+	const line = rest.slice(0, -1).join('\n').trim().split('\n')[0]?.trim() ?? '';
+	if (line === '' || line === ASSUMPTIONS_HEADING)
+		return oneLine(subject).replace(/ \(#\S+\)$/, '');
+	// a heading's or a list item's mark would show inside the list the line goes in
+	return line.replace(/^(?:#+|[-*])\s+/, '');
+}
+
+// The Tickets a list of commit messages built, each once with the line of its last commit, in the order given.
+export function ticketSummariesOf(messages: readonly string[]): TicketSummary[] {
+	const lines = new Map<string, string>();
+	for (const message of messages) {
+		const ticket = trailersOf(message).get(TICKET_TRAILER);
+		if (ticket?.startsWith('#') === true) lines.set(ticket.slice(1), summaryLineOf(message));
+	}
+	return [...lines].map(([ticket, line]) => ({ ticket, line }));
+}
+
 // The commit of one Pull-check fix round, the `round`th on the branch.
 export function pullFixCommitMessage(round: number, summary: string, session: string): string {
 	return `Fix the Pull checks, round ${String(round)}\n\n${summary.trim()}\n\n${PULL_FIX_TRAILER}: ${String(round)}\n${SESSION_TRAILER}: ${session}`;
@@ -405,6 +432,8 @@ export interface Worktree {
 	built(): Promise<Set<string>>;
 	// The Tickets the branch's own commits built, each with the Assumptions its commit lists, oldest first.
 	assumptions(): Promise<TicketAssumptions[]>;
+	// The same Tickets, each with the first line of the summary its commit holds, oldest first.
+	summaries(): Promise<TicketSummary[]>;
 	// The test files the branch's own Ticket and Review round commits name in `Factory-Test` trailers, each with its Ticket and the criterion it shows, oldest first.
 	testsShown(): Promise<TicketTest[]>;
 	// One commit of everything the session left, or false when it left nothing; its message lists the Ticket's Assumptions, a Take's names the Take in its trailers, each page its Session named is a Factory-Page trailer, and each test file with the criterion it shows (`shown`) is a Factory-Test trailer. `empty` commits even when the session left nothing, for a Ticket the branch already did: a commit with no change that is the Ticket's record.
@@ -789,6 +818,12 @@ export class GitWorktree implements Worktree {
 			`${this.at.base}..HEAD`
 		]);
 		return ticketAssumptionsOf(out.split('\x1e').filter((m) => m.trim() !== ''));
+	}
+
+	// The Tickets the branch's own commits built, each with the first line of its summary, oldest first.
+	async summaries(): Promise<TicketSummary[]> {
+		const out = await this.git(['log', '--reverse', '--format=%x1e%B', `${this.at.base}..HEAD`]);
+		return ticketSummariesOf(out.split('\x1e').filter((m) => m.trim() !== ''));
 	}
 
 	// The test files the branch's own commits name, each with the criterion it shows, oldest first.

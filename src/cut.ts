@@ -51,7 +51,9 @@ const CutSchema = z.object({
 			declined: z.array(Issue.extend({ reason: z.string() })),
 			// the Advisory issues noticed so far, and the axes the Review after the round reads whole; each left out when there are none
 			advisory: z.array(Issue).optional(),
-			whole: z.array(z.enum(REVIEW_AXES)).optional()
+			whole: z.array(z.enum(REVIEW_AXES)).optional(),
+			// what the last Review that said it told of the branch's change, for the draft and the Review after the round; left out when none did
+			whatChanged: z.string().optional()
 		})
 		.optional()
 });

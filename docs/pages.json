@@ -821,6 +821,7 @@
 		"read-the-body",
 		"the-draft-pull-request",
 		"tripwires",
+		"what-changed",
 		"what-trips-one",
 		"what-you-get",
 		"without-a-go",
@@ -1045,6 +1046,7 @@
 		"the-review-a-second-reader-before-the-draft",
 		"the-review-after-a-round-checks-that-round",
 		"the-verdict-nightjar-decides-not-the-model",
+		"what-changed-the-branch-in-a-few-sentences",
 		"what-it-unlocks",
 		"when-rounds-run-out"
 	],

@@ -393,6 +393,7 @@ describe('the body’s Article', () => {
 		// the visible parts, then the folds
 		const parts = [
 			'**Your move**',
+			'**What changed**',
 			'**Check these choices**',
 			`**${OPEN_ISSUES}**`,
 			'**Tests**',

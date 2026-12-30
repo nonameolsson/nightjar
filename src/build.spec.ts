@@ -5621,7 +5621,8 @@ describe('buildFeature', () => {
 		const body = world.host.pulls[0]?.body ?? '';
 		expect(body).toContain('- AB#3 Use it in marks: needs info');
 		expect(body).toContain('- AB#4 Mark the rest: blocked by AB#3');
-		expect(body).not.toMatch(/(?<!AB)#\d/);
+		// but in the Session's own summary, which What changed gives as it was written
+		expect(body.replace('- AB#2: Built #2', '')).not.toMatch(/(?<!AB)#\d/);
 		// the Status note lists the Tickets as #N; the comment is the headline and a link to the draft
 		expect(world.tracker.note('1')).toContain('- #4 Mark the rest');
 		expect(body).not.toContain('outside this Feature');
@@ -17314,7 +17315,7 @@ describe('Quick rounds', () => {
 		const OPENING =
 			'## Check these choices\n\nWhere a Ticket left the answer open, the Sessions chose. Check that each is the one you want.';
 
-		it('lists each Ticket’s Assumptions under Check these choices right after the ended line, in build order, and leaves out a Ticket with none', async () => {
+		it('lists each Ticket’s Assumptions under Check these choices right after What changed, in build order, and leaves out a Ticket with none', async () => {
 			const world = makeWorld();
 			world.assumed['3'] = ['Put it in src/b.ts.'];
 			world.assumed['2'] = ['Used the older helper.', 'Kept the old name.'];
@@ -17322,7 +17323,7 @@ describe('Quick rounds', () => {
 
 			const body = bodyOf(world);
 			expect(body).toContain(
-				`and the Review approved it.\n\n${OPENING}\n\n#2 Share the function\n\n- Used the older helper.\n- Kept the old name.\n\n#3 Use it in marks\n\n- Put it in src/b.ts.\n\n`
+				`and the Review approved it.\n\n## What changed\n\n- #2: Built #2\n- #3: Built #3\n\n${OPENING}\n\n#2 Share the function\n\n- Used the older helper.\n- Kept the old name.\n\n#3 Use it in marks\n\n- Put it in src/b.ts.\n\n`
 			);
 			expect(body).not.toContain('## Assumptions');
 		});
@@ -19737,7 +19738,7 @@ describe('the opening of the draft pull request body', () => {
 		);
 	});
 
-	it('shows the ended line alone, with what the Review came to, when a green, approved build left nothing to a person, and folds the rest', async () => {
+	it('shows the ended line, with what the Review came to, and What changed alone, when a green, approved build left nothing to a person, and folds the rest', async () => {
 		const world = makeWorld();
 		await buildFeature(deps(world), setup(world), '1');
 
@@ -19748,8 +19749,12 @@ describe('the opening of the draft pull request body', () => {
 		expect(ended).toBe(
 			"Nightjar's build ended at `2`: it built 2 of 2 Tickets, the check passed, and the Review approved it."
 		);
-		// the footer alone
-		expect(rest).toEqual([expect.stringMatching(/^---\n_Built by /)]);
+		// then the footer
+		expect(rest).toEqual([
+			'## What changed',
+			'- #2: Built #2\n- #3: Built #3',
+			expect.stringMatching(/^---\n_Built by /)
+		]);
 		// no summary table, and no Tests fold, as there is nothing to say of a test
 		expect(body).not.toMatch(/^\|/m);
 		expect(foldTitles(body)).toEqual([
@@ -19849,7 +19854,7 @@ describe('the opening of the draft pull request body', () => {
 		expect(lines.slice(1)).toEqual(old);
 	});
 
-	it('shows Your move, then Check these choices, and nothing else outside the folds of a green, approved build', async () => {
+	it('shows Your move, then What changed, then Check these choices, and nothing else outside the folds of a green, approved build', async () => {
 		const world = touching({ 'package.json': '{"scripts":{"check":"true"}}\n' });
 		world.assumed['2'] = ['Used the older helper.'];
 		await buildFeature(deps(world), setup(world), '1');
@@ -19858,12 +19863,156 @@ describe('the opening of the draft pull request body', () => {
 		const shown = outsideFolds(body);
 		expect(shown.split('\n')[0]).toMatch(/ The check passed, and the Review approved it\.$/);
 		expect(shown.indexOf('**Your move**')).toBeGreaterThan(0);
-		expect(shown.indexOf('**Your move**')).toBeLessThan(shown.indexOf('## Check these choices'));
-		expect(shown.match(/^##+ .*/gm)).toEqual(['## Check these choices']);
+		expect(shown.indexOf('**Your move**')).toBeLessThan(shown.indexOf('## What changed'));
+		expect(shown.match(/^##+ .*/gm)).toEqual(['## What changed', '## Check these choices']);
 		// the guarded file in full is in the Build fold
 		expect(body.indexOf('## Tripwires')).toBeGreaterThan(body.indexOf('<!-- nightjar-build -->'));
 		// plain lists, never a checkbox a rebuild would lose
 		expect(shown).not.toMatch(/\[[ x]\]/);
+	});
+
+	describe('What changed', () => {
+		const FIRST = 'Marks were escaped twice. Now they are escaped once.';
+		const SECOND = 'Marks were escaped twice, in three places. Now one function escapes them once.';
+		// the Spec axis's answer with what the branch changes in it
+		const saying = (got: ReviewOutcome, whatChanged: string): ReviewOutcome =>
+			got.kind === 'reviewed' ? { ...got, review: { ...got.review, whatChanged } } : got;
+		// the section, up to the next heading or fold in view
+		const changedOf = (world: World) =>
+			outsideFolds(bodyOf(world)).split('## What changed\n\n')[1]?.split(/\n\n/)[0];
+		const specs = (world: World) => askedOf(world, 'review').filter((r) => r.axis === 'spec');
+
+		it('gives what the Review said, right after Your move', async () => {
+			const world = touching({ 'package.json': '{"scripts":{"check":"true"}}\n' });
+			world.reviewAgent = (req) => saying(reviewed(req, 'approve'), FIRST);
+			await buildFeature(deps(world), setup(world), '1');
+
+			// the box's last line, then the section
+			expect(bodyOf(world)).toMatch(/\n> Then hand it back: [^\n]*\n\n## What changed\n\n/);
+			expect(changedOf(world)).toBe(FIRST);
+			expect(bodyOf(world)).not.toContain('Built #2');
+			expect(loggedOf(world, 'review').map((e) => e.whatChanged)).toEqual([FIRST]);
+		});
+
+		it('gives the words of the Review after a round, which was given the earlier ones', async () => {
+			const world = makeWorld();
+			let reviews = 0;
+			world.standardsAgent = (req) => reviewed(req, 'approve');
+			world.reviewAgent = (req) =>
+				(reviews += 1) === 1
+					? saying(reviewed(req, 'changes'), FIRST)
+					: saying(reviewed(req, 'approve'), SECOND);
+			await buildFeature(deps(world), setup(world), '1');
+
+			expect(changedOf(world)).toBe(SECOND);
+			expect(bodyOf(world)).not.toContain(FIRST);
+			expect(specs(world).map((r) => r.whatChanged)).toEqual([undefined, FIRST]);
+			// Standards judges the code alone
+			for (const r of askedOf(world, 'review').filter((r) => r.axis === 'standards'))
+				expect(r).not.toHaveProperty('whatChanged');
+		});
+
+		it.each([
+			['did not finish', false],
+			['finished and did not say', true]
+		])(
+			'keeps the words of the last Review that said it when the last Spec axis %s',
+			async (_what, finishes) => {
+				const world = makeWorld();
+				let reviews = 0;
+				world.standardsAgent = (req) => reviewed(req, 'approve');
+				world.reviewAgent = (req) => {
+					if ((reviews += 1) === 1) return saying(reviewed(req, 'changes'), FIRST);
+					if (finishes) return reviewed(req, 'approve');
+					return {
+						kind: 'failed',
+						why: 'it reached its budget',
+						failure: 'budget',
+						sessionId: req.sessionId,
+						costUsd: 1
+					};
+				};
+				await buildFeature(deps(world), setup(world), '1');
+
+				expect(specs(world).length).toBeGreaterThan(1);
+				expect(changedOf(world)).toBe(FIRST);
+			}
+		);
+
+		it('keeps the words through a Review round the usage limit cut off, for the draft and the next Review', async () => {
+			const world = makeWorld();
+			let reviews = 0;
+			world.reviewAgent = (req) =>
+				(reviews += 1) === 1 ? saying(reviewed(req, 'changes'), FIRST) : reviewed(req, 'approve');
+			world.settle = (req) =>
+				req.kind === 'reviewRound' && req.cut === undefined
+					? {
+							kind: 'paused',
+							why: 'the limit',
+							limit: { limit: 'usage', window: 'fiveHour', fill: 100 },
+							sessionId: req.sessionId,
+							costUsd: 1
+						}
+					: undefined;
+			const d = deps(world);
+			await buildFeature(d, setup(world), '1');
+			expect(changedOf(world)).toBe(FIRST);
+
+			world.settle = () => undefined;
+			await buildFeature(d, setup(world), '1');
+			expect(askedOf(world, 'review')).toHaveLength(2);
+			expect(specs(world)[1]?.whatChanged).toBe(FIRST);
+			expect(changedOf(world)).toBe(FIRST);
+		});
+
+		it('comes to the same verdict with and without the words', async () => {
+			const marks = [];
+			for (const said of [true, false]) {
+				const world = makeWorld();
+				world.reviewAgent = (req) => {
+					const got = reviewed(req, 'approve');
+					return said ? saying(got, FIRST) : got;
+				};
+				await buildFeature(deps(world), setup(world), '1');
+				marks.push(publishMarkOf(bodyOf(world)));
+				expect(askedOf(world, 'reviewRound')).toEqual([]);
+			}
+			expect(marks[0]).toMatchObject({ approved: true });
+			expect(marks[1]).toEqual(marks[0]);
+		});
+
+		it('lists the first line of each built Ticket’s summary with the Review off', async () => {
+			const world = makeWorld();
+			await buildFeature(deps(world), setup(world, { review: { enabled: false } }), '1');
+			expect(changedOf(world)).toBe('- #2: Built #2\n- #3: Built #3');
+			expect(bodyOf(world)).not.toContain('## What the other Tickets changed');
+		});
+
+		it('shows six of eight Tickets with the Review off, says 2 more, and has those in the Build fold', async () => {
+			const world = makeWorld();
+			const more = ['4', '5', '6', '7', '8', '9'];
+			for (const id of more)
+				world.tracker.add({ id, title: `Ticket ${id}`, signals: ['ready'], blockedBy: ['3'] });
+			world.tracker.add({
+				id: '1',
+				title: 'One escape',
+				assignees: ['ann'],
+				signals: ['go'],
+				children: ['2', '3', ...more]
+			});
+			await buildFeature(deps(world), setup(world, { review: { enabled: false } }), '1');
+
+			const line = (id: string) => `- #${id}: Built #${id}`;
+			expect(changedOf(world)).toBe(
+				[...['2', '3', '4', '5', '6', '7'].map(line), '- and 2 more, in the Build fold below'].join(
+					'\n'
+				)
+			);
+			const body = bodyOf(world);
+			expect(body.slice(body.indexOf('<!-- nightjar-build -->'))).toContain(
+				`## What the other Tickets changed\n\n${line('8')}\n${line('9')}\n\n`
+			);
+		});
 	});
 
 	it('ends with the Tests, Review and Build folds, in that order', async () => {
@@ -19987,7 +20136,7 @@ describe('the opening of the draft pull request body', () => {
 				expect(featureOfBody(body)).toBe('1');
 				expect(publishMarkOf(body)).toMatchObject({ complete: true, approved: true });
 				if (old) return;
-				expect(outsideFolds(body)).not.toMatch(/^## /m);
+				expect(outsideFolds(body).match(/^## .*/gm)).toEqual(['## What changed']);
 				expect(foldTitles(body).at(-1)).toMatch(
 					/^Build: 2 Tickets, 2 Conflict fixes, 2 Pull-check fixes, \$/
 				);

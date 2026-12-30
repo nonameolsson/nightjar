@@ -35,6 +35,14 @@ Spec runs nothing itself. So Nightjar tells it when your check passed on the com
 
 </details>
 
+## What changed: the branch in a few sentences
+
+You open the draft and have not read the Tickets. What is this change for?
+
+Spec has just read the Feature and the whole change, so it writes that down: two or three plain sentences, on the problem and then on what is different now. The draft shows them under [**What changed**](../pull-request.md#what-changed). They change no verdict and make no issue.
+
+Each Review of a build writes them for the whole branch as it then stands. A later Review gets the last words, and corrects what a Review round changed. When its Spec axis does not finish, the draft keeps the last ones. The Logbook keeps each Review's words with that Review.
+
 ## Issues: whose fix is it?
 
 Each issue names its axis and who should fix it:

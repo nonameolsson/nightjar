@@ -940,6 +940,34 @@ describe('the review', () => {
 		expect(prompt).not.toContain('Tabs.');
 	});
 
+	it('reads what the Spec axis says changed, never what Standards does, and an answer without it as before', async () => {
+		const said = { ...verdict, whatChanged: 'Marks are escaped once.' };
+		const answered = async (axis: ReviewAxis, answer: object) => {
+			const { session } = fakeSession(done(answer));
+			const got = await codingAgent(
+				{ ...SETUP, readBase: baseWith({ 'CLAUDE.md': 'Tabs.' }) },
+				session
+			).review(reviewRequest(axis));
+			return got.kind === 'reviewed' ? got.review : null;
+		};
+		const without = await answered('spec', verdict);
+		expect(without).not.toHaveProperty('whatChanged');
+		expect(await answered('spec', said)).toEqual({
+			...without,
+			whatChanged: 'Marks are escaped once.'
+		});
+		expect(await answered('standards', said)).toEqual(without);
+	});
+
+	it("puts what the last Review said changed in the Spec axis's prompt", async () => {
+		const { sent, session } = fakeSession(done(verdict));
+		await codingAgent(SETUP, session).review({
+			...reviewRequest('spec'),
+			whatChanged: 'Marks are escaped once.'
+		});
+		expect(sent[0]?.prompt).toContain('> Marks are escaped once.');
+	});
+
 	it("puts the request's screenshots in the Spec axis's prompt", async () => {
 		const { sent, session } = fakeSession(done(verdict));
 		await codingAgent(SETUP, session).review({

@@ -21,6 +21,7 @@ import {
 	secretAttemptBranch,
 	stepCommitMessage,
 	ticketAssumptionsOf,
+	ticketSummariesOf,
 	ticketCommitMessage,
 	ticketTestsOf,
 	trailersOf,
@@ -364,6 +365,8 @@ class MemoryWorktree implements Worktree {
 
 	assumptions = () =>
 		Promise.resolve(ticketAssumptionsOf(this.folder.commits.map((c) => c.message)));
+
+	summaries = () => Promise.resolve(ticketSummariesOf(this.folder.commits.map((c) => c.message)));
 
 	testsShown = () => Promise.resolve(ticketTestsOf(this.folder.commits.map((c) => c.message)));
 

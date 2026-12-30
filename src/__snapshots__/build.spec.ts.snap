@@ -3,6 +3,11 @@
 exports[`buildFeature > names its Feature in the pull request body, once even after the body is edited 1`] = `
 "Nightjar's build ended at \`2\`: it built 2 of 2 Tickets, the check passed, and the Review approved it.
 
+## What changed
+
+- #2: Built #2
+- #3: Built #3
+
 <!-- nightjar-review -->
 <details>
 <summary>Review: approved after 1 Review</summary>
@@ -53,6 +58,11 @@ _Built by [Nightjar](https://nonameolsson.github.io/nightjar/docs/pull-request/)
 
 exports[`what a person sees of a Pull-check fix round > the pull request body > gains a Pull checks section with the round: its summary, its failing checks and its cost 1`] = `
 "Nightjar's build ended at \`2\`: it built 2 of 2 Tickets, the check passed, and the Review approved it.
+
+## What changed
+
+- #2: Built #2
+- #3: Built #3
 
 <!-- nightjar-review -->
 <details>
