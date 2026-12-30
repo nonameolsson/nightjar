@@ -321,7 +321,7 @@ import {
 	newestBuilds,
 	NOT_OFFERED,
 	performAction,
-	recordTakeOver,
+	homeNameOf,
 	ACTION_WORDS,
 	goOffers,
 	stillOffered,
@@ -4951,10 +4951,6 @@ function endedInEvery(root: string, repos: readonly RecordedRepo[]): ItemId[] {
 	return [...ended];
 }
 
-// The Home repo's name: as the runs recorded it, else as its ledger names it, else its folder's
-const homeNameOf = (root: string, fleet: FleetOptions): string =>
-	fleet.repos.find((r) => r.root === root)?.name ?? lastRepo(ledgerPath(root)) ?? basename(root);
-
 // The repos the Fleet lists (docs/adr/0022): the Home repo, whose `view` and `all` are the page's own, each other repo the person's runs have built in, read through its own .factory/ and the Tracker the Home repo reads, and each repo that only a Queued Feature names, which the run has not fetched yet. A Feature of the Queue goes to the repo its `**Repo:**` line names, else to the Home repo. A repo whose folder is gone, or whose .factory/ cannot be read, lists the Queued Builds the Tracker names and says why it lists no more.
 function fleetRepos(
 	root: string,
@@ -7661,17 +7657,17 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				.flatMap((w): HandedSignal[] =>
 					w.why === NEEDS_INFO ? ['needsInfo'] : w.why === NEEDS_A_PERSON ? ['human'] : []
 				);
+			const repos = o.repos?.() ?? [];
+			const taken = { by: caller(), at: clockNow(), home: o.root, repos };
 			void o
 				.signals()
-				.then((writer) => performAction(writer, action, id))
+				.then((writer) => performAction(writer, action, id, taken))
 				.then(
 					() => {
-						const roots = [o.root, ...(o.repos?.() ?? []).map((r) => r.root)];
-						if (action === 'takeOver') recordTakeOver(roots, id, caller(), clockNow());
 						// the run that builds in the row's repo looks for work now, not on its next poll; a wake that fails is no fault, as the run finds the Go then
 						if (action === 'giveGo') {
 							given.set(id, carried);
-							for (const root of wakeRoots(roots, id)) {
+							for (const root of wakeRoots([o.root, ...repos.map((r) => r.root)], id)) {
 								try {
 									requestWake(root);
 								} catch {

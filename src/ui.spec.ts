@@ -10777,9 +10777,9 @@ describe('a conflict in the drawer, by the Merge order', () => {
 	});
 
 	// #9 was handed back for `cause` and its pull request conflicts, in a repo that runs Conflict fixes; #7's is clean and in line
-	const conflictOf9 = async (cause: 'review' | 'check') => {
+	const conflictOf9 = async (cause: 'review' | 'check', at9 = root) => {
 		writeFileSync(
-			join(root, 'factory.json'),
+			join(at9, 'factory.json'),
 			JSON.stringify({
 				tracker: { type: 'github', repo: 'o/app' },
 				codeHost: { type: 'github', repo: 'o/app' },
@@ -10789,7 +10789,7 @@ describe('a conflict in the drawer, by the Merge order', () => {
 			})
 		);
 		const entry = { at: at.toISOString(), feature: '9' };
-		const book = fileLogbook(root);
+		const book = fileLogbook(at9);
 		book.write({ ...entry, kind: 'buildStarted', by: 'go', branch: 'factory/9', workflow: null });
 		book.write({ ...entry, kind: 'pullOpened', url: url(HANDED), created: true });
 		book.write({ ...entry, kind: 'handed', to: 'human', why: 'it stopped', cause });
@@ -10800,7 +10800,7 @@ describe('a conflict in the drawer, by the Merge order', () => {
 			last: await readUpcoming({ tracker, person: 'ann' }, () => at),
 			fault: null
 		};
-		const view = readFactory(root, { alive: () => true, now: () => at });
+		const view = readFactory(at9, { alive: () => true, now: () => at });
 		const open = { mine: true as const, draft: true };
 		const code: PullsView = {
 			known: { reader: 'full', fault: null },
@@ -10816,11 +10816,11 @@ describe('a conflict in the drawer, by the Merge order', () => {
 				merges: tested
 			}
 		};
-		const page = renderPanels(root, view, NO_LINKS, lists, false, undefined, code);
+		const page = renderPanels(at9, view, NO_LINKS, lists, false, undefined, code);
 		return {
 			table: page.split('<div class="table">')[1]?.split('<div class="drawers" hidden>')[0] ?? '',
 			factory: drawFactory(
-				root,
+				at9,
 				view,
 				NO_LINKS,
 				lists,
@@ -10830,9 +10830,24 @@ describe('a conflict in the drawer, by the Merge order', () => {
 				factoryAsk(new URLSearchParams('feature=9'))
 			).main(),
 			// what a Feature page's links say of the conflict
-			taken: conflictsTaken(root, () => view, lists, code)
+			taken: conflictsTaken(at9, () => view, lists, code)
 		};
 	};
+
+	it('goes by the Logbook and the settings of the repo a Feature outside the Home repo builds in', async () => {
+		const other = mkdtempSync(join(tmpdir(), 'nightjar-ui-other-'));
+		try {
+			// each repo has a #9 of its own, handed back for another Cause
+			const home = await conflictOf9('check');
+			const away = await conflictOf9('review', other);
+			expect(home.taken(url(HANDED))).toBe(false);
+			// and only the other one runs Conflict fixes now
+			rmSync(join(root, 'factory.json'));
+			expect(away.taken(url(HANDED))).toBe(true);
+		} finally {
+			rmSync(other, { recursive: true, force: true });
+		}
+	});
 
 	it('says on the Table, the factory and the Feature page alike that Nightjar resolves that of a Feature handed back', async () => {
 		const line = `Nightjar resolves the conflict once pull request #${String(CLEAN)} is merged`;

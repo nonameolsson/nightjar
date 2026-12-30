@@ -180,7 +180,7 @@ export async function runMcpCommand(argv: readonly string[], host: McpHost): Pro
 		env,
 		// the Tracker and the Code host, or why there are none; made once, on the first tool that needs them
 		remote: openOnce(() => remoteOf(root, host)),
-		repos: () => recordedRepos(host.env.HOME ?? homedir()).map((r) => r.root),
+		repos: () => recordedRepos(host.env.HOME ?? homedir()),
 		...(host.alive === undefined ? {} : { alive: host.alive })
 	};
 	// stdout is the protocol's: a line an Adapter prints would break it

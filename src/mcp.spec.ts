@@ -8,6 +8,7 @@ import { FakeCodeHost } from './fakes/code-host.js';
 import type { CodeHost } from './code-host.js';
 import { fileSpend, ledgerPath } from './ledger.js';
 import { fileLogbook, type Decision } from './logbook.js';
+import { repoLine } from './repo-line.js';
 import { StatusFile } from './status.js';
 import {
 	caseFile,
@@ -81,7 +82,7 @@ const depsWith = (
 				? { kind: 'failed', reason: 'factory.json is missing' }
 				: { kind: 'hosts', tracker, codeHost: o.codeHost ?? new FakeCodeHost() }
 		),
-	repos: () => o.repos ?? [],
+	repos: () => (o.repos ?? []).map((at, i) => ({ name: `o/other${String(i)}`, root: at })),
 	alive: () => o.alive ?? false,
 	stopWaitMs: 50,
 	wake: (r) => void woken.push(r)
@@ -257,6 +258,32 @@ describe('give_go and take_over', () => {
 		expect(tracker.items.get('5')?.signals).toEqual(['human']);
 		// recorded, so a Conflict fix leaves its draft alone (docs/adr/1601)
 		expect(fileLogbook(root).read('5')?.at(-1)).toMatchObject({ kind: 'takenOver' });
+	});
+
+	it('records a Take over in the repo the Feature builds in, and never in another that has its number', async () => {
+		const other = realpathSync(mkdtempSync(join(tmpdir(), 'nightjar-mcp-other-')));
+		try {
+			failedBuild('5');
+			started('5', 0, other);
+			const last = (at: string) => fileLogbook(at).read('5')?.at(-1)?.kind;
+			const home = new FakeTracker().add({ id: '5', title: 'Five' });
+			await signalAction(depsWith(home, { repos: [other] }), 'takeOver', '5');
+			expect(last(root)).toBe('takenOver');
+			// the other repo's #5 is another Feature, which a Conflict fix may still take (docs/adr/1601)
+			expect(last(other)).toBe('buildStarted');
+
+			started('5', 20);
+			const away = new FakeTracker().add({
+				id: '5',
+				title: 'Five',
+				body: `${repoLine('o/other0')}\n\nThe spec.`
+			});
+			await signalAction(depsWith(away, { repos: [other] }), 'takeOver', '5');
+			expect(last(other)).toBe('takenOver');
+			expect(last(root)).toBe('buildStarted');
+		} finally {
+			rmSync(other, { recursive: true, force: true });
+		}
 	});
 
 	it('says why where there is no Tracker to write to', async () => {

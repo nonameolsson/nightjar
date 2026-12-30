@@ -12,7 +12,7 @@ Under ADR 0011 and ADR 0079 a Conflict fix runs only on a draft whose Feature ca
 
 Each entry such a fix writes to the Logbook says it was made while the Feature was handed back. That is what tells its end from the hand-back's. `nightjar ui` goes by it too: the hand-back stays the Feature's latest Build there, with its steps to settle, unless the fix gave up.
 
-Take over writes an entry to the Feature's Logbook, from the page and from `nightjar mcp`. Its Signals alone look like the hand-back before them: a Feature handed back for its Review, given the Go and taken over in the Queue carries needs a person again, and nothing else says it is the person's. The entry holds until the next build begins.
+Take over writes an entry to the Feature's Logbook, from the page and from `nightjar mcp`. Its Signals alone look like the hand-back before them: a Feature handed back for its Review, given the Go and taken over in the Queue carries needs a person again, and nothing else says it is the person's. The entry holds until the next build begins. It is written only in the repo the Feature builds in, as another repo's Logbook of the same number is another Feature's.
 
 This amends ADR 0011, where a Conflict fix that gives up hands the Feature back afresh, and ADR 0079, where a handed-back Feature gets none. The rest of both stands: `conflicts.fixRounds` counts the fixes that worked, no Review runs after a fix, and a draft a person engaged with is left alone (ADR 0004).
 

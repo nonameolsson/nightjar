@@ -23,6 +23,8 @@ export const EXEMPT = /^src\/(fakes|contract)\/|\/index\.ts$|\/fake-[^/]*\.ts$/;
 export const NO_SPEC_CHANGE: Readonly<Record<string, string>> = {
 	'src/config.ts':
 		'#1601 only reworded the description of `conflicts`, which now says that a handed-back draft gets a Conflict fix too; what the schema takes is unchanged, and src/queue.spec.ts holds the rule it describes.',
+	'src/mcp-command.ts':
+		'#1601 only passes the recorded repos with their names, where it passed their folders alone, as the type of `McpDeps.repos` asks; src/mcp.spec.ts holds what a Take over does with the names.',
 	'src/ui-links.ts':
 		'only the optional `Links.otherRun` type, which this module never reads; src/ui.spec.ts holds what the status box says by it.'
 };

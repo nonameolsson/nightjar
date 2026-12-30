@@ -21,7 +21,7 @@ import {
 	lineOffers,
 	newestBuilds,
 	NOT_OFFERED,
-	recordTakeOver,
+	performAction,
 	ACTION_WORDS,
 	STOP_ENDED,
 	stillOffered,
@@ -444,6 +444,7 @@ describe('the Fleet’s Give the Go and Take over', () => {
 		world();
 		const mine = tracker();
 		const refusing: SignalWriter = {
+			feature: (id) => mine.feature(id),
 			removeSignal: (id, signal) => mine.removeSignal(id, signal),
 			addSignal: () => Promise.reject(new Error('403 Forbidden: no write access to #3'))
 		};
@@ -523,6 +524,7 @@ describe('the Fleet’s Give the Go and Take over', () => {
 		world();
 		const mine = tracker();
 		const refusing: SignalWriter = {
+			feature: (id) => mine.feature(id),
 			removeSignal: (id, signal) => mine.removeSignal(id, signal),
 			addSignal: () => Promise.reject(new Error('403 Forbidden: no write access to #3'))
 		};
@@ -562,6 +564,7 @@ describe('the Fleet’s Give the Go and Take over', () => {
 	const recording = (mine: FakeTracker) => {
 		const calls: string[] = [];
 		const writer: SignalWriter = {
+			feature: (id) => mine.feature(id),
 			addSignal: (id, signal) => {
 				calls.push(`add ${signal} ${id}`);
 				return mine.addSignal(id, signal);
@@ -1284,18 +1287,60 @@ describe('what the Fleet offers past a line’s own buttons', () => {
 		expect(stillOffered('takeOver', '8', [gone], new Set())).toBe(true);
 	});
 
-	it('records a Take over in each repo whose Logbook holds the Feature, and in no other', () => {
-		const other = mkdtempSync(join(tmpdir(), 'nightjar-fleet-taken-'));
+	it('records a Take over in the Feature’s own repo alone, by its Repo line or its id, in each folder of it with its Logbook', async () => {
+		const folder = () => mkdtempSync(join(tmpdir(), 'nightjar-fleet-taken-'));
+		const [again, other, unbuilt] = [folder(), folder(), folder()];
+		const repos = [
+			{ name: 'o/app', root },
+			{ name: 'o/app', root: again },
+			{ name: 'o/other', root: other },
+			{ name: 'o/other', root: unbuilt }
+		];
+		const taken = { by: 'ann', at, home: root, repos };
+		const holding = (id: string) =>
+			repos.flatMap((r) =>
+				fileLogbook(r.root)
+					.read(id)
+					?.some((e) => e.kind === 'takenOver') === true
+					? [r.root]
+					: []
+			);
 		try {
-			started('8', 0);
-			recordTakeOver([root, other, root], '8', 'ann', at);
-			expect(fileLogbook(root).read('8')?.slice(1)).toEqual([
-				{ kind: 'takenOver', by: 'ann', at: at.toISOString(), feature: '8' }
-			]);
-			expect(fileLogbook(other).read('8')).toBeNull();
+			const ids = ['8', '9', 'o/other#8'];
+			for (const at of [root, again, other])
+				for (const feature of ids)
+					fileLogbook(at).write({ at: t(0), feature, kind: 'ticketBuilt', commit: 'abc1234' });
+			const mine = new FakeTracker('ann', () => at)
+				.add({ id: '8', title: 'Eight' })
+				.add({ id: '9', title: 'Nine', body: '**Repo:** other\n\nThe spec.' })
+				.add({ id: 'o/other#8', title: 'Their eight' });
+			for (const id of ids) await performAction(mine, 'takeOver', id, taken);
+			// the other repo's Logbook of its own #8 is another Feature's
+			expect(holding('8')).toEqual([root, again]);
+			expect(holding('9')).toEqual([other]);
+			expect(holding('o/other#8')).toEqual([other]);
+			expect(fileLogbook(root).read('8')?.at(-1)).toEqual({
+				kind: 'takenOver',
+				by: 'ann',
+				at: at.toISOString(),
+				feature: '8'
+			});
 		} finally {
-			rmSync(other, { recursive: true, force: true });
+			for (const dir of [again, other, unbuilt]) rmSync(dir, { recursive: true, force: true });
 		}
+	});
+
+	it('leaves the Feature as it was when the Tracker cannot say which repo it builds in', async () => {
+		const mine = tracker();
+		const unread: SignalWriter = {
+			addSignal: (id, signal) => mine.addSignal(id, signal),
+			removeSignal: (id, signal) => mine.removeSignal(id, signal),
+			feature: () => Promise.reject(new Error('502 Bad Gateway'))
+		};
+		await expect(
+			performAction(unread, 'takeOver', '6', { by: 'ann', at, home: root, repos: [] })
+		).rejects.toThrow('502 Bad Gateway');
+		expect(mine.signalsOf('6')).toEqual(['go']);
 	});
 
 	it('offers what a hand-back asks after a Conflict fix left it as it was (docs/adr/1601)', () => {
