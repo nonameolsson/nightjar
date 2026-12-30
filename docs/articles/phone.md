@@ -47,7 +47,8 @@ See your Fleet, and give the Go, from your phone.
 
 On a phone the page works like an app:
 
-- **The tabs at the bottom** open [Today](reference/cli.md#today), the [Board](reference/cli.md#board), the [Fleet](reference/cli.md#fleet) and [Measures](reference/cli.md#measures). Each keeps its place while you look at another. Tap the open tab to go back to its top.
+- **The tabs at the bottom** open [Today](reference/cli.md#today), the [Board](reference/cli.md#board), the [Fleet](reference/cli.md#fleet) and [Measures](reference/cli.md#measures). Each keeps its place while you look at another.
+- **A tap on the open tab** takes you back to its top.
 - **More** has every other page, and the look and theme.
 - **A Feature's title** opens a sheet over the page. Swipe it down to put it away, or use **Close** or your phone's own Back.
 - **The arrow under the page's name** shows which accounts the run uses and when the page last read your Tracker.
