@@ -5905,22 +5905,32 @@ function transcriptHtml(lines: SessionView['lines']): Html {
 
 const NO_TRANSCRIPT_TEXT = 'The Transcript has nothing to show yet.';
 
-// How long a running Session has run and when it last wrote a line, so a page left open tells a Session at work from one that hangs: the Session page's script ticks both, and once the newer of the two passes the person's Stuck limit says Stuck in the status beside them, as the Fleet would.
+// How long a running Session has run and when it last wrote a line, so a page left open tells a Session at work from one that hangs: the Session page's script ticks both. Once its Transcript has been quiet for the person's Stuck limit the status beside them says Stuck, as the Fleet would. While its Build waits to run a command it says what for and is never Stuck, and the end of a wait counts as a sign of life.
 function aliveHtml(alive: Alive): Html {
-	const limit = html` data-stuck="${alive.stuckMs}"`;
 	const now = Date.parse(alive.readAt);
 	// each figure is written as of the page's read, so it reads before the script ticks it and with no script at all
 	const since = (at: string, said: (ms: number) => string) => escape(said(now - Date.parse(at)));
 	const wrote =
 		alive.wroteAt === null
 			? ''
-			: html` · last line <time data-since="${escape(alive.wroteAt)}" data-ago datetime="${escape(alive.wroteAt)}"${limit}>${since(alive.wroteAt, ago)}</time>`;
-	const quiet = now - Date.parse(alive.wroteAt ?? alive.startedAt) >= alive.stuckMs;
+			: html` · last line <time data-since="${escape(alive.wroteAt)}" data-ago datetime="${escape(alive.wroteAt)}">${since(alive.wroteAt, ago)}</time>`;
+	const waits = alive.wait === undefined ? '' : html` · ${escape(alive.wait)}`;
+	const wroteOrBegan = alive.wroteAt ?? alive.startedAt;
+	const lastSign =
+		alive.waitedUntil !== undefined && Date.parse(alive.waitedUntil) > Date.parse(wroteOrBegan)
+			? alive.waitedUntil
+			: wroteOrBegan;
+	// what the script judges Stuck by; a Build that waits gives it nothing to judge
+	const limit =
+		alive.wait === undefined
+			? html` data-quiet-since="${escape(lastSign)}" data-limit="${alive.stuckMs}"`
+			: '';
+	const quiet = alive.wait === undefined && now - Date.parse(lastSign) >= alive.stuckMs;
 	const minutes = Math.round(alive.stuckMs / 60_000);
 	const stuck = quiet
 		? html`<i class="tmark" data-trouble="stuck"></i>Stuck<span class="sr">: nothing written to its Transcript for ${minutes} minutes or more</span>`
 		: '';
-	return html`<span class="alive">for <time data-since="${escape(alive.startedAt)}" datetime="${escape(alive.startedAt)}"${alive.wroteAt === null ? limit : ''}>${since(alive.startedAt, elapsed)}</time>${wrote}</span><span class="stuck" role="status" data-minutes="${minutes}"${quiet ? html` title="Nothing written to its Transcript for ${minutes} minutes or more"` : ''}>${stuck}</span>`;
+	return html`<span class="alive">for <time data-since="${escape(alive.startedAt)}" datetime="${escape(alive.startedAt)}">${since(alive.startedAt, elapsed)}</time>${wrote}${waits}</span><span class="stuck" role="status" data-minutes="${minutes}"${limit}${quiet ? html` title="Nothing written to its Transcript for ${minutes} minutes or more"` : ''}>${stuck}</span>`;
 }
 
 // What `/sessions/<id>` shows above the Transcript: the header, which says running while the Session is followed, the Fleet's actions offered on its Build, the latest red Result, the line counting its failed Tool calls by class, the ledger's lines for it, and where it sits (its repo and branches, which Build and try it is, its model, and the links on from it). A fact `where` lacks is left out.

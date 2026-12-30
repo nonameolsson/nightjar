@@ -6745,7 +6745,7 @@ describe('nightjar ui Session page', () => {
 			// written as of the page's read, so they read with no script; its Transcript was written just now, so it is not Stuck
 			expect(page).toMatch(
 				new RegExp(
-					`<span class="state" role="status">running</span><span class="alive">for <time data-since="${at.toISOString()}" datetime="${at.toISOString()}">[^<]+</time> · last line <time data-since="${wrote}" data-ago datetime="${wrote}" data-stuck="600000">just now</time></span><span class="stuck" role="status" data-minutes="10"></span>`
+					`<span class="state" role="status">running</span><span class="alive">for <time data-since="${at.toISOString()}" datetime="${at.toISOString()}">[^<]+</time> · last line <time data-since="${wrote}" data-ago datetime="${wrote}">just now</time></span><span class="stuck" role="status" data-minutes="10" data-quiet-since="${wrote}" data-limit="600000"></span>`
 				)
 			);
 			expect(page).toContain('Its outcome and cost are recorded once it ends.');

@@ -65,7 +65,7 @@ A build in line says so, such as `Waiting to run the check, 2 ahead`, or `next i
 To choose the two numbers:
 
 1. Set `parallel` to how many Features you want built at once. More Slots spend more money at once.
-2. Leave `parallelChecks` at `3` to begin with.
+2. Leave `parallelChecks` at its default to begin with.
 3. Lower it if your machine is slow while several builds check. Raise it if checks wait while your machine has room to spare.
 
 With one Slot, `parallelChecks` changes nothing.

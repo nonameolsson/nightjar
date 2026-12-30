@@ -223,7 +223,7 @@ Click a Session in the Logbook to open its page, `/sessions/<id>`. It shows the 
 
 - **The header** says what the Session was, how it ended, its cost, model and branch. With a [Login pool](unattended.md#use-more-than-one-claude-login) it names the login too.
 
-  A running Session says how long it has run, and shows **Stuck** once it has written nothing for a while ([`stuckMinutes`](settings.md#every-key)).
+  A running Session says how long it has run, and shows **Stuck** once it has written nothing for a while ([`stuckMinutes`](settings.md#every-key)). While its Build [waits to run a check](settings.md#slots-and-turns), it says so instead.
 - **Context**, above the timeline, shows the prompt the Session was given and the tools it was allowed. Read it to tell a bad instruction from a bad tool call.
 - **Results**, under the timeline, shows what the check said of the Session's work.
 

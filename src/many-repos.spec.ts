@@ -461,7 +461,11 @@ describe('the checks of a run with one Turn', () => {
 	const checks = () => lines(join(home(), 'checks.txt'));
 	const free = () => writeFileSync(join(home(), 'free'), '');
 	const until = (held: () => void) => vi.waitFor(held, { timeout: 50_000, interval: 50 });
-	const aWhile = () => new Promise((done) => setTimeout(done, 500));
+	// the run's own word that a second check is in line, so no spec guesses how long to wait before it says none started
+	const secondWaits = () =>
+		until(() =>
+			expect(out.some((l) => l.endsWith(': Waiting to run the check, next in line'))).toBe(true)
+		);
 
 	it('run one at a time across two repos, while the Session in the other repo goes on', async () => {
 		world(
@@ -476,8 +480,7 @@ describe('the checks of a run with one Turn', () => {
 			expect(checks()).toHaveLength(1);
 			expect(sessions()).toHaveLength(2);
 		});
-		// time for the second check to start, were it not to wait
-		await aWhile();
+		await secondWaits();
 		expect(checks()).toHaveLength(1);
 		free();
 		expect(await running).toBe(0);
@@ -511,7 +514,7 @@ describe('the checks of a run with one Turn', () => {
 			expect(sessions()).toHaveLength(2);
 			expect(checks()).toHaveLength(1);
 		});
-		await aWhile();
+		await secondWaits();
 		expect(checks()).toHaveLength(1);
 		writeFileSync(
 			join(home(), '.config', 'nightjar', 'config.json'),
@@ -559,7 +562,7 @@ describe('the checks of a run with one Turn', () => {
 			expect(sessions()).toHaveLength(3);
 			expect(checks()).toHaveLength(1);
 		});
-		await aWhile();
+		await secondWaits();
 		expect(checks()).toHaveLength(1);
 		free();
 		await until(() => {

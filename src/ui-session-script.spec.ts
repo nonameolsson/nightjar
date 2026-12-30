@@ -2,7 +2,7 @@ import { HTMLElement, Window } from 'happy-dom';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { SessionView } from './logbook-reader.js';
 import { MORPH_SCRIPT } from './browser-script.js';
-import type { SessionWhere } from './session-where.js';
+import type { Alive, SessionWhere } from './session-where.js';
 import { sessionPage, sessionUpdate } from './ui.js';
 import { viewPatch } from './view-patch.js';
 
@@ -112,7 +112,7 @@ function follow(drawn: readonly string[], hash = '', where: SessionWhere | null 
 
 describe('a followed Session page', () => {
 	// a Session of no Feature, running, as `sessionWhere` reads one: begun 5 minutes ago, its Transcript last written `quiet` ago
-	const alive = (quietMs: number): SessionWhere => ({
+	const alive = (quietMs: number, over: Partial<Alive> = {}): SessionWhere => ({
 		feature: null,
 		repo: null,
 		home: true,
@@ -131,9 +131,11 @@ describe('a followed Session page', () => {
 			startedAt: new Date(Date.now() - 5 * 60_000).toISOString(),
 			wroteAt: new Date(Date.now() - quietMs).toISOString(),
 			stuckMs: 10 * 60_000,
-			readAt: new Date().toISOString()
+			readAt: new Date().toISOString(),
+			...over
 		}
 	});
+	const minutesAgo = (n: number) => new Date(Date.now() - n * 60_000).toISOString();
 
 	it('says how long a running Session has run and when it last wrote, and Stuck once it has written nothing for the limit', () => {
 		const at = follow([text('Reading')], '', alive(20_000));
@@ -147,6 +149,30 @@ describe('a followed Session page', () => {
 		);
 		expect(stuck?.querySelector('.tmark')?.getAttribute('data-trouble')).toBe('stuck');
 		expect(quiet.head?.querySelector('.alive time[data-ago]')?.textContent).toBe('11m ago');
+	});
+
+	it('says what its Build waits for and never Stuck while it waits to run a command, however long its Transcript is quiet', () => {
+		const wait = 'Waiting to run the check, 2 ahead';
+		const where = alive(5 * 3_600_000, { wait });
+		// as the server writes it, and after the script has judged it
+		const drawn = sessionPage(session([text('Reading')]), undefined, { live: true, where });
+		expect(drawn).toContain(`· ${wait}</span>`);
+		expect(drawn).not.toContain('data-trouble="stuck"');
+		const { head } = follow([text('Reading')], '', where);
+		expect(head?.querySelector('.alive')?.textContent).toContain(wait);
+		expect(head?.querySelector('.stuck')?.textContent).toBe('');
+	});
+
+	it('counts the end of a wait as a sign of life, and says Stuck once the limit has passed since', () => {
+		const said = (waitedUntil: string) => {
+			const where = alive(5 * 3_600_000, { waitedUntil });
+			const drawn = sessionPage(session([text('Reading')]), undefined, { live: true, where });
+			const { head } = follow([text('Reading')], '', where);
+			const stuck = head?.querySelector('.stuck')?.textContent ?? '';
+			return [drawn.includes('data-trouble="stuck"'), stuck.startsWith('Stuck')];
+		};
+		expect(said(minutesAgo(1))).toEqual([false, false]);
+		expect(said(minutesAgo(11))).toEqual([true, true]);
 	});
 
 	it('writes how long it has run and when it last wrote into the page, so they read with no script', () => {

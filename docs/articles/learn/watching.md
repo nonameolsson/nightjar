@@ -66,7 +66,7 @@ Give the run more Slots, and it builds that many Features at once. Set `parallel
 
 A **Turn** is a place for one check. A Slot holds a build from start to end, while a Turn is taken only as long as a check runs. So however many Slots it has, a run runs only a few checks at once, and they do not slow your machine down. When every Turn is taken, a build keeps its Slot and waits.
 
-You choose both numbers. Set `parallel` by how many Features you want built at once. Leave `parallelChecks` at 3, and lower it if checks slow your machine ([Slots and Turns](../settings.md#slots-and-turns)).
+You choose both numbers. Set `parallel` by how many Features you want built at once. Leave `parallelChecks` at its default, and lower it if checks slow your machine ([Slots and Turns](../settings.md#slots-and-turns)).
 
 A machine has one building run at a time, so what it spends is counted in one place. A second building run is refused ([One run at a time](../run.md#one-run-at-a-time)). To build another Feature, give it the Go: the live run takes it into its next free Slot.
 

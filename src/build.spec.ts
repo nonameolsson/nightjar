@@ -18281,6 +18281,56 @@ describe('the Turns', () => {
 		expect(later.waited).toEqual(atOnce.waited.map(() => 3_600_000));
 	});
 
+	it('gives a Step and a Review round whose checks waited an hour, and their fix rounds, the minutes those whose checks started at once get', async () => {
+		const minutes = async (wait: number) => {
+			const world = makeWorld();
+			let clock = new Date(2026, 9, 30, 9).getTime();
+			let waits = 0;
+			if (wait > 0)
+				world.turns = turnsAfter(() => {
+					waits += 1;
+					clock += wait * 60_000;
+				});
+			const feature = world.tracker.items.get('1');
+			if (feature) world.tracker.items.set('1', { ...feature, body: '**Workflow:** w' });
+			const polish = { name: 'polish', prompt: 'polish it', point: 'afterAllTickets' } as const;
+			// the Step and the Review round each leave the check red, and a fix round puts it right
+			world.stepAgent = (req) => {
+				write(world, req.at.folder, 'polish.txt');
+				world.checkOk = false;
+				return stepDone(req);
+			};
+			let reviews = 0;
+			world.reviewAgent = (req) => reviewed(req, (reviews += 1) === 1 ? 'changes' : 'approve');
+			const { fixAgent, reviewRoundAgent } = world;
+			world.reviewRoundAgent = (req) => {
+				world.checkOk = false;
+				return reviewRoundAgent(req);
+			};
+			world.fixAgent = (req) => {
+				world.checkOk = true;
+				return fixAgent(req);
+			};
+			const d: Deps = { ...deps(world), now: () => new Date(clock) };
+			await buildFeature(d, setup(world, { workflows: { w: { steps: [polish] } } }), '1');
+			return {
+				waits,
+				step: askedOf(world, 'step').map((r) => r.minutes),
+				reviewRound: askedOf(world, 'reviewRound').map((r) => r.minutes),
+				fix: askedOf(world, 'fix').map((r) => r.minutes)
+			};
+		};
+		const { waits: none, ...atOnce } = await minutes(0);
+		const { waits, ...later } = await minutes(60);
+
+		expect(none).toBe(0);
+		expect(waits).toBeGreaterThan(0);
+		expect(atOnce.step).toHaveLength(1);
+		expect(atOnce.reviewRound).toHaveLength(1);
+		expect(atOnce.fix).toHaveLength(2);
+		expect(later).toEqual(atOnce);
+	});
+
 	it('ends a build stopped while its check waits at once, as one stopped during the check: nothing kept, and the check never run', async () => {
 		const world = makeWorld();
 		const { on, free } = allTaken(1);
@@ -18305,14 +18355,13 @@ describe('the Turns', () => {
 		second(world);
 		const held = baseHeld();
 		world.turns = held.on;
-		const d = deps(world);
+		const run = shown(world, deps(world));
 		const stop = new AbortController();
-		const first = buildFeature(d, setup(world, { signal: stop.signal }), '1');
+		const first = buildFeature(run.deps, setup(world, { signal: stop.signal }), '1');
 		await until(() => held.waits() === 1);
-		const other = buildFeature(d, setup(world), '4');
+		const other = buildFeature(run.deps, setup(world), '4');
 		// its check and its Flake re-run are red, so it waits for the same Base run
-		await until(() => world.checks.length === 4);
-		await new Promise((done) => setTimeout(done, 20));
+		await until(() => run.waitOf('4') === "Waiting for another build's Base run");
 		stop.abort();
 		expect(await first).toEqual({ kind: 'stopped' });
 		expect(world.baseChecks).toEqual([]);

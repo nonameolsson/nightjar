@@ -287,6 +287,17 @@ describe('where a Session sits', () => {
 		expect(where({ wroteAt: t(12) }).alive).toBeNull();
 	});
 
+	it('says what its Build waits for before a command runs, and when it last ended such a wait', () => {
+		const words = 'Waiting to run the check, 2 ahead';
+		const wait = { run: 'check', on: 'turn', ahead: 2, since: t(11), words } as const;
+		expect(where({ entries: [], slot: slot({ step: 'rerun', wait }) }).alive).toMatchObject({
+			wait: words
+		});
+		const after = where({ entries: [], slot: slot({ step: 'rerun', waitedUntil: t(12) }) }).alive;
+		expect(after).toMatchObject({ waitedUntil: t(12) });
+		expect(after).not.toHaveProperty('wait');
+	});
+
 	it('names no kind for the setup or the flake re-run, which are no Session’s kind', () => {
 		expect(where({ entries: [], slot: slot({ step: 'setup' }) }).running?.kind).toBeNull();
 		expect(where({ entries: [], slot: slot({ step: 'rerun' }) }).running?.kind).toBeNull();
