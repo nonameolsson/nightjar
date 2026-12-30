@@ -1,11 +1,17 @@
-// The mock Shortlist of `npm run ui:dev -- shortlist`: it fills each part of the tab, over the mock Tracker, with no port.
+// The mock Shortlist of `npm run ui:dev -- shortlist`: it fills each part of the tab, over the mock Tracker with no port, and as the dev page serves it.
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { Window } from 'happy-dom';
 import { expect, it } from 'vitest';
 import { FakeTracker } from '../src/fakes/tracker.js';
 import { ShortlistFileSchema } from '../src/shortlist-file.js';
 import { readUpcoming } from '../src/ui-tracker.js';
 import { noClosePresses, NOTHING_KNOWN, shortlistAsk, shortlistTab } from '../src/ui-shortlist.js';
 import { mockShortlist } from './ui-dev-shortlist.js';
+
+const PACKAGE = join(import.meta.dirname, '..');
+const TSX = join(PACKAGE, 'node_modules', '.bin', 'tsx');
 
 const NOW = new Date(Date.UTC(2026, 10, 26, 12));
 const ago = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toISOString();
@@ -43,8 +49,26 @@ it('fills the finished work, the ranked issues and the ones to close, with a str
 	expect(html).toContain("Can't be built yet.");
 });
 
-it('is a scenario of ui:dev, and dev-loop.md lists it', () => {
-	const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8');
-	expect(read('./ui-dev.ts')).toContain("\t'shortlist',\n");
-	expect(read('../docs/agents/dev-loop.md')).toContain('|shortlist|');
+it('fills the tab of the page that `npm run ui:dev -- shortlist` serves, over its own Tracker', () => {
+	const got = spawnSync(TSX, [join(PACKAGE, 'scripts', 'ui-dev.ts'), 'shortlist', '--get', '/'], {
+		cwd: PACKAGE,
+		encoding: 'utf8',
+		maxBuffer: 64 * 1024 * 1024,
+		timeout: 60_000
+	});
+	expect(got.status, got.stderr).toBe(0);
+	const { document } = new Window({ url: 'http://127.0.0.1/' });
+	document.write(got.stdout);
+	const inTab = (selector: string) => document.querySelectorAll(`.shortlist ${selector}`).length;
+	expect(['pull', 'next', 'close'].map((kind) => inTab(`[data-row="${kind}"]`))).toEqual([3, 4, 3]);
+	// what only the page's own reads and writers put there
+	expect(inTab('[data-row="close"][data-over]')).toBe(1);
+	expect(inTab('[data-row="next"] [data-cgo]')).toBeGreaterThan(0);
+	expect(inTab('[data-row="close"] [data-slask]')).toBeGreaterThan(0);
+}, 90_000);
+
+it('is a scenario the dev loop names', () => {
+	expect(readFileSync(join(PACKAGE, 'docs', 'agents', 'dev-loop.md'), 'utf8')).toMatch(
+		/npm run ui:dev \[[^\]]*\|shortlist\|/
+	);
 });

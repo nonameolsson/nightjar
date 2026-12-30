@@ -314,7 +314,9 @@ describe("Nightjar's open pull requests in a Shortlist", () => {
 				url: pull.url,
 				title: 'Feature 1',
 				feature: '1',
-				standing: { kind: 'ready' }
+				signals: [],
+				standing: { kind: 'ready' },
+				showed: { pullChecks: false, conflict: false, changes: false }
 			},
 			expect.objectContaining({ repo: 'o/lib', feature: 'o/lib#1', standing: { kind: 'ready' } })
 		]);
@@ -388,6 +390,42 @@ describe("Nightjar's open pull requests in a Shortlist", () => {
 		started(home, '1', 0);
 		await draft('1');
 		expect(await standing({ alive: () => false })).toEqual({ kind: 'waiting', for: ['Stranded'] });
+	});
+
+	it('keeps what the Code host showed apart from what the hand-back asks, and the Signals its Feature carried', async () => {
+		tracker.add({ id: '1', title: 'Saved filters', signals: ['needsInfo'] });
+		started(home, '1', 0);
+		log(home, '1', 5, { kind: 'handed', to: 'needsInfo', why: 'It conflicts.', cause: 'conflict' });
+		const pull = await draft('1');
+		const [settled] = (await gather()).pulls;
+		expect(settled).toMatchObject({
+			signals: ['needsInfo'],
+			standing: { kind: 'waiting', for: ['Merge conflict'] },
+			showed: { pullChecks: false, conflict: false, changes: false }
+		});
+		host.setConflict(pull, 'yes');
+		host.setChecks(pull, {
+			pending: false,
+			failed: [{ check: 'CI / test', job: '', step: '', logTail: '' }]
+		});
+		host.requestChanges(pull, { author: 'bob', trusted: true });
+		const [standing] = (await gather()).pulls;
+		expect(standing?.showed).toEqual({ pullChecks: true, conflict: true, changes: true });
+		// one that can say none of it keeps none of it
+		const codeHost: Pick<CodeHost, 'openPulls'> = { openPulls: host.openPulls };
+		const [unsaid] = (await gather({ repos: [{ name: 'o/app', root: home, codeHost }] })).pulls;
+		expect(unsaid?.showed).toEqual({ changes: true });
+	});
+
+	it('keeps what the Code host showed of a Stranded one too', async () => {
+		tracker.add({ id: '1', title: 'Saved filters', signals: ['working'] });
+		started(home, '1', 0);
+		host.setConflict(await draft('1'), 'yes');
+		expect((await gather({ alive: () => false })).pulls[0]).toMatchObject({
+			signals: ['working'],
+			standing: { kind: 'waiting', for: ['Stranded'] },
+			showed: { pullChecks: false, conflict: true, changes: false }
+		});
 	});
 
 	it('leaves a request for changes to a run that watches', async () => {

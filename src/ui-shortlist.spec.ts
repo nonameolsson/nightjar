@@ -58,14 +58,18 @@ const row = (issue: string, more: Partial<ShortlistRow> = {}): ShortlistRow => (
 const pull = (
 	number: number,
 	feature: string | null,
-	standing: ShortlistFile['pulls'][number]['standing'] = { kind: 'ready' }
+	standing: ShortlistFile['pulls'][number]['standing'] = { kind: 'ready' },
+	showed: ShortlistFile['pulls'][number]['showed'] = {}
 ): ShortlistFile['pulls'][number] => ({
 	repo: 'o/app',
 	number,
 	url: `https://example.com/pull/${String(number)}`,
 	title: `Pull ${String(number)}`,
 	feature,
-	standing
+	signals: [],
+	standing,
+	// nothing in its way, but for what a spec says
+	showed: { pullChecks: false, conflict: false, changes: false, ...showed }
 });
 
 const shortlist = (more: Partial<ShortlistFile> = {}): ShortlistFile => ({
@@ -649,8 +653,8 @@ describe('what changed since', () => {
 				pull(2, null),
 				pull(3, null),
 				pull(4, null),
-				pull(5, null, { kind: 'waiting', for: ['Merge conflict'] }),
-				pull(6, null, { kind: 'waiting', for: ['Pull checks red: lint'] }),
+				pull(5, null, { kind: 'waiting', for: ['Merge conflict'] }, { conflict: true }),
+				pull(6, null, { kind: 'waiting', for: ['Pull checks red: lint'] }, { pullChecks: true }),
 				{ ...pull(7, null, { kind: 'waiting', for: ['Merge conflict'] }), repo: 'o/lib' }
 			],
 			next: [{ ...row('10'), reason: 'Why.' }]
@@ -692,6 +696,68 @@ describe('what changed since', () => {
 		expect(rows(doc, 'finished')[3]?.querySelector('h4')?.nextElementSibling.className).toBe(
 			'slsince'
 		);
+	});
+
+	it('says nothing changed where the Code host shows what it did then, though the hand-back asked for it or it did not say', () => {
+		const asks = { kind: 'waiting' as const, for: ['Merge conflict', 'Pull checks red'] };
+		const s = shortlist({
+			pulls: [
+				// the hand-back's Causes, which the person had settled before the Shortlist was made
+				pull(1, null, asks),
+				// settled since
+				pull(2, null, asks, { conflict: true, pullChecks: true }),
+				pull(3, null, asks, { conflict: undefined, pullChecks: undefined })
+			]
+		});
+		const cache: PullsCache = {
+			readAt: NOW.toISOString(),
+			open: [
+				{ url: pull(1, null).url, id: 1, conflict: false, checks: 'green' },
+				{ url: pull(2, null).url, id: 2, conflict: false, checks: 'green' },
+				{ url: pull(3, null).url, id: 3, conflict: true, checks: 'red' }
+			],
+			unsettled: [],
+			settled: {}
+		};
+		expect(since(draw(s, { pullsOf: () => cache }), 'finished')).toEqual([
+			null,
+			'Changed since: Its Pull checks are green, its conflict is gone.',
+			null
+		]);
+	});
+
+	it('marks a pull request whose Feature got the Go or was taken by a run since, and a Stranded one only once a run holds it again', async () => {
+		const { tracker } = await tracked(
+			{ id: '10', title: 'Stranded', signals: ['working'] },
+			{ id: '11', title: 'Taken since', signals: ['working'] },
+			{ id: '12', title: 'Given the Go since', signals: ['go'] }
+		);
+		const s = shortlist({
+			pulls: [
+				{ ...pull(1, '10', { kind: 'waiting', for: ['Stranded'] }), signals: ['working'] },
+				pull(2, '11', { kind: 'waiting', for: ['Tripwire'] }),
+				pull(3, '12', { kind: 'waiting', for: ['Tripwire'] })
+			]
+		});
+		const last = await readNow(tracker, s);
+		const drawn = (standingOf: ShortlistNow['standingOf']) =>
+			since(
+				draw(s, {
+					tracker: last,
+					standingOf,
+					pullsOf: () => ({
+						readAt: NOW.toISOString(),
+						open: [1, 2, 3].map((id) => ({ url: pull(id, null).url, id })),
+						unsettled: [],
+						settled: {}
+					})
+				}),
+				'finished'
+			);
+		const taken = 'Changed since: A run took its Feature.';
+		const given = 'Changed since: Its Feature was given the Go.';
+		expect(drawn(() => 'waiting')).toEqual([null, taken, given]);
+		expect(drawn((id) => (id === '10' ? 'building' : 'waiting'))).toEqual([taken, taken, given]);
 	});
 
 	it('reads the pull request of another repo, and its Feature, from that repo’s Code host', async () => {

@@ -23,6 +23,7 @@ import { everyLogbook } from './logbook.js';
 import { fenced, UNTRUSTED } from './prompt.js';
 import { NO_CHECKS_WAIT_MS, publishMarkOf } from './publish.js';
 import { isTicketUnder } from './repo-line.js';
+import type { Signal } from './signals.js';
 import { pidAlive } from './status-reader.js';
 import { buildsOf, readStatus, statusPath } from './status.js';
 import type { Comment, ItemId, OpenItem, Tracker } from './tracker.js';
@@ -58,6 +59,15 @@ export type PullStanding =
 	| { readonly kind: 'waiting'; readonly for: readonly string[] }
 	| { readonly kind: 'building'; readonly why: string };
 
+// What the Code host itself showed of a pull request, whatever its Feature's hand-back asks: each true where it stood in the way, and left out where it was not read or not said.
+export interface PullShowed {
+	// red Pull checks
+	readonly pullChecks?: boolean | undefined;
+	readonly conflict?: boolean | undefined;
+	// a trusted request for changes
+	readonly changes?: boolean | undefined;
+}
+
 export interface ShortlistPull {
 	readonly repo: string;
 	readonly number: number;
@@ -66,7 +76,11 @@ export interface ShortlistPull {
 	readonly title: string | null;
 	// the Feature its body names, or null for a body that names none
 	readonly feature: ItemId | null;
+	// the Signals its Feature carried; none for a Feature that was not read
+	readonly signals: readonly Signal[];
 	readonly standing: PullStanding;
+	// empty for one that is still being built, as no row of the page shows it
+	readonly showed: PullShowed;
 }
 
 export interface Gathered {
@@ -268,27 +282,56 @@ async function conflictOf(
 	return (await host.conflicts?.(open.pull)) ?? 'unknown';
 }
 
-// How one of Nightjar's open pull requests stands. Ready is said only when each thing that could hold it was read and found settled; what could not be read is named for the person to look at.
+// How one of Nightjar's open pull requests stands, and what the Code host showed of it. Ready is said only when each thing that could hold it was read and found settled; what could not be read is named for the person to look at.
 async function standingOf(
 	host: ShortlistRepo['codeHost'],
 	open: OpenPull,
 	draft: NightjarDraft | undefined,
 	about: { feature?: OpenItem; latest?: LatestBuild; held: boolean; watching: boolean; now: Date }
-): Promise<PullStanding> {
+): Promise<Pick<ShortlistPull, 'standing' | 'showed'>> {
 	const { feature, latest } = about;
-	if (about.held) return { kind: 'building', why: 'A run works on it now' };
+	const building = (why: string) => ({ standing: { kind: 'building' as const, why }, showed: {} });
+	if (about.held) return building('A run works on it now');
 	const signals = feature?.signals ?? [];
-	if (signals.includes('working')) {
-		return latest?.unended === true
-			? { kind: 'waiting', for: [causeWords('stranded').label] }
-			: { kind: 'building', why: 'Its Feature carries the working Signal' };
-	}
-	if (signals.includes('go')) return { kind: 'building', why: 'Its Feature carries the Go' };
+	const stranded = signals.includes('working') && latest?.unended === true;
 	const request = newRequest(open);
-	// a watching run answers a request by itself, on a pull request that was handed back too
-	if (request !== null && about.watching)
-		return { kind: 'building', why: `A request for changes by ${oneLine(request.author)}` };
-	const asked = askedOf(feature, latest);
+	if (!stranded) {
+		if (signals.includes('working')) return building('Its Feature carries the working Signal');
+		if (signals.includes('go')) return building('Its Feature carries the Go');
+		// a watching run answers a request by itself, on a pull request that was handed back too
+		if (request !== null && about.watching)
+			return building(`A request for changes by ${oneLine(request.author)}`);
+	}
+	const checks = await checksOf(host, open, draft);
+	const conflict = await conflictOf(host, open, draft);
+	const standing = stranded
+		? { kind: 'waiting' as const, for: [causeWords('stranded').label] }
+		: settledOf(open, draft, { ...about, checks, conflict, request });
+	return {
+		standing,
+		showed: {
+			...(checks === null ? {} : { pullChecks: checks.red }),
+			...(conflict === 'unknown' ? {} : { conflict: conflict === 'yes' }),
+			changes: request !== null
+		}
+	};
+}
+
+// The standing of one no run works on or is about to: what it waits on the person for, or that nothing is left to settle.
+function settledOf(
+	open: OpenPull,
+	draft: NightjarDraft | undefined,
+	about: {
+		feature?: OpenItem;
+		latest?: LatestBuild;
+		now: Date;
+		checks: Checks | null;
+		conflict: ConflictState;
+		request: ReturnType<typeof newRequest>;
+	}
+): PullStanding {
+	const { checks, conflict, request } = about;
+	const asked = askedOf(about.feature, about.latest);
 	const mark = publishMarkOf(open.body);
 	if (mark === null) asked.set('mark', 'A look: its body does not say how its build ended');
 	else {
@@ -298,12 +341,10 @@ async function standingOf(
 		if (!mark.approved && !asked.has('review'))
 			asked.set('review', "A review: Nightjar's own did not approve it");
 	}
-	const checks = await checksOf(host, open, draft);
 	if (checks?.red === true) {
 		const names = checks.failed.length === 0 ? '' : `: ${checks.failed.join(', ')}`;
 		asked.set('pullChecks', `${causeWords('pullChecks').label}${names}`);
 	}
-	const conflict = await conflictOf(host, open, draft);
 	if (conflict === 'yes')
 		asked.set('conflict', `${causeWords('conflict').label} with its base branch`);
 	if (request !== null)
@@ -352,13 +393,14 @@ async function pullsIn(
 			url: p.pull.url,
 			title: p.title === undefined ? null : oneLine(p.title),
 			feature,
-			standing: await standingOf(host, p, drafts.get(p.pull.id), {
+			signals: item?.signals ?? [],
+			...(await standingOf(host, p, drafts.get(p.pull.id), {
 				...(item === undefined ? {} : { feature: item }),
 				...(latest === undefined ? {} : { latest }),
 				held: feature !== null && records.holding.has(feature),
 				watching: records.watching,
 				now
-			})
+			}))
 		});
 	}
 	return found;

@@ -20,7 +20,7 @@ The agent works in a [sandbox](one-build.md#the-sandbox-what-the-agent-can-reach
 4. **You get a [draft pull request](one-build.md#the-draft-pull-request)**: one per Feature, with a commit per Ticket and a [Review](the-review.md) already done.
 5. **You review it**: merge it, or [comment on it](talk-back.md) and give the Go again to have Nightjar answer.
 
-Nightjar never merges, never closes your issues by hand, and never starts work you did not give the Go.
+Nightjar never merges, and never starts work you did not give the Go. It closes an issue of yours only when you press **Close** on the [Shortlist tab](../shortlist.md#close-an-issue).
 
 ## The problems it answers
 

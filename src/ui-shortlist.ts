@@ -1,6 +1,5 @@
 // The Shortlist tab of `nightjar ui` (`/#shortlist`): the newest Shortlist's file, `.factory/plans/shortlist-<date>.json`, drawn as finished work, the issues to build next and the issues that look done, replaced or doubled. The file says how each stood when the Shortlist was made; what the page last read of the Tracker and the Code host marks each row that has closed, merged or changed since. The counts are Nightjar's and the reasons the Session's, and all of it, a stranger's title included, reaches the page through `escape` (docs/adr/0032). A ranked issue a run would build ends in Give the Go, which the page draws as it does everywhere else; one to close ends in Close, whose press src/ui-shortlist-close.ts answers (docs/adr/1658).
 import { browserScript, joinScripts, serverValues } from './browser-script.js';
-import { causeWords, type Cause } from './cause.js';
 import { escape, html, joinHtml, type Html } from './html.js';
 import { shortlistFile, type ShortlistFile, type ShortlistRead } from './shortlist-file.js';
 import type { Signal } from './signals.js';
@@ -234,27 +233,37 @@ function issueSince(row: Row, s: ShortlistFile, now: ShortlistNow): Since | null
 
 // The things a pull request waits on that the page reads again every minute, and what it says when one came or went.
 const FACTS = [
-	{ cause: 'pullChecks', came: 'its Pull checks are red', went: 'its Pull checks are green' },
-	{ cause: 'conflict', came: 'it conflicts with its base', went: 'its conflict is gone' },
-	{ cause: 'changes', came: 'changes were requested', went: 'its request for changes is answered' }
-] as const satisfies readonly { cause: Cause; came: string; went: string }[];
+	{ fact: 'pullChecks', came: 'its Pull checks are red', went: 'its Pull checks are green' },
+	{ fact: 'conflict', came: 'it conflicts with its base', went: 'its conflict is gone' },
+	{ fact: 'changes', came: 'changes were requested', went: 'its request for changes is answered' }
+] as const satisfies readonly { fact: keyof Pull['showed']; came: string; went: string }[];
 
+// Held against what the Code host showed then, never against what the row waits on: that also holds what the last hand-back asked, which may have been settled before the Shortlist.
 function factsSince(pull: Pull, open: PullsCache['open'][number]): string[] {
-	const recorded = pull.standing.kind === 'waiting' ? pull.standing.for : [];
-	// undefined where the Code host does not say, which tells of no change
-	const stands: Record<(typeof FACTS)[number]['cause'], boolean | undefined> = {
-		pullChecks: open.checks === undefined ? undefined : open.checks === 'red',
+	const stands: Pull['showed'] = {
+		// checks that run again are neither red nor green
+		pullChecks:
+			open.checks === undefined || open.checks === 'running' ? undefined : open.checks === 'red',
 		conflict: open.conflict,
 		changes: open.changes === true
 	};
-	return FACTS.flatMap(({ cause, came, went }) => {
-		const had = recorded.some((w) => w.startsWith(causeWords(cause).label));
-		const has = stands[cause];
-		// checks that run again are neither red nor green
-		if (has === undefined || has === had || (cause === 'pullChecks' && open.checks === 'running'))
-			return [];
+	return FACTS.flatMap(({ fact, came, went }) => {
+		const [had, has] = [pull.showed[fact], stands[fact]];
+		// what the Code host did not say, then or now, tells of no change
+		if (had === undefined || has === undefined || has === had) return [];
 		return [has ? came : went];
 	});
+}
+
+// What a run or a person did with a pull request's Feature. A Stranded one carries `working` already, so a run took it again only where a Slot holds it.
+function featureSince(pull: Pull, feature: ShortlistedItem, now: ShortlistNow): string[] {
+	const has = (signal: Signal) => feature.signals.includes(signal);
+	const had = (signal: Signal) => pull.signals.includes(signal);
+	const held = pull.feature !== null && now.standingOf(pull.feature) === 'building';
+	return [
+		...(has('go') && !had('go') ? ['its Feature was given the Go'] : []),
+		...(has('working') && (!had('working') || held) ? ['a run took its Feature'] : [])
+	];
 }
 
 function pullSince(pull: Pull, s: ShortlistFile, now: ShortlistNow): Since | null {
@@ -262,11 +271,7 @@ function pullSince(pull: Pull, s: ShortlistFile, now: ShortlistNow): Since | nul
 	const settled = pulls?.settled[pull.url];
 	if (settled !== undefined) return { kind: settled.state };
 	const feature = pull.feature === null ? undefined : readSince(s, now)?.get(pull.feature);
-	const how = (feature?.signals ?? []).flatMap((signal) =>
-		signal === 'go' || signal === 'working'
-			? [signal === 'go' ? 'its Feature was given the Go' : 'a run took its Feature']
-			: []
-	);
+	const how = feature === undefined ? [] : featureSince(pull, feature, now);
 	const read = pulls !== null && after(pulls.readAt, s);
 	if (read) {
 		const open = pulls.open.find((p) => p.url === pull.url);

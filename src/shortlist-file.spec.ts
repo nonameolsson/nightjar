@@ -41,7 +41,9 @@ const SHORTLIST: ShortlistFile = {
 			url: 'https://example.com/7',
 			title: null,
 			feature: null,
-			standing: { kind: 'waiting', for: ['Tripwire'] }
+			signals: ['needsInfo'],
+			standing: { kind: 'waiting', for: ['Tripwire'] },
+			showed: { pullChecks: false, changes: true }
 		}
 	],
 	pullsUnread: ['o/lib'],

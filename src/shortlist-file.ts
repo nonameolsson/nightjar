@@ -42,6 +42,13 @@ const StandingSchema = z.discriminatedUnion('kind', [
 	z.object({ kind: z.literal('building'), why: z.string() })
 ]);
 
+// What the Code host showed of a pull request then, as `PullShowed` in src/shortlist-gather.ts
+const ShowedSchema = z.object({
+	pullChecks: z.boolean().optional(),
+	conflict: z.boolean().optional(),
+	changes: z.boolean().optional()
+});
+
 export const ShortlistFileSchema = z.object({
 	// when the issues were read, as an ISO time: what `state` holds is as of then
 	at: z.string(),
@@ -59,7 +66,10 @@ export const ShortlistFileSchema = z.object({
 				url: z.string(),
 				title: z.string().nullable(),
 				feature: z.string().nullable(),
-				standing: StandingSchema
+				// the Signals its Feature carried
+				signals: z.array(z.string()).readonly(),
+				standing: StandingSchema,
+				showed: ShowedSchema
 			})
 		)
 		.readonly(),

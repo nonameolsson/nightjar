@@ -4,6 +4,9 @@ import type { ShortlistFile, ShortlistRow } from '../src/shortlist-file.js';
 
 const PULL = 'https://github.com/o/app/pull/';
 
+// what the Code host showed of a pull request with nothing in its way
+const CLEAR = { pullChecks: false, conflict: false, changes: false };
+
 // Puts its issues on the Tracker and gives the Shortlist's file as it was read then; the issues that changed since are changed after. #302 and #281, the lists' own, are ranked beside them, and the rest are assigned to nobody, so no list but this one shows them.
 export async function mockShortlist(
 	tracker: FakeTracker,
@@ -43,7 +46,9 @@ export async function mockShortlist(
 				url: `${PULL}298`,
 				title: 'Bulk edit',
 				feature: '271',
-				standing: { kind: 'ready' }
+				signals: [],
+				standing: { kind: 'ready' },
+				showed: CLEAR
 			},
 			{
 				repo: 'o/app',
@@ -51,7 +56,9 @@ export async function mockShortlist(
 				url: `${PULL}301`,
 				title: 'Webhook retries',
 				feature: '268',
-				standing: { kind: 'ready' }
+				signals: [],
+				standing: { kind: 'ready' },
+				showed: CLEAR
 			},
 			{
 				repo: 'o/app',
@@ -59,7 +66,9 @@ export async function mockShortlist(
 				url: `${PULL}303`,
 				title: 'Slack alerts',
 				feature: '269',
-				standing: { kind: 'waiting', for: ['Merge conflict'] }
+				signals: [],
+				standing: { kind: 'waiting', for: ['Merge conflict'] },
+				showed: { ...CLEAR, conflict: true }
 			},
 			{
 				repo: 'o/app',
@@ -67,7 +76,9 @@ export async function mockShortlist(
 				url: `${PULL}1`,
 				title: 'Saved filters v2',
 				feature: '275',
-				standing: { kind: 'building', why: 'Its Feature carries the Go' }
+				signals: ['go'],
+				standing: { kind: 'building', why: 'Its Feature carries the Go' },
+				showed: {}
 			}
 		],
 		pullsUnread: [],
