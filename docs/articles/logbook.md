@@ -122,6 +122,8 @@ A Step with no `until` runs once, and is one box. A Step that runs after each Ti
 Click a round or a fix on the map, and its entries open under it. Press Esc or click it again to close it.
 
 - **A round** lists every issue from both sides, with its file and line. "yours to decide" marks one only you can settle, and "Unverified criteria" lists the acceptance criteria nothing shows yet.
+
+  A round after a fix can also have an "Also noticed" list of [advisory issues](learn/the-review.md#the-review-after-a-round-checks-that-round), which nothing waits on. Click the Review itself to see those of all its rounds together.
 - **A fix** lists the issues it was given, the ones it declined and why, and its commit.
 
 Both link to their Sessions and Transcripts. To send someone the round you have open, copy the page's address.

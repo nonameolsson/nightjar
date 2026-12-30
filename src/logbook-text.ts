@@ -130,6 +130,10 @@ export const issuesText = (
 		.map((i) => `${i.file}${i.line === undefined ? '' : `:${String(i.line)}`} ${problemText(i)}`)
 		.join('\n');
 
+// A Review's Advisory issues, one to a line, with no mark that one is a person's to settle, as nothing waits on it.
+export const noticedText = (issues: Parameters<typeof issuesText>[0]) =>
+	issuesText(issues.map((i) => ({ ...i, fix: undefined })));
+
 // How one axis of a Review came out: approved, found issues, did not finish, was skipped (no Session ran), or was paused.
 export type AxisOutcome = 'approved' | 'changes' | 'unfinished' | 'skipped' | 'paused';
 

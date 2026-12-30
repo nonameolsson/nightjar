@@ -272,6 +272,17 @@ describe('the Review drawn as one part with a column per round', () => {
 		expect(c).toMatch(/data-axis="spec" data-mark="yours">[^]*?>yours<\/text>/);
 	});
 
+	it('shows a criterion that is not met as an issue of its own, not counted as unverified', () => {
+		const unmet: Issue = {
+			file: '#1',
+			problem: 'Acceptance criterion of #1 is not met: "it saves".',
+			fix: 'agent'
+		};
+		const c = card(partsOf(book(started(), ...built(), pass([], [unmet])), null, 2));
+		expect(c).not.toContain('criterion unverified');
+		expect(c).toContain('is not met');
+	});
+
 	it('counts Spec’s unverified criteria in one line under its row in the latest round, not as issues of their own', () => {
 		const c = card(partsOf(criteria(), null, 2));
 		const latest = c.slice(c.indexOf('<g class="wm-col wm-latest"'), c.indexOf('</svg>'));

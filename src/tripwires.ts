@@ -2,9 +2,10 @@
 import { posix } from 'node:path';
 import { costStart } from './build-cost.js';
 import { termLink } from './footer.js';
+import { guardedPattern } from './guarded-lines.js';
 import type { LogbookEntry } from './logbook.js';
 import { withTripwireMark } from './publish.js';
-import { isCheckFile, namesFile } from './touched-tests.js';
+import { isCheckFile, isTestFile, namesFile } from './touched-tests.js';
 
 // Why a path is guarded: a file the check reads, a CI workflow, factory.json, a rules file the Review reads, or one of the repo's own globs.
 export const GUARDS = ['check', 'workflow', 'factory', 'rules', 'repo'] as const;
@@ -107,22 +108,6 @@ export type Tripwire =
 			readonly pattern: string;
 	  };
 
-// The added lines that skip a test or quiet a check, each by the words the draft names it with. `xit(` and `t.Skip` stand on their own, so `exit(` and `last.Skip` are not them.
-const PATTERNS: readonly { readonly pattern: string; readonly re: RegExp }[] = [
-	{ pattern: '.skip(', re: /\.skip\(/ },
-	{ pattern: '.only(', re: /\.only\(/ },
-	{ pattern: 'xit(', re: /(^|[^\w.$])xit\(/ },
-	{ pattern: 'xdescribe(', re: /(^|[^\w.$])xdescribe\(/ },
-	{ pattern: '@pytest.mark.skip', re: /@pytest\.mark\.skip/ },
-	{ pattern: 't.Skip', re: /(^|[^\w.])t\.Skip/ },
-	{ pattern: 'eslint-disable', re: /eslint-disable/ },
-	{ pattern: '@ts-expect-error', re: /@ts-expect-error/ },
-	{ pattern: '@ts-ignore', re: /@ts-ignore/ }
-];
-
-// The guarded patterns, in the words the draft and the docs name them.
-export const GUARDED_PATTERNS: readonly string[] = PATTERNS.map((p) => p.pattern);
-
 // Prose, where a guarded pattern is written about rather than used: its added lines are not read.
 const PROSE = /\.(md|mdx|markdown|rst|txt|adoc)$/i;
 
@@ -174,15 +159,15 @@ export function tripwires(input: TripwireInput): Tripwire[] {
 	}
 	for (const { file, line, text } of input.added) {
 		if (PROSE.test(file) || lifted(file)) continue;
-		const hit = PATTERNS.find((p) => p.re.test(text));
-		if (hit === undefined) continue;
+		const pattern = guardedPattern(text, isTestFile(file));
+		if (pattern === undefined) continue;
 		found.push({
 			kind: 'pattern',
 			file,
 			content: content.get(file) ?? null,
 			line,
 			text: text.trim(),
-			pattern: hit.pattern
+			pattern
 		});
 	}
 	return found.sort(

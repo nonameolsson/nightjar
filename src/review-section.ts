@@ -1,4 +1,4 @@
-// The Review section of a pull request body: the last Review of the build, with its summary and criteria (the met ones folded), then what is still open, then the issues a person settled by picking a Choice (the problem, the Choice, who picked it and the commit that acted on it). The rest of the history folds under `<details>`: each earlier Review and each Review round on one line, then each issue the rounds declined on one line with its reason. A Review on its axes shows Standards and Spec side by side, each with its summary or why it has none (its `summary`), and each issue still open names its axis.
+// The Review section of a pull request body: the last Review of the build, with its summary and criteria (the met ones folded), then what is still open, then the Advisory issues (`Also noticed`), then the issues a person settled by picking a Choice (the problem, the Choice, who picked it and the commit that acted on it). The rest of the history folds under `<details>`: each earlier Review and each Review round on one line, then each issue the rounds declined on one line with its reason. A Review on its axes shows Standards and Spec side by side, each with its summary or why it has none (its `summary`), and each issue still open names its axis.
 import {
 	AXIS_NAMES,
 	axisIssueLine,
@@ -31,6 +31,8 @@ export type ReviewSession =
 			readonly text: string;
 			// what the round and its fix rounds cost
 			readonly usd: number;
+			// the Advisory issues noticed before it, which no Review of this run may hold: a resumed round has none before it
+			readonly advisory?: Review['advisory'];
 	  };
 
 // What the build's last word on the Feature leaves open: the issues of its last Review, unless a round fixed them since and no Review has read the result.
@@ -50,6 +52,23 @@ export function stillOpen(
 	const decided = new Set(settled.map((s) => s.problem));
 	return open(sessions).filter((i) => !decided.has(i.problem));
 }
+
+// The Advisory issues the build noticed, which the last Review that finished, or a round after it, carries all of, but for any a person settled.
+export function alsoNoticed(
+	sessions: readonly ReviewSession[],
+	settled: readonly Settled[] = []
+): Review['issues'] {
+	const last = sessions.findLast((s) =>
+		s.kind === 'review' ? s.review !== null : s.advisory !== undefined
+	);
+	const noticed = (last?.kind === 'review' ? last.review?.advisory : last?.advisory) ?? [];
+	const decided = new Set(settled.map((s) => s.problem));
+	return noticed.filter((i) => !decided.has(i.problem));
+}
+
+// An Advisory issue as a line, with no Choices and no mark that it is a person's to settle, as nothing waits on it.
+const noticedLine = ({ choices: _, ...i }: Review['issues'][number]) =>
+	axisIssueLine({ ...i, fix: 'agent' });
 
 // The end of a text's first sentence: a full stop, question or exclamation mark with any closing quotes or brackets, then a space and a word that starts one (a capital, a digit, a quote, a backtick or bold).
 const SENTENCE_END = /[.!?]["'”’)\]]*(?= [\p{Lu}\p{N}"“'(`*])/u;
@@ -190,6 +209,12 @@ export function reviewSection(
 	// a settled issue is decided, so it is no longer open
 	const issues = stillOpen(sessions, settled);
 	if (issues.length > 0) blocks.push(`### Still open\n\n${issues.map(axisIssueLine).join('\n')}`);
+	const noticed = alsoNoticed(sessions, settled);
+	if (noticed.length > 0) {
+		blocks.push(
+			`### Also noticed\n\nNone of these holds the Review back: fix one or leave it.\n\n${noticed.map(noticedLine).join('\n')}`
+		);
+	}
 	if (settled.length > 0) blocks.push(`### Settled\n\n${settled.map(settledLine).join('\n')}`);
 	const history = historySection(sessions, lastReview, declined);
 	if (history !== null) blocks.push(history);

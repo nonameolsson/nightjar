@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { APP_PORT } from '../src/app-command.js';
 import { LIMITS } from '../src/build.js';
+import { FIRST_TRY_MS } from '../src/capture.js';
 import { SECTION_BYTES } from '../src/case-file.js';
 import {
 	DEFAULT_CONFLICTS,
@@ -136,6 +137,11 @@ const QUOTED: readonly (readonly [string, string, string])[] = [
 		'preflight.md',
 		'DEFAULT_PREFLIGHT',
 		`By default it may spend $${String(DEFAULT_PREFLIGHT.usd)} and ${String(DEFAULT_PREFLIGHT.minutes)} minutes.`
+	],
+	[
+		'running-app.md',
+		'FIRST_TRY_MS',
+		`It takes up to ${String(FIRST_TRY_MS / 1000)} seconds longer`
 	],
 	['retro.md', 'RETRO_DAYS', `the last ${String(RETRO_DAYS)} days`],
 	['the-go.md', 'MERGED_DAYS', `with nothing kept it looks ${String(MERGED_DAYS)} days back`],

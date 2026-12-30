@@ -22,7 +22,10 @@ Start with **Your move**, what the build left for you to do. Then read **Check t
 4. **Check these choices**, each Ticket's [Assumptions](learn/one-build.md#assumptions-where-the-agent-guessed).
 5. **Tests no Ticket asked to change**, each existing test the branch edits or deletes unasked. It stops nothing, so check that each one still tests what it did.
 6. **The Workflow**, when the Feature ran one: how each Step ended, and [what it left for you](workflows.md#see-what-a-step-left-for-you).
-7. **The Review**, when it is on: its last summary and the acceptance criteria. **Still open** lists the issues left, and **Settled** those you picked a Choice on; the rest is folded under **Review history**.
+7. **The Review**, when it is on: its last summary and the acceptance criteria, then up to three lists. The rest is folded under **Review history**.
+   - **Still open**: the issues left.
+   - **Also noticed**: [advisory issues](learn/the-review.md#the-review-after-a-round-checks-that-round), which nothing waits on.
+   - **Settled**: the issues you picked a Choice on.
 8. **[Tripwires](#tripwires)**, when there are any.
 9. **Cost**, folded, for each Ticket, Step and Review.
 
@@ -69,6 +72,10 @@ Without the page, you can also:
   - `factory.json`;
   - the rules the Review reads: `CODING_STANDARDS.md` (or the file [`review.standards`](reference/factory-json.md#reviewstandards) names), `CLAUDE.md`, `AGENTS.md` and the [`rules`](reference/factory-json.md#rules) file.
 - **An added line that skips a test or quiets a check:** `.skip(`, `.only(`, `xit(`, `xdescribe(`, `@pytest.mark.skip`, `t.Skip`, `eslint-disable`, `@ts-expect-error` or `@ts-ignore`. Lines in `.md` and `.txt` files do not count.
+  - Text inside quotes on the line does not count.
+  - A quote in a `/* */` comment pairs only with one in the same comment. A quote in a regular expression opens nothing.
+  - Outside a test file, `.skip(` and `.only(` count only after `it`, `test`, `describe`, `suite`, `context` or `bench`, as in `test.describe.skip(` or `(it as any).skip(`. They also count on a chain that began on a line above, as in `] as const).skip(`.
+  - Each line is read alone, and one that can be read two ways counts. So quoted text that runs over several lines may trip one.
 
 A file that is the same as on the base branch now never trips one, even when the base got it after the branch was cut.
 

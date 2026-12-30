@@ -46,7 +46,9 @@ The Review's findings are never Feedback. They go to a Review round, or to you.
 
 ## The verdict: Nightjar decides, not the model
 
-The Review **approves** only when both axes finished, found no issue, and left no criterion `not met`. Otherwise it asks for **changes**. Nightjar works this out from what the axes listed. No Session gets to say "close enough".
+The Review **approves** only when both axes finished, found no issue that holds it back, and left no criterion `not met`. Otherwise it asks for **changes**. Nightjar works this out from what the axes listed. No Session gets to say "close enough".
+
+After a round, some new issues [do not hold it back](#the-review-after-a-round-checks-that-round).
 
 An `unverified` criterion is not let through either. It becomes an `agent` issue, so a Session adds what shows it.
 
@@ -61,7 +63,7 @@ A criterion Spec calls `met` can rest only on tests that pass with or without th
 
 You should not have to ask for what a Session can fix. So an `agent` issue starts a **Review round** before the draft opens.
 
-A Review round is a Session that gets the Review's `agent` issues and fixes them. Your check runs, with its fix rounds, as for a Ticket. It lands as one commit on the branch, with a `Factory-Review:` trailer. Then both axes read the whole change again.
+A Review round is a Session that gets the Review's `agent` issues and fixes them. Your check runs, with its fix rounds, as for a Ticket. It lands as one commit on the branch, with a `Factory-Review:` trailer. Then both axes read again.
 
 A round may decline an issue, with its reason. The next Review is told why, and the draft lists it. A round never gets a `person` issue, and a Review with only those runs no round.
 
@@ -75,6 +77,25 @@ A build gets only so many rounds ([Limits](../limits.md#every-limit-its-default-
 - With [`review.fixRounds`](../reference/factory-json.md#reviewfixrounds) at `0`, every Review is advisory.
 
 </details>
+
+## The Review after a round checks that round
+
+A fresh read of a large change nearly always finds something new. So a Review that follows a round does not judge the whole change again. Each axis gets the issues the last Review raised on it, how the round answered each, and what the round changed. It still sees the whole change, for context.
+
+It answers each of those issues: **fixed** or **still there**. For one still there it says why, and the next round is told. Then it lists what is new:
+
+| What it finds | Does it hold the Review back? |
+| --- | --- |
+| An issue of the last Review, still there | Yes |
+| A new issue on lines the round changed | Yes, as the round made it |
+| A new issue anywhere else | No. It is **advisory** |
+| A criterion `not met` or `unverified` | Yes, wherever it sits |
+
+Spec says who fixes a `not met` criterion. One that needs your decision is a `person` issue, and no round gets it.
+
+An advisory issue is shown and nothing more. No round gets it, and the Feature does not wait on it. The draft's Review section lists it under **Also noticed**, and so does the Review on the Feature's page in [`nightjar ui`](../ui.md). Fix it or leave it.
+
+The first Review of a build reads the whole change. So does the first one after a [Feedback round](talk-back.md#a-feedback-round-nightjar-answers-you) or a new Go. No Review runs after a [Conflict fix](talk-back.md#a-conflict-fix-nightjar-merges-your-base-in), so the next build's first Review reads what it merged.
 
 ## When rounds run out
 

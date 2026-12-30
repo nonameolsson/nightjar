@@ -172,6 +172,11 @@ import {
 	type RoundTestNamed,
 	type GreenCheck,
 	type ReviewEvidence,
+	type RoundScope,
+	priorIssues,
+	REVIEW_AXES,
+	sameIssue,
+	unmetIssues,
 	verdictOf
 } from './prompt.js';
 import type { Serve } from './serve.js';
@@ -5076,7 +5081,9 @@ class FeatureRun {
 	private async review(
 		done: readonly Ticket[],
 		declined: readonly Declined[] = [],
-		evidence?: ReviewEvidence
+		evidence?: ReviewEvidence,
+		// what scopes an axis to the Review round before; an axis left out reads the whole branch
+		since: Scopes = {}
 	) {
 		this.place = { kind: 'review' };
 		// the Spec axis is shown the Proof results
@@ -5101,8 +5108,32 @@ class FeatureRun {
 			evidence,
 			proofs,
 			verified.results,
-			check
+			check,
+			since
 		);
+	}
+
+	// The scope of the Review after a round, on each axis but those in `whole`: the issues of the Review that asked for the round, how the round answered each, and what it changed from the commit `from` before it.
+	private async scopesAfter(o: {
+		readonly whole: readonly ReviewAxis[];
+		readonly issues: readonly ReviewIssue[];
+		readonly declined: readonly Declined[];
+		readonly noticed: readonly ReviewIssue[];
+		readonly from: string;
+	}): Promise<Scopes> {
+		const to = await this.tree.head();
+		const diff = await this.tree.diffSince(o.from, DIFF_CHARS);
+		const scopes: Partial<Record<ReviewAxis, RoundScope>> = {};
+		for (const axis of REVIEW_AXES.filter((a) => !o.whole.includes(a))) {
+			scopes[axis] = {
+				issues: priorIssues(o.issues, axis, o.declined, this.settled),
+				noticed: o.noticed.filter((i) => i.axis === undefined || i.axis === axis),
+				from: o.from,
+				to,
+				diff
+			};
+		}
+		return scopes;
 	}
 
 	// The Tickets the Verifier holds the branch to: those built, in the order built, or for a Lone issue the Feature itself.
@@ -5235,8 +5266,15 @@ class FeatureRun {
 		let declined: readonly Declined[] = from?.declined ?? [];
 		// the Review that asked for a cut or a carried round ran in a build before, so this run's list starts with the round
 		const asked = from?.issues ?? (carried.length > 0 ? [...carried] : undefined);
+		// the Advisory issues the build's Reviews noticed: each Review from here on carries them all
+		let noticed: readonly ReviewIssue[] = from?.advisory ?? [];
 		let review: Review | null =
 			asked === undefined ? first.review : { verdict: 'changes', summary: '', issues: asked };
+		// the axes the Review after the next round reads whole, as no Review of this build read them: both after a round on the issues an earlier build handed over (docs/adr/0077)
+		let whole: readonly ReviewAxis[] =
+			asked === undefined
+				? unread(review)
+				: (from?.whole ?? (carried.length > 0 ? REVIEW_AXES : []));
 		let ran = 0;
 		const sessions: ReviewSession[] =
 			asked === undefined ? [{ kind: 'review', review, usd: first.usd }] : [];
@@ -5288,7 +5326,13 @@ class FeatureRun {
 						work: 'reviewRound',
 						ticket: null,
 						...state,
-						review: { ...given, issues: [...given.issues], declined: [...given.declined] }
+						review: {
+							...given,
+							issues: [...given.issues],
+							declined: [...given.declined],
+							...(noticed.length === 0 ? {} : { advisory: [...noticed] }),
+							...(whole.length === 0 ? {} : { whole: [...whole] })
+						}
 					})
 			});
 			resumed = undefined;
@@ -5307,11 +5351,15 @@ class FeatureRun {
 			}
 			// what the round and its fix rounds cost
 			const usd = this.spentSince(before, 'reviewRound');
-			sessions.push(
-				end.kind === 'fixed'
-					? { kind: 'round', round, outcome: 'fixed', text: end.summary, usd }
-					: { kind: 'round', round, outcome: 'thrown away', text: end.why, usd }
-			);
+			sessions.push({
+				kind: 'round',
+				round,
+				...(end.kind === 'fixed'
+					? { outcome: 'fixed', text: end.summary }
+					: { outcome: 'thrown away', text: end.why }),
+				usd,
+				...(noticed.length === 0 ? {} : { advisory: noticed })
+			});
 			if (end.kind === 'failed') {
 				return {
 					review,
@@ -5327,11 +5375,23 @@ class FeatureRun {
 			// the next Review's Spec axis joins what the round's tests show
 			await this.proveRound(round, start);
 			const reviewed = this.costs.length;
-			const again = await this.review(done, declined);
+			const since = await this.scopesAfter({
+				whole,
+				issues: review.issues,
+				declined: end.declined,
+				noticed,
+				from: start
+			});
+			const again = await this.review(done, declined, undefined, since);
 			if (again !== null && 'paused' in again) {
 				return { review, sessions, paused: again.paused, stopped: false, open: null, declined };
 			}
 			review = again;
+			if (again !== null) {
+				noticed = noticedAfter(noticed, again);
+				if (noticed.length > 0) review = { ...again, advisory: noticed };
+				whole = unread(again);
+			}
 			sessions.push({ kind: 'review', review, usd: this.spentSince(reviewed, 'review') });
 		}
 		const open = rounds === 0 ? null : leftOpen(review, ran);
@@ -6882,7 +6942,8 @@ async function reviewFeature(
 	// the Verifier's result for each acceptance criterion, when it ran; they join the Review as the Proof results do
 	verified: readonly VerifierResult[] = [],
 	// the check that passed on the commit under review, for the Spec axis alone
-	check: GreenCheck | null = null
+	check: GreenCheck | null = null,
+	since: Scopes = {}
 ): Promise<Review | null | { readonly paused: Pause }> {
 	const before = await tree.head();
 	const review = (axis: ReviewAxis) =>
@@ -6904,7 +6965,8 @@ async function reviewFeature(
 			proofs,
 			// Standards judges the code against the rules, never what the app looks like
 			...(axis === 'spec' && evidence !== undefined ? { evidence } : {}),
-			...(axis === 'spec' && check !== null ? { check } : {})
+			...(axis === 'spec' && check !== null ? { check } : {}),
+			...(since[axis] === undefined ? {} : { since: since[axis] })
 		});
 	const [standards, spec] = await Promise.all([review('standards'), review('spec')]);
 	if (standards.kind === 'paused') return { paused: standards.pause };
@@ -6933,6 +6995,7 @@ async function reviewAxis(o: {
 	readonly proofs: readonly ProofResult[];
 	readonly check?: GreenCheck;
 	readonly evidence?: ReviewEvidence;
+	readonly since?: RoundScope;
 }): Promise<AxisReview | { readonly kind: 'paused'; readonly pause: Pause }> {
 	const {
 		deps,
@@ -6949,8 +7012,11 @@ async function reviewAxis(o: {
 		axis
 	} = o;
 	const name = AXIS_NAMES[axis];
-	// each issue the axis found, tagged with the axis
-	const issuesOf = (review: Review) => review.issues.map((i) => ({ ...i, axis }));
+	// each issue the axis found, tagged with the axis, and on a scoped Review those Nightjar makes of the criteria it calls not met
+	const issuesOf = (review: Review) =>
+		[...review.issues, ...(o.since === undefined ? [] : unmetIssues(review.criteria ?? []))].map(
+			(i) => ({ ...i, axis })
+		);
 	const { answer: got, sessionId } = await runSession<ReviewOutcome>(runnerOf(deps, setup, tree), {
 		name: `${hash(feature.id)}: ${name} axis`,
 		start: {
@@ -6988,6 +7054,7 @@ async function reviewAxis(o: {
 				...(axis === 'spec' && o.proofs.length > 0 ? { proofs: o.proofs } : {}),
 				...(o.check === undefined ? {} : { check: o.check }),
 				...(o.evidence === undefined ? {} : { evidence: o.evidence }),
+				...(o.since === undefined ? {} : { since: o.since }),
 				...(minutes === undefined ? {} : { minutes }),
 				budgetUsd
 			}),
@@ -6998,7 +7065,7 @@ async function reviewAxis(o: {
 				// no Session ran, so the ledger has no line
 				case 'skipped':
 					return null;
-				// Nightjar's verdict on the axis, whatever the Coding agent's answer says: approve exactly when it found no issue
+				// Nightjar's verdict on the axis, whatever the Coding agent's answer says: approve exactly when no issue of it holds the Review back
 				case 'reviewed':
 					return { outcome: verdictOf(issuesOf(answer.review)), end: 'done' };
 				// a stopped review is one that did not finish: the run is past its last Ticket
@@ -7035,11 +7102,29 @@ async function reviewAxis(o: {
 			const issues = issuesOf(got.review);
 			// Nightjar's verdict, as the ledger line has it
 			const verdict = verdictOf(issues);
-			note({ kind: 'review', axis, verdict, summary, issues, session: sessionId });
+			const advisory = (got.review.advisory ?? []).map((i) => ({ ...i, axis }));
+			// only a scoped Review has prior issues, so their presence says it was one
+			const scoped =
+				o.since === undefined
+					? {}
+					: { prior: (got.review.prior ?? []).map((i) => ({ ...i, axis })) };
+			const also = advisory.length === 0 ? {} : { advisory };
+			note({
+				kind: 'review',
+				axis,
+				verdict,
+				summary,
+				issues,
+				...scoped,
+				...also,
+				session: sessionId
+			});
 			return {
 				kind: 'reviewed',
 				summary,
 				issues,
+				...scoped,
+				...also,
 				...(got.review.criteria === undefined ? {} : { criteria: got.review.criteria })
 			};
 		}
@@ -7424,6 +7509,22 @@ type ReviewLeftOpen =
 	| { readonly kind: 'exhausted'; readonly rounds: number }
 	// every issue the last Review left is a person's, which no round is given; `rounds` ran before it
 	| { readonly kind: 'person'; readonly rounds: number; readonly issues: number };
+
+// What scopes each axis of a Review to the Review round before it.
+type Scopes = Readonly<Partial<Record<ReviewAxis, RoundScope>>>;
+
+// The axes a Review did not read, so the Review after a round has nothing of theirs to check and reads the whole branch.
+const unread = (review: Review | null): readonly ReviewAxis[] =>
+	REVIEW_AXES.filter((a) => review?.axes !== undefined && review.axes[a].kind !== 'reviewed');
+
+// The Advisory issues of the build once `review` read the branch: the ones noticed before and its own, each once, less any it now holds against the branch.
+function noticedAfter(before: readonly ReviewIssue[], review: Review): ReviewIssue[] {
+	const all = [...before, ...(review.advisory ?? [])];
+	return all.filter(
+		(a, n) =>
+			all.findIndex((b) => sameIssue(a, b)) === n && !review.issues.some((i) => sameIssue(a, i))
+	);
+}
 
 // What the build's last Review leaves a person, once no round is to run: its issues, unless it found none or did not finish. `ran` is how many rounds ran.
 function leftOpen(review: Review | null, ran: number): ReviewLeftOpen | null {
