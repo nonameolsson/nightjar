@@ -26,11 +26,28 @@ const withOld = (inner = OLD_NOTICE) =>
 	`Nightjar built all of #1 One.\n\n${section(inner)}\n\n## Built\n\n- #2 Two`;
 
 describe('the Conflicts section', () => {
-	it('adds a block after the first paragraph under a plain heading: the round, how it ended, what it cost, its summary and the files it resolved', () => {
-		const got = withConflictFix(BODY, fix(1));
+	const RECORD = section(
+		'## Conflicts\n\n### Conflict fix 1: fixed, $1.50\n\nKept both sides.\n\nResolved files:\n\n- `src/a.ts`\n- `src/b.ts`'
+	);
+
+	it('adds a block to a body written before the folds, before its cost, under a plain heading: the round, how it ended, what it cost, its summary and the files it resolved', () => {
+		expect(withConflictFix(BODY, fix(1))).toBe(`${BODY}\n\n${RECORD}`);
+		const cost = '<!-- nightjar-cost -->\n<details>\n<summary>Cost: $1.00</summary>\n\n</details>';
+		expect(withConflictFix(`${BODY}\n\n${cost}`, fix(1))).toBe(`${BODY}\n\n${RECORD}\n\n${cost}`);
+	});
+
+	it('adds to the section an earlier version put above Your move, and moves it below', () => {
+		const block = '### Conflict fix 1: gave up, $1.50\n\nIt gave up.';
+		const old = `Ended.\n\n${section(`## Conflicts\n\n${block}`)}\n\n> **Your move**\n>\n> - Look.\n\n## Cost\n\n$1.00`;
+		const got = withConflictFix(old, fix(2, { files: [] }));
 		expect(got).toBe(
-			`Nightjar built all of #1 One.\n\n${section('## Conflicts\n\n### Conflict fix 1: fixed, $1.50\n\nKept both sides.\n\nResolved files:\n\n- `src/a.ts`\n- `src/b.ts`')}\n\n## Built\n\n- #2 Two`
+			`Ended.\n\n> **Your move**\n>\n> - Look.\n\n${section(`## Conflicts\n\n${block}\n\n### Conflict fix 2: fixed, $1.50\n\nKept both sides.`)}\n\n## Cost\n\n$1.00`
 		);
+	});
+
+	it('finds the section of a body a person saved with CRLF line ends', () => {
+		const saved = withConflictFix(BODY, fix(1)).replaceAll('\n', '\r\n');
+		expect(withConflictFix(saved, fix(2)).match(/## Conflicts/g)).toHaveLength(1);
 	});
 
 	it('never says whether the draft conflicts, whichever way the fix ended', () => {
@@ -113,12 +130,11 @@ describe('a body that still holds the notice an earlier version wrote', () => {
 		expect(withoutConflictsNotice(BODY)).toBe(BODY);
 	});
 
-	it('loses the notice and keeps its Conflict fix blocks, under the plain heading', () => {
+	it('loses the notice and keeps its Conflict fix blocks, under the plain heading and no longer first', () => {
 		const block = '### Conflict fix 1: gave up, $1.50\n\nIt gave up.';
 		const got = withoutConflictsNotice(withOld(`${OLD_NOTICE}\n\n${block}`));
-		expect(got).toBe(
-			`Nightjar built all of #1 One.\n\n${section(`## Conflicts\n\n${block}`)}\n\n## Built\n\n- #2 Two`
-		);
+		expect(got).toBe(`${BODY}\n\n${section(`## Conflicts\n\n${block}`)}`);
+		expect(withoutConflictsNotice(got)).toBe(got);
 	});
 
 	it('loses the notice when a Conflict fix adds its block, the earlier blocks staying', () => {

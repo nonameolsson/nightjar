@@ -19,7 +19,7 @@ The Verifier is off by default. Add both of these to `factory.json`:
 
 ## What the draft shows
 
-The Review section lists each criterion with its spec and its result:
+The Review fold lists each criterion with its spec and its result:
 
 ```markdown
 - [x] #2 it escapes (src/escape.ts:3) [Verifier, spec `verify/escape.spec.ts`: met]

@@ -430,7 +430,7 @@ describe('the Logbook file', () => {
 		expect(fileLogbook(root).read('1')).toEqual([untitled, titled]);
 	});
 
-	it("keeps a Review's prior and Advisory issues, and reads a Review logged before them as it was", () => {
+	it("keeps a Review's prior and Advisory issues and what it said changed, and reads a Review logged before them as it was", () => {
 		const root = join(dir, 'app');
 		const logbook = fileLogbook(root);
 		const older = {
@@ -446,7 +446,8 @@ describe('the Logbook file', () => {
 		const scoped = {
 			...older,
 			prior: [{ ...issue, outcome: 'fixed' as const }],
-			advisory: [{ ...issue, problem: 'A typo.' }]
+			advisory: [{ ...issue, problem: 'A typo.' }],
+			whatChanged: 'Marks were escaped twice. Now they are escaped once.'
 		};
 		logbook.write(older);
 		logbook.write(scoped);

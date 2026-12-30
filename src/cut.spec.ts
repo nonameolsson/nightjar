@@ -24,7 +24,7 @@ describe('the note of a cut Session', () => {
 		expect(readCut(cutText(cut))).toEqual(cut);
 	});
 
-	it('keeps a Review round’s Advisory issues and the axes the Review after it reads whole', () => {
+	it('keeps a Review round’s Advisory issues, the axes the Review after it reads whole and what the last one said changed', () => {
 		const round: Cut = {
 			...cut,
 			work: 'reviewRound',
@@ -34,7 +34,8 @@ describe('the note of a cut Session', () => {
 				issues: [{ file: 'b.ts', problem: 'Twice.', fix: 'agent', why: 'One copy is left.' }],
 				declined: [],
 				advisory: [{ file: 'a.ts', problem: 'A typo.', fix: 'agent', axis: 'spec' }],
-				whole: ['standards']
+				whole: ['standards'],
+				whatChanged: 'Marks are escaped once.'
 			}
 		};
 		expect(readCut(cutText(round))).toEqual(round);

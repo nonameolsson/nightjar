@@ -78,7 +78,7 @@ A stop leaves by one of three ways: a hand-back with a Cause (`src/cause.ts`), a
 - `src/status-note.ts` words the one Status note, edited in place, and the comments that call for a person. ADR 0012.
 - `src/step-ticks.ts` writes the note's step list and ticks it, for the build, `--watch` and the page, and says which steps still hold a Go, which `src/build.ts` then hands back. `src/step-words.ts` names each step, on the page and in the note. ADR 0066.
 - `src/next-step.ts` words what to do next, in the repo's own Signal names. `src/blocking-words.ts` does it for a wait on another Feature.
-- `src/pull-opening.ts` writes the Your move box and the summary, after the line from `src/ended-line.ts`. The body records the build, and never says the Feature's present state. ADR 0049.
+- `src/pull-opening.ts` writes the Your move box, after the line from `src/ended-line.ts`. `src/draft-folds.ts` writes the Tests, Review and Build folds the body ends with, and is where a revisit pass adds its record. The body records the build, and never says the Feature's present state. ADR 0049.
 - `src/review-section.ts`, `src/conflicts-section.ts`, `src/pull-checks-section.ts` and `src/check-sections.ts` are its sections. The last lists flaky tests and Base failures, which a revisit pass's fix adds to. `src/references-block.ts` holds the Ticket references.
 - `src/review-threads.ts` posts the Review with its Choices, and reads a person's pick back. ADR 0020.
 - `src/footer.ts` ends every comment. It is how Nightjar tells its own words from a person's, so nothing may post without it.

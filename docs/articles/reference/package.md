@@ -1579,6 +1579,8 @@ interface Review {
 	readonly axes?: Readonly<Record<ReviewAxis, AxisReview>>;
 	// the Spec axis's answer to each acceptance criterion, in the Tickets' order; left out of a Review that gave none
 	readonly criteria?: readonly ReviewCriterion[];
+	// what the whole branch changes, in the Spec axis's words, for the draft's What changed; no part of the verdict, and left out of a Review that did not say
+	readonly whatChanged?: string;
 	// the Verifier's results for criteria the Spec axis did not list, as each Ticket words them; left out when there are none
 	readonly unlisted?: readonly VerifierResult[];
 }

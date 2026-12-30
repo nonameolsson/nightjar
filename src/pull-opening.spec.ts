@@ -1,16 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { foldOf } from './draft-folds.js';
 import { termLink } from './footer.js';
-import {
-	issuesLeft,
-	summary,
-	withYourMove,
-	YOUR_MOVE,
-	yourMove,
-	type LeftToAPerson,
-	type SummaryFacts
-} from './pull-opening.js';
-import { reviewSection } from './review-section.js';
+import { boxAsks, withYourMove, YOUR_MOVE, yourMove, type LeftToAPerson } from './pull-opening.js';
+import { OPEN_ISSUES, reviewSection } from './review-section.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import type { Tripwire } from './tripwires.js';
 
@@ -82,8 +75,8 @@ describe('Your move', () => {
 				'> [!IMPORTANT]',
 				'> **Your move**',
 				'>',
-				`> - **${termLink('Tripwire')}**: the branch changed \`package.json\`, and no Ticket names it; keep it or undo it ([Tripwires](#tripwires)).`,
-				'> - **Tripwire**: `src/a.spec.ts:4` added `.skip(`, and no Ticket names the file; keep it or undo it ([Tripwires](#tripwires)).',
+				`> - **${termLink('Tripwire')}**: the branch changed \`package.json\`, and no Ticket names it; keep it or undo it ([Tripwires](#tripwires) in the Build fold).`,
+				'> - **Tripwire**: 1 added line in `src/a.spec.ts` tripped (`.skip(`), and no Ticket names the file; keep it or undo it ([Tripwires](#tripwires) in the Build fold).',
 				`> - Pick a ${termLink('Choice')} (A, B or C) for \`src/cache.ts:3\` in [its thread](https://code.example/pull/1#r1); the Review recommends **A**: Keep it.`,
 				"> - Settle the Review's issue on the pull request in [the posted review](https://code.example/pull/1#review-1).",
 				'>',
@@ -92,26 +85,104 @@ describe('Your move', () => {
 		);
 	});
 
-	it('links an issue to the body’s Review section before the Review is posted', () => {
+	it('links an issue to the body’s section of the issues still open before the Review is posted', () => {
 		const [line] = linesOf(
 			yourMove({
 				...NOTHING,
 				issues: [{ issue: { file: 'a.ts', problem: 'Which?', fix: 'person' } }]
 			})
 		);
-		expect(line).toBe("> - Settle the Review's issue on `a.ts` in [Review](#review).");
+		expect(line).toBe(
+			"> - Settle the Review's issue on `a.ts` in [Review issues still open](#review-issues-still-open)."
+		);
 	});
 
-	it('counts what the Workflow’s Steps left in one line, linked to its section', () => {
-		const line = (workflow: string, left: number) =>
-			linesOf(yourMove({ ...NOTHING, steps: { workflow, left } }));
-		const words = `the ${termLink('Workflow')}'s ${termLink('Step', 'Steps')} left for you`;
-		expect(line('release', 1)).toEqual([
-			`> - Look at 1 item ${words} ([Workflow \`release\`](#workflow-release)).`
+	const tripped = (file: string, line: number, pattern = '.skip('): Tripwire => ({
+		kind: 'pattern',
+		file,
+		content: 'b2',
+		line,
+		text: `${pattern})`,
+		pattern
+	});
+
+	it('says one line for each file the Tripwires are in, with how many added lines tripped, which patterns, and whether the branch changed it', () => {
+		const found: Tripwire[] = [
+			{ kind: 'path', file: 'package.json', content: 'a1', guard: 'check' },
+			{ kind: 'path', file: 'src/guarded.ts', content: 'c3', guard: 'repo' },
+			tripped('src/guarded.ts', 2, 'eslint-disable'),
+			tripped('src/a.spec.ts', 4),
+			tripped('src/a.spec.ts', 9),
+			tripped('src/a.spec.ts', 12, '.only(')
+		];
+		const where = 'keep it or undo it ([Tripwires](#tripwires) in the Build fold).';
+		expect(linesOf(yourMove({ ...NOTHING, tripwires: found }))).toEqual([
+			`> - **${termLink('Tripwire')}**: the branch changed \`package.json\`, and no Ticket names it; ${where}`,
+			`> - **Tripwire**: the branch changed \`src/guarded.ts\`, where 1 added line tripped (\`eslint-disable\`), and no Ticket names it; ${where}`,
+			`> - **Tripwire**: 3 added lines in \`src/a.spec.ts\` tripped (\`.skip(\` and \`.only(\`), and no Ticket names the file; ${where}`
 		]);
-		expect(line('ui_polish', 3)).toEqual([
-			`> - Look at 3 items ${words} ([Workflow \`ui_polish\`](#workflow-ui_polish)).`
+	});
+
+	const stepLines = (...items: string[]) =>
+		linesOf(yourMove({ ...NOTHING, steps: { workflow: 'ui_polish', items } }));
+	const WHERE = '([Workflow `ui_polish`](#workflow-ui_polish) in the Build fold).';
+
+	it('says one line for each item the Workflow’s Steps left, each with its own sentence', () => {
+		expect(stepLines('Pick a tone for `a.ts`.', 'Check the empty\n  state.')).toEqual([
+			`> - Pick a tone for \`a.ts\` ${WHERE}`,
+			`> - Check the empty state ${WHERE}`
 		]);
+		expect(yourMove({ ...NOTHING, steps: { workflow: 'ui_polish', items: [] } })).toBeNull();
+	});
+
+	it('shows the first sentence of a Step’s item over 160 characters, and cuts a longer first sentence at a word', () => {
+		const first = 'Pick a tone for the empty state in `src/a.ts`, e.g. the plain one.';
+		expect(stepLines(`${first} ${'The other reads as a joke. '.repeat(5)}`)).toEqual([
+			`> - ${first.slice(0, -1)} ${WHERE}`
+		]);
+		const long = `Pick ${'a much longer word '.repeat(12)}here.`;
+		const [line = ''] = stepLines(long);
+		const said = line.slice('> - '.length, line.indexOf(` ${WHERE}`));
+		expect(said.length).toBeLessThanOrEqual(160);
+		expect(said.endsWith('…')).toBe(true);
+		expect(long.startsWith(`${said.slice(0, -1)} `)).toBe(true);
+		// code the cut goes through is closed, and a word with no space is cut where it must be
+		expect(stepLines(`Run \`${'x y '.repeat(60)}\`.`)[0]).toContain('`…');
+		expect(stepLines('x'.repeat(200))[0]).toBe(`> - ${'x'.repeat(158)}… ${WHERE}`);
+		// 160 characters are shown whole
+		const whole = `${'ab '.repeat(53)}c`;
+		expect(whole).toHaveLength(160);
+		expect(stepLines(whole)).toEqual([`> - ${whole} ${WHERE}`]);
+	});
+
+	it('shows five lines and counts the rest, naming where each is, with Tripwires and the person’s issues first', () => {
+		const box =
+			yourMove({
+				...NOTHING,
+				handBack: 'human',
+				tripwires: [tripped('a.spec.ts', 1), tripped('b.spec.ts', 1)],
+				issues: [{ issue: { file: 'c.ts', problem: 'Which?', fix: 'person' } }],
+				steps: { workflow: 'release', items: ['One.', 'Two.', 'Three.'] },
+				onBase: 1,
+				waiting: ['#4']
+			}) ?? '';
+		const lines = linesOf(box);
+		expect(lines).toHaveLength(6);
+		expect(lines[0]).toContain('`a.spec.ts`');
+		expect(lines[1]).toContain('`b.spec.ts`');
+		expect(lines[2]).toContain('`c.ts`');
+		expect(lines[3]).toContain('> - One (');
+		expect(lines[4]).toContain('> - Two (');
+		expect(lines[5]).toMatch(
+			/^> - and 3 more, under Build and \[Waiting\]\(#waiting\) below\. <!-- nightjar-more: .* -->$/
+		);
+		expect(box.split('\n').at(-1)).toMatch(/^> Then hand it back: /);
+	});
+
+	it('writes no count line for five lines', () => {
+		const items = ['One.', 'Two.', 'Three.', 'Four.', 'Five.'];
+		expect(stepLines(...items)).toHaveLength(5);
+		expect(stepLines(...items).join('\n')).not.toContain('more');
 	});
 
 	it('names what stopped the build: a red check, one that could not run, Base failures, waiting Tickets, a note and a pause, each with its section', () => {
@@ -133,10 +204,10 @@ describe('Your move', () => {
 				})
 			)
 		).toEqual([
-			'> - 2 tests failed on the base commit too; fix them on the base branch ([Red on the base too](#red-on-the-base-too)).',
+			'> - 2 tests failed on the base commit too; fix them on the base branch ([Red on the base too](#red-on-the-base-too) in the Build fold).',
 			`> - 2 ${termLink('Ticket', 'Tickets')} waited: #4 and #5; see what each waits on ([Waiting](#waiting)).`,
 			'> - Read the note the Workflow `exploration` wrote under `docs/research/` ([A note, not code](#a-note-not-code)).',
-			'> - The run paused because the usage limit was reached ([Paused](#paused)).'
+			'> - The run paused because the usage limit was reached ([Paused](#paused) in the Build fold).'
 		]);
 		// more waiting Tickets than a line names are counted
 		expect(linesOf(yourMove({ ...NOTHING, waiting: ['#4', '#5', '#6', '#7'] }))).toEqual([
@@ -156,8 +227,8 @@ describe('Your move', () => {
 				})
 			)
 		).toEqual([
-			`> - The Review still asked for 2 changes after its ${termLink('Review round', 'Review rounds')}; make them on the branch, or give the Go again ([Review](#review)).`,
-			'> - Check by hand that #2 meets “The page loads fast”: the Review could not verify it ([Review](#review)).'
+			`> - The Review still asked for 2 changes after its ${termLink('Review round', 'Review rounds')}; make them on the branch, or give the Go again ([Review issues still open](#review-issues-still-open)).`,
+			'> - Check by hand that #2 meets “The page loads fast”: the Review could not verify it ([Review](#review) in the Review fold).'
 		]);
 	});
 
@@ -190,7 +261,7 @@ describe('Your move said anew by a pass after the build', () => {
 	const ENDED = "Nightjar's build ended at `abc1234`: 1 Tripwire held it.";
 	const REST = '**#1 One escape**\n\n## Tripwires';
 
-	it('keeps the build’s lines, adds the pass’s, and hands back needs a person, the Signal the pass puts on', () => {
+	it('puts the pass’s lines ahead of the build’s, and hands back needs a person, the Signal the pass puts on', () => {
 		const built = yourMove({ ...NOTHING, handBack: 'needsInfo', waiting: ['#3'] }) ?? 'no box';
 		const body = withYourMove(
 			`${ENDED}\n\n${built}\n\n${REST}`,
@@ -199,15 +270,15 @@ describe('Your move said anew by a pass after the build', () => {
 		);
 		const box = linesOf(body);
 		expect(box).toHaveLength(2);
-		expect(box[0]).toContain('waited: #3');
-		expect(box[1]).toContain('`package.json`');
+		expect(box[0]).toContain('`package.json`');
+		expect(box[1]).toContain('waited: #3');
 		expect(body).toContain(
 			`> Then hand it back: on #1, remove \`ready-for-human\` and add \`factory-go\` (${termLink('Go', 'the Go')}).`
 		);
 		expect(body).not.toContain('remove `needs-info`');
 		expect(body.startsWith(`${ENDED}\n\n> [!IMPORTANT]\n> **Your move**`)).toBe(true);
 		expect(body.endsWith(`\n\n${REST}`)).toBe(true);
-		// the build's line linked Ticket, the pass's links Tripwire: each term once
+		// the pass's line links Tripwire, the build's linked Ticket: each term once
 		expect(body.match(/#term-ticket\)/g)).toHaveLength(1);
 		expect(body.match(/#term-tripwire\)/g)).toHaveLength(1);
 	});
@@ -222,9 +293,85 @@ describe('Your move said anew by a pass after the build', () => {
 		const again = withYourMove(azure, { kind: 'conflicts', base: 'main', section: true }, o);
 		expect(again.match(/\*\*Your move\*\*/g)).toHaveLength(1);
 		expect(linesOf(again)).toHaveLength(2);
-		expect(linesOf(again)[1]).toBe(
+		expect(linesOf(again)[0]).toBe(
 			'> - Merge `main` into the branch and resolve the conflicts, or review the pull request yourself ([Conflicts](#conflicts)).'
 		);
+	});
+
+	const FULL = `${ENDED}\n\n${yourMove({ ...NOTHING, steps: { workflow: 'release', items: ['One.', 'Two.', 'Three.', 'Four.', 'Five.'] } }) ?? ''}\n\n${REST}`;
+	const counted = (body: string) =>
+		/^> - (and \d+ more, .*) <!--/m.exec(body)?.[1] ?? 'no count line';
+
+	it('puts what it left first in a full box, and counts the line it pushes out', () => {
+		const once = withYourMove(FULL, { kind: 'conflicts', base: 'main', section: false }, o);
+		expect(linesOf(once)).toHaveLength(6);
+		expect(linesOf(once)[0]).toContain('Merge `main` into the branch');
+		expect(linesOf(once)[4]).toContain('> - Four (');
+		expect(counted(once)).toBe('and 1 more, under Build below.');
+		const twice = withYourMove(once, { kind: 'pullChecks' }, o);
+		expect(linesOf(twice)).toHaveLength(6);
+		expect(linesOf(twice)[0]).toContain('Pull checks');
+		expect(linesOf(twice)[1]).toContain('Merge `main`');
+		expect(counted(twice)).toBe('and 2 more, under Build below.');
+	});
+
+	it('does not add an item twice, whether the box shows it or counts it', () => {
+		const files = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((f): Tripwire => ({
+			kind: 'path',
+			file: `${f}.json`,
+			content: 'x',
+			guard: 'repo'
+		}));
+		const built = `${ENDED}\n\n${yourMove({ ...NOTHING, tripwires: files }) ?? ''}\n\n${REST}`;
+		expect(counted(built)).toBe('and 2 more, under Build below.');
+		// g.json was counted, and b.json was in view: both move to the front, once
+		const again = withYourMove(
+			built,
+			{ kind: 'tripwires', tripwires: [files[1], files[6]].flatMap((t) => (t ? [t] : [])) },
+			o
+		);
+		expect(linesOf(again).slice(0, 3).join('\n')).toMatch(
+			/`b\.json`.*\n.*`g\.json`.*\n.*`a\.json`/
+		);
+		expect(linesOf(again)).toHaveLength(6);
+		expect(counted(again)).toBe('and 2 more, under Build below.');
+		// a pass that says the same thing again leaves the box as it is
+		expect(
+			withYourMove(
+				again,
+				{ kind: 'tripwires', tripwires: [files[1], files[6]].flatMap((t) => (t ? [t] : [])) },
+				o
+			)
+		).toBe(again);
+		const asks = boxAsks(again);
+		expect(files.map((t) => asks(t.file))).not.toContain(false);
+		expect(asks('h.json')).toBe(false);
+	});
+
+	it('keeps the lines of a box written before this when it adds one', () => {
+		const old = [
+			ENDED,
+			'',
+			'> [!IMPORTANT]',
+			'> **Your move**',
+			'>',
+			'> - **Tripwire**: `src/a.spec.ts:4` added `.skip(`, and no Ticket names the file; keep it or undo it ([Tripwires](#tripwires)).',
+			'> - **Tripwire**: `src/a.spec.ts:9` added `.skip(`, and no Ticket names the file; keep it or undo it ([Tripwires](#tripwires)).',
+			'> - Look at 2 items the Workflow’s Steps left for you ([Workflow `release`](#workflow-release)).',
+			'>',
+			'> Then hand it back.',
+			'',
+			REST
+		].join('\n');
+		const got = linesOf(withYourMove(old, { kind: 'pullChecks' }, o));
+		expect(got[0]).toContain('Make the failing');
+		expect(got.slice(1)).toEqual(linesOf(old));
+	});
+
+	it('names the Build fold beside the link when the body has one', () => {
+		const fold = foldOf('build', 'Build: 1 Ticket, $3.00', ['## Built']) ?? 'no fold';
+		const body = withYourMove(`${ENDED}\n\n${fold}`, { kind: 'pullChecks' }, o);
+		expect(linesOf(body)[0]).toContain('([Pull checks](#pull-checks) in the Build fold).');
 	});
 
 	it('writes a line the box holds already once', () => {
@@ -233,115 +380,9 @@ describe('Your move said anew by a pass after the build', () => {
 	});
 });
 
-describe('the summary', () => {
-	const FACTS: SummaryFacts = {
-		feature: '#1',
-		title: 'One escape',
-		built: ['#2', '#3'],
-		waiting: 0,
-		head: '0123456789',
-		red: null,
-		onBase: 0,
-		reviews: 'off',
-		issuesLeft: 0,
-		spent: 3.95
-	};
-	const rowsOf = (text: string) => text.split('\n').filter((l) => /^\| [A-Z]/.test(l));
-
-	it('is the Feature’s title, then a table of Built, Check, Review and Cost', () => {
-		expect(summary(FACTS)).toBe(
-			[
-				'**#1 One escape**',
-				'',
-				'| | |',
-				'|---|---|',
-				'| Built | #2, #3, every Ticket |',
-				'| Check | Green at `0123456` |',
-				'| Review | Did not run |',
-				'| Cost | $3.95 |'
-			].join('\n')
-		);
-	});
-
-	it('counts the Reviews and rounds, the criteria met and the issues left to a person', () => {
-		const [, , review] = rowsOf(
-			summary({
-				...FACTS,
-				reviews: [
-					{ kind: 'review', review: { verdict: 'changes', summary: 'Two.', issues: [] } },
-					{ kind: 'round', round: 1, outcome: 'fixed', text: 'Fixed.', usd: 1 },
-					{
-						kind: 'review',
-						review: {
-							verdict: 'changes',
-							summary: 'One.',
-							issues: [
-								{ file: 'a.ts', problem: 'Which?', fix: 'person' },
-								{ file: 'b.ts', problem: 'Settled one.', fix: 'person' }
-							],
-							criteria: [
-								{ ticket: 2, criterion: 'a', status: 'met', evidence: '' },
-								{ ticket: 2, criterion: 'b', status: 'unverified', evidence: '' }
-							]
-						}
-					}
-				],
-				issuesLeft: 1
-			})
-		);
-		expect(review).toBe(
-			'| Review | Changes asked: 2 Reviews, 1 round. 1 of 2 criteria met. 1 issue left to a person. |'
-		);
-	});
-
-	it('counts as left to a person only the issues the Your move box hands one', () => {
-		const advisory = { ...NOTHING, issues: [], unfixed: 0 };
-		const handed = {
-			...NOTHING,
-			issues: [{ issue: { file: 'a.ts', problem: 'Which?', fix: 'person' as const } }],
-			unfixed: 2
-		};
-		expect(issuesLeft(advisory)).toBe(0);
-		expect(issuesLeft(handed)).toBe(3);
-		const reviews: SummaryFacts['reviews'] = [
-			{
-				kind: 'review',
-				review: {
-					verdict: 'changes',
-					summary: 'Two.',
-					issues: [
-						{ file: 'a.ts', problem: 'Rename it.', fix: 'agent' },
-						{ file: 'b.ts', problem: 'Split it.', fix: 'agent' }
-					]
-				}
-			}
-		];
-		// an advisory Review (no round to fix its agent's issues, and none handed to a person) leaves the row and the box saying nothing is left
-		const [, , row] = rowsOf(summary({ ...FACTS, reviews, issuesLeft: issuesLeft(advisory) }));
-		expect(row).toBe('| Review | Changes asked: 1 Review, 0 rounds. |');
-		expect(yourMove(advisory)).toBeNull();
-	});
-
-	it('names the Tickets left waiting, a red check and Base failures', () => {
-		const [built, check] = rowsOf(
-			summary({
-				...FACTS,
-				waiting: 2,
-				red: { ticket: '#3', commit: 'abcdef0123', broken: false }
-			})
-		);
-		expect(built).toBe('| Built | #2, #3; 2 Tickets waiting |');
-		expect(check).toBe('| Check | Red after #3, at `abcdef0` |');
-		const [, broken] = rowsOf(
-			summary({ ...FACTS, red: { ticket: '#3', commit: 'abcdef0123', broken: true } })
-		);
-		expect(broken).toBe('| Check | Could not run after #3, at `abcdef0` |');
-		const [, base] = rowsOf(summary({ ...FACTS, onBase: 1 }));
-		expect(base).toBe('| Check | Green at `0123456`, but for 1 test red on the base too |');
-	});
-
-	// the Article that explains the body names each part this module and the Review section write, by the words the body uses
-	it('is described in docs/articles/pull-request.md, with Your move and the folds', () => {
+describe('the body’s Article', () => {
+	// the Article that explains the body names each part Nightjar writes, by the words the body uses
+	it('describes Your move and the folds in docs/articles/pull-request.md, in the body’s order', () => {
 		const article = readFileSync('docs/articles/pull-request.md', 'utf8');
 		const read = article.split('\n## Read the body\n')[1]?.split('\n## ')[0] ?? '';
 		expect(read).not.toBe('');
@@ -349,22 +390,39 @@ describe('the summary', () => {
 		expect(YOUR_MOVE).toContain('**Your move**');
 		expect(read).toContain('**Your move**');
 		expect(read).toContain('\n### Your move\n');
-		// each row of the summary table, by its name
-		for (const row of rowsOf(summary(FACTS))) {
-			const name = /^\| (\w+) \|/.exec(row)?.[1] ?? '';
-			expect(read, name).toContain(`**${name}**`);
-		}
-		expect(read).toContain('**Check these choices**');
-		// the Review's fold, by the words its <summary> opens with, and the cost's
+		// the visible parts, then the folds
+		const parts = [
+			'**Your move**',
+			'**What changed**',
+			'**Check these choices**',
+			`**${OPEN_ISSUES}**`,
+			'**Tests**',
+			'**Review**',
+			'**Build**'
+		];
+		const list = read.slice(read.indexOf('\n1. '));
+		const at = parts.map((part) => list.indexOf(part));
+		expect(at).not.toContain(-1);
+		expect(at).toEqual([...at].sort((a, b) => a - b));
+		// the fold inside the Review's, by the words its <summary> opens with
 		const history = reviewSection([
 			{ kind: 'review', review: { verdict: 'changes', summary: 'One.', issues: [] } },
 			{ kind: 'round', round: 1, outcome: 'fixed', text: 'Fixed.', usd: 1 },
 			{ kind: 'review', review: { verdict: 'approve', summary: 'Two.', issues: [] } }
 		]);
 		const fold = /<summary>([A-Za-z ]+) \(/.exec(history)?.[1] ?? 'no fold';
-		expect(read).toContain(`folded under **${fold}**`);
-		expect(read).toContain('**Cost**, folded');
+		expect(read).toContain(`**${fold}**`);
 		// and what Azure Repos makes of them
 		expect(read).toContain('On Azure Repos');
+	});
+
+	it('says how the box groups and limits its lines', () => {
+		const article = readFileSync('docs/articles/pull-request.md', 'utf8');
+		const box = article.split('\n### Your move\n')[1]?.split('\n## ')[0] ?? '';
+		expect(box).toContain('one line for each file');
+		expect(box).toContain('one line for each item');
+		expect(box).toContain('five lines');
+		expect(box).toContain('160 characters');
+		expect(box).toContain('and 3 more');
 	});
 });

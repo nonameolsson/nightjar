@@ -35,6 +35,14 @@ Spec runs nothing itself. So Nightjar tells it when your check passed on the com
 
 </details>
 
+## What changed: the branch in a few sentences
+
+You open the draft and have not read the Tickets. What is this change for?
+
+Spec has just read the Feature and the whole change, so it writes that down: two or three plain sentences, on the problem and then on what is different now. The draft shows them under [**What changed**](../pull-request.md#what-changed). They change no verdict and make no issue.
+
+Each Review of a build writes them for the whole branch as it then stands. A later Review gets the last words, and corrects what a Review round changed. When its Spec axis does not finish, the draft keeps the last ones. The Logbook keeps each Review's words with that Review.
+
 ## Issues: whose fix is it?
 
 Each issue names its axis and who should fix it:
@@ -93,13 +101,13 @@ It answers each of those issues: **fixed** or **still there**. For one still the
 
 Spec says who fixes a `not met` criterion. One that needs your decision is a `person` issue, and no round gets it.
 
-An advisory issue is shown and nothing more. No round gets it, and the Feature does not wait on it. The draft's Review section lists it under **Also noticed**, and so does the Review on the Feature's page in [`nightjar ui`](../ui.md). Fix it or leave it.
+An advisory issue is shown and nothing more. No round gets it, and the Feature does not wait on it. The draft's Review fold lists it under **Also noticed**, and so does the Review on the Feature's page in [`nightjar ui`](../ui.md). Fix it or leave it.
 
 The first Review of a build reads the whole change. So does the first one after a [Feedback round](talk-back.md#a-feedback-round-nightjar-answers-you) or a new Go. No Review runs after a [Conflict fix](talk-back.md#a-conflict-fix-nightjar-merges-your-base-in), so the next build's first Review reads what it merged.
 
 ## When rounds run out
 
-The draft opens anyway. Its Review section lists every issue still open under **Still open**, and an issue on a line gets a **Review thread** there. The comment on the pull request carries the last Review, and the body lists each Review and round in order.
+The draft opens anyway. It lists every issue left in view, under **Review issues still open**, and an issue on a line gets a **Review thread** there. The comment on the pull request carries the last Review, and the body's Review fold lists each Review and round in order.
 
 If any issue is still open, the Feature gets [needs a person](signals-and-the-go.md#needs-info-and-needs-a-person-nightjar-hands-it-back) with the Cause **Review not satisfied** ([Every Cause](the-cause.md#five-families-what-kind-of-move)). A `person` issue goes straight there, with no round. An open issue also keeps the draft from being [Published](talk-back.md#publish-out-of-draft) on its own.
 
@@ -122,7 +130,7 @@ Under [`--watch`](../reference/cli.md#nightjar-build) or [`--once`](../reference
 
 Once a Feedback round has carried out your pick, the issue is **settled**. Every later Review is told your pick and your note, and does not raise the issue again, even in a build after a new Go.
 
-So you make a decision once. The draft's Review section lists the issue under **Settled**, with the Choice, who picked it and the commit that carried it out. Why it was built this way: [ADR 0020](../../adr/0020-a-persons-issue-offers-choices-and-a-pick-outlasts-the-build.md).
+So you make a decision once. The draft's Review fold lists the issue under **Settled**, with the Choice, who picked it and the commit that carried it out. Why it was built this way: [ADR 0020](../../adr/0020-a-persons-issue-offers-choices-and-a-pick-outlasts-the-build.md).
 
 ## One Review, start to finish
 
@@ -132,7 +140,7 @@ Nightjar built both Tickets of #42 in `acme/widgets`, a dark theme and its toggl
 | --- | --- | --- |
 | The toggle's colors are written out, where `CODING_STANDARDS.md` says use the theme's | Standards, `agent` | a Review round uses the theme's colors |
 | "The toggle remembers your choice after a reload" is `unverified`: no test reloads | Spec, `agent` | the same round adds the test |
-| Should new users start in dark or in light? A: follow the system setting. B: light. | Spec, `person` | the draft opens with it under Still open, and the Feature gets needs a person |
+| Should new users start in dark or in light? A: follow the system setting. B: light. | Spec, `person` | the draft opens with it under Review issues still open, and the Feature gets needs a person |
 
 The second Review finds nothing more for a Session. You reply `a` in the thread. The Feedback round makes the toggle follow the system setting, and the issue is settled. The next Review approves.
 

@@ -232,7 +232,7 @@ describe('evidenceSection', () => {
 
 	it('lists each page, then each viewport with its file or why it was not taken', () => {
 		expect(evidenceSection({ pages: [{ path: '/' }], shots, left: 0 })).toMatch(
-			/^## Evidence\n\n.+\n\n- `\/`\n {2}- desktop: `1-desktop\.png`\n {2}- phone: not taken: the browser exited with code 3$/
+			/^## Evidence\n\n.+\/docs\/running-app\/\)\)\.\n\n- `\/`\n {2}- desktop: `1-desktop\.png`\n {2}- phone: not taken: the browser exited with code 3$/
 		);
 	});
 

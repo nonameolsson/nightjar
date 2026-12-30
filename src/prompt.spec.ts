@@ -11,7 +11,9 @@ import {
 	PROOF_SCHEMA,
 	QUESTIONS_MARK,
 	REVIEW_SCHEMA,
+	SCOPED_SPEC_REVIEW_SCHEMA,
 	SIGNED_OUT_PROMPT,
+	SPEC_REVIEW_SCHEMA,
 	STEP_SCHEMA,
 	SURVEY_KINDS,
 	SURVEY_SCHEMA,
@@ -40,6 +42,7 @@ import {
 	readFeedbackAnswer,
 	readVerifierAnswer,
 	readReview,
+	readWhatChanged,
 	joinAxes,
 	SKIPPED_TEXT,
 	reviewRoundPrompt,
@@ -752,6 +755,31 @@ describe('readCriteria', () => {
 	});
 });
 
+describe('readWhatChanged', () => {
+	it('reads the words as one paragraph, and an answer without them as none', () => {
+		expect(readWhatChanged({ whatChanged: ' It was slow.\n\nIt is quick now. ' })).toBe(
+			'It was slow. It is quick now.'
+		);
+		for (const output of [{}, { whatChanged: ' ' }, { whatChanged: 3 }, null])
+			expect(readWhatChanged(output)).toBeUndefined();
+	});
+
+	it('is kept on the joined Review, and changes neither its verdict nor its issues', () => {
+		const clean = { kind: 'reviewed', summary: 's', issues: [] } as const;
+		const issue = { file: 'a.ts', problem: 'p', fix: 'agent' } as const;
+		for (const issues of [[], [issue]]) {
+			const plain = joinAxes({ standards: clean, spec: { ...clean, issues } });
+			const said = joinAxes({
+				standards: clean,
+				spec: { ...clean, issues, whatChanged: 'It is quick now.' }
+			});
+			expect(plain).not.toHaveProperty('whatChanged');
+			expect(said?.whatChanged).toBe('It is quick now.');
+			expect([said?.verdict, said?.issues]).toEqual([plain?.verdict, plain?.issues]);
+		}
+	});
+});
+
 describe('joinAxes criteria', () => {
 	const unmet = { ticket: 1, criterion: 'c', status: 'not met', evidence: 'a.ts:1' } as const;
 	const clean = { kind: 'reviewed', summary: 's', issues: [] } as const;
@@ -1353,6 +1381,45 @@ describe('specPrompt', () => {
 		expect(prompt).toContain('is the behaviour they ask for tested?');
 	});
 
+	it('asks what the whole branch changes, in an optional field of 400 characters on every Review', () => {
+		expect(specPrompt(feature, 'main', tickets)).toContain(
+			'Also say in "whatChanged" what the whole branch changes, for a person who opens the draft pull request and has not read the Feature or its Tickets: two or three plain sentences, 400 characters at most, first the problem, then what is different now.'
+		);
+		for (const schema of [SPEC_REVIEW_SCHEMA, SCOPED_SPEC_REVIEW_SCHEMA]) {
+			expect(schema.properties.whatChanged).toMatchObject({ type: 'string', maxLength: 400 });
+			expect(schema.required).not.toContain('whatChanged');
+		}
+		expect(REVIEW_SCHEMA.properties).not.toHaveProperty('whatChanged');
+	});
+
+	it('gives a later Review what the last one said changed, to correct for the whole branch, scoped to a round or not', () => {
+		const said = 'Marks were escaped twice. Now they are escaped once.';
+		const since = {
+			issues: [],
+			noticed: [],
+			from: 'aaa',
+			to: 'bbb',
+			diff: { text: '+once', truncated: false }
+		};
+		for (const scope of [since, undefined]) {
+			const prompt = specPrompt(
+				feature,
+				'main',
+				tickets,
+				[],
+				undefined,
+				[],
+				[],
+				undefined,
+				scope,
+				said
+			);
+			expect(prompt).toContain(`# What changed, as the last Review said it\n\n> ${said}\n\n`);
+			expect(prompt).toContain('for the whole branch as it now stands, not for the round alone');
+		}
+		expect(specPrompt(feature, 'main', tickets)).not.toContain('as the last Review said it');
+	});
+
 	it('carries no rules text', () => {
 		const prompt = specPrompt(feature, 'main', tickets);
 		expect(prompt).not.toContain('# Rules of this repo');
@@ -1556,6 +1623,15 @@ describe('the Tickets a Review round and a Step are given', () => {
 				expect(prompt).toContain('Nightjar lists each item of "left" in the pull request');
 			expect(until).toContain(
 				'When it holds, list there only what a person must decide or look at:\n\nthe list is empty'
+			);
+		});
+
+		it('asks for each item left as one sentence of at most 160 characters', () => {
+			expect(stepPrompt(stepShared)).toContain(
+				'Write each item as one sentence of at most 160 characters'
+			);
+			expect(STEP_SCHEMA.properties.left.description).toContain(
+				'one sentence of at most 160 characters'
 			);
 		});
 

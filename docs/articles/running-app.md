@@ -26,7 +26,7 @@ None of them loosens [the sandbox's fixed rules](learn/one-build.md#the-sandbox-
 
 ## Screenshots as Evidence: `capture`
 
-Add `capture`, and the draft gets an **Evidence** section with a screenshot of each page. The [Review](learn/the-review.md) checks them against the acceptance criteria.
+Add `capture`, and the draft's Build fold gets an **Evidence** section with a screenshot of each page. The [Review](learn/the-review.md) checks them against the acceptance criteria.
 
 ```json
 "ports": { "count": 1, "env": ["APP_PORT"] },

@@ -283,7 +283,9 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		issues: z.array(Issue),
 		// on a Review after a Review round: the last Review's issues, each fixed or still there, and its Advisory issues; left out of a Review of the whole branch, and of older entries
 		prior: z.array(Issue.extend({ outcome: z.enum(PRIOR_OUTCOMES) })).optional(),
-		advisory: z.array(Issue).optional()
+		advisory: z.array(Issue).optional(),
+		// what the Spec axis said the branch changes, for the draft's What changed; left out of one that did not say, of the Standards axis and of older entries
+		whatChanged: z.string().optional()
 	}),
 	// a Review round `round` of the build, in the Session of the entry: how it ended, `why` for one thrown away, paused or stopped, and the issues it `declined`, each with the round's reason (empty when it declined none, or ended before it said). The issues it fixed are not listed: one missing from the next Review was fixed.
 	z.object({

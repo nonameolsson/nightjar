@@ -53,6 +53,7 @@ import {
 	readCriteria,
 	readReview,
 	readReviewRoundAnswer,
+	readWhatChanged,
 	readStepAnswer,
 	readSurveyAnswer,
 	retroPrompt,
@@ -335,6 +336,8 @@ export interface ReviewRequest extends Work {
 	readonly evidence?: ReviewEvidence;
 	// on a Review that follows a Review round: the last Review's issues on this axis and the round's diff; left out of a Review of the whole branch
 	readonly since?: RoundScope;
+	// the Spec axis only: what the last Review that said it told of the branch's change, for this one to correct; left out when none did
+	readonly whatChanged?: string;
 }
 
 // The judge (docs/adr/0027): one reading Session that picks among two or more green Takes of a Ticket, in the worktree at the commit the Takes started from. It sees each Take only as its diff.
@@ -1269,11 +1272,16 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 					(output) => {
 						const review = readReview(output, req.since?.issues);
 						if (review === null) return null;
-						// only the Spec axis answers the acceptance criteria
+						// only the Spec axis answers the acceptance criteria and says what changed
 						const criteria = spec ? readCriteria(output, review.prior) : [];
+						const whatChanged = spec ? readWhatChanged(output) : undefined;
 						return {
 							kind: 'reviewed' as const,
-							review: criteria.length === 0 ? review : { ...review, criteria }
+							review: {
+								...review,
+								...(criteria.length === 0 ? {} : { criteria }),
+								...(whatChanged === undefined ? {} : { whatChanged })
+							}
 						};
 					}
 				);
@@ -1289,7 +1297,8 @@ export function codingAgent(setup: AgentSetup, session: Session): CodingAgent {
 						req.proofs,
 						req.settled,
 						req.check,
-						req.since
+						req.since,
+						req.whatChanged
 					),
 					true
 				);

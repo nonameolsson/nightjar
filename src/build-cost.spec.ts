@@ -143,4 +143,9 @@ describe('where a draft body’s cost starts', () => {
 		expect(costStart('Top.\n\n## Cost\n\n$1.00')).toBe(4);
 		expect(costStart('Top.')).toBe(-1);
 	});
+
+	it('is the last hidden line, as a check’s output above may quote a body', () => {
+		const body = `Top.\n\n${COST_MARK}\nquoted\n\n${COST_MARK}\n## Cost`;
+		expect(costStart(body)).toBe(body.lastIndexOf(`\n\n${COST_MARK}`));
+	});
 });

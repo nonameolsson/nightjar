@@ -171,9 +171,9 @@ export interface StepReport {
 	readonly left: readonly string[];
 }
 
-// The items the Steps left, as the pull request's Your move box counts them.
-export const leftBySteps = (reports: readonly StepReport[]): number =>
-	reports.reduce((n, r) => n + r.left.length, 0);
+// The items the Steps left, as the pull request's Your move box lists them.
+export const leftBySteps = (reports: readonly StepReport[]): string[] =>
+	reports.flatMap((r) => r.left);
 
 // The line of the pull request's Workflow section that names the model and effort the Workflow gave its Sessions, or null when it set neither.
 function gaveLine(gave: ModelEffort): string | null {

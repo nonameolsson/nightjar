@@ -95,13 +95,17 @@ A Ticket never says everything. Where it leaves a choice open, the Session picks
 
 A choice the Session should not make alone is a question instead, and the Ticket comes back to you.
 
-Nightjar keeps the Assumptions in the Ticket's commit message, and lists them in the draft pull request under **Check these choices**, by Ticket. Read them right after [Your move](../pull-request.md#your-move). They are where the agent guessed, so they are where it may have guessed wrong.
+Nightjar keeps the Assumptions in the Ticket's commit message, and lists them in the draft pull request under **Check these choices**, by Ticket. Read them right after [Your move](../pull-request.md#your-move) and [What changed](../pull-request.md#what-changed). They are where the agent guessed, so they are where it may have guessed wrong.
 
 ## The draft pull request
 
 After the last Ticket, the [Review](the-review.md) reads the whole change before the draft opens.
 
 Then Nightjar pushes the branch and opens one **draft pull request** on your Code host. The branch is named `factory/<id>-<title>`, which `factory.json`'s [`branchPrefix`](../reference/factory-json.md#branchprefix) changes. It holds one commit per Ticket.
+
+Its description opens with why the build ended and, for a green build, what the Review came to. Then comes [Your move](../pull-request.md#your-move), what is left for you, and [What changed](../pull-request.md#what-changed), in a few sentences. After those come the choices to check, and anything red, waiting or open.
+
+The records are in three folds at the end, **Tests**, **Review** and **Build**, and each title gives the result. What each part holds: [Read the body](../pull-request.md#read-the-body).
 
 The pull request stays a draft, unless you turn on `factory.json`'s [`publish`](../reference/factory-json.md#publish). Nightjar never merges it. You read it, and you merge it.
 

@@ -38,7 +38,7 @@ Give a Feature the Go, start Nightjar, and review the draft pull request it open
 
    ![The detail panel of a building Feature in nightjar ui, over the Board](https://nonameolsson.github.io/nightjar/pictures/drawer.png)
 
-4. **Review the [draft pull request](pull-request.md)** when it opens. Read its **Your move** box first, then **Check these choices**, where the agent guessed.
+4. **Review the [draft pull request](pull-request.md)** when it opens. Read its **Your move** box first, then **What changed**, then **Check these choices**, where the agent guessed.
 
 ## What Nightjar does
 

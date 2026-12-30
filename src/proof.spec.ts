@@ -11,8 +11,10 @@ import {
 	proofRun,
 	proofSection,
 	proofsOf,
+	provenFiles,
 	roundResults,
 	testsToProve,
+	unprovenSection,
 	verdictsOf,
 	withCriteria,
 	withReasons,
@@ -489,9 +491,10 @@ describe('proofSection', () => {
 		const results: ProofResult[] = [
 			{ ticket: '2', file: 'a.spec.ts', verdict: 'proven', criteria: ['It escapes quotes'] },
 			{ ticket: '2', file: 'b.spec.ts', verdict: 'not run', reason: NOT_RUN.setup },
-			{ ticket: '3', file: 'c.spec.ts', verdict: 'not proven' }
+			{ ticket: '3', file: 'c.spec.ts', verdict: 'not proven', reason: 'It only renames.' }
 		];
 		const section = proofSection(results, ref, titleOf);
+		expect(section).toContain('/docs/proof/)');
 		expect(section?.startsWith('## Proof\n\n')).toBe(true);
 		expect(section).toContain(
 			[
@@ -502,8 +505,38 @@ describe('proofSection', () => {
 				'',
 				'#3',
 				'',
-				'- `c.spec.ts`: not proven'
+				'- `c.spec.ts`: not proven: It only renames.'
 			].join('\n')
 		);
+	});
+
+	it('leaves a file not proven with no reason to the section a person sees, which holds nothing else', () => {
+		const bare: ProofResult = {
+			ticket: '2',
+			file: 'a.spec.ts',
+			verdict: 'not proven',
+			criteria: ['It escapes quotes']
+		};
+		const reasoned: ProofResult = { ...bare, file: 'b.spec.ts', reason: 'It only renames.' };
+		const seen = unprovenSection([bare, reasoned], ref, titleOf);
+		expect(seen).toMatch(/^## Tests not proven\n\n/);
+		expect(seen).toContain(
+			'#2 Share the function\n\n- `a.spec.ts`: not proven (shows: It escapes quotes)'
+		);
+		expect(seen).not.toContain('b.spec.ts');
+		expect(proofSection([bare, reasoned], ref, titleOf)).not.toContain('a.spec.ts');
+		expect(proofSection([bare], ref, titleOf)).toBeNull();
+		expect(unprovenSection([reasoned], ref, titleOf)).toBeNull();
+	});
+
+	it('counts a file two Tickets changed once', () => {
+		const file = { file: 'a.spec.ts', verdict: 'proven' } as const;
+		expect(
+			provenFiles([
+				{ ...file, ticket: '2' },
+				{ ...file, ticket: '3' },
+				{ ticket: '3', file: 'b.spec.ts', verdict: 'not run' }
+			])
+		).toEqual({ files: 2, proven: 1 });
 	});
 });

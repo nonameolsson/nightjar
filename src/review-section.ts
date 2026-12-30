@@ -1,4 +1,4 @@
-// The Review section of a pull request body: the last Review of the build, with its summary and criteria (the met ones folded), then what is still open, then the Advisory issues (`Also noticed`), then the issues a person settled by picking a Choice (the problem, the Choice, who picked it and the commit that acted on it). The rest of the history folds under `<details>`: each earlier Review and each Review round on one line, then each issue the rounds declined on one line with its reason. A Review on its axes shows Standards and Spec side by side, each with its summary or why it has none (its `summary`), and each issue still open names its axis.
+// What a pull request body says of the Review: the issues still open, in view, and the Review section, which its fold holds: the last Review of the build, with its summary and criteria (the met ones folded), then the Advisory issues (`Also noticed`), then the issues a person settled by picking a Choice (the problem, the Choice, who picked it and the commit that acted on it). The rest of the history folds under `<details>`: each earlier Review and each Review round on one line, then each issue the rounds declined on one line with its reason. A Review on its axes shows Standards and Spec side by side, each with its summary or why it has none (its `summary`), and each issue still open names its axis.
 import {
 	AXIS_NAMES,
 	axisIssueLine,
@@ -152,7 +152,7 @@ function historySection(
 	return `<details>\n<summary>Review history (${plural(reviews, 'Review')}, ${plural(rounds, 'round')})</summary>\n\n${parts.join('\n\n')}\n\n</details>`;
 }
 
-// The last Review's criteria: each one not met or not verified in view, as a person acts on it, then the met ones folded under how many they are, which the summary's Review row also counts; empty when the Review gave none.
+// The last Review's criteria: each one not met or not verified in view, as a person acts on it, then the met ones folded under how many they are, which the Review fold's title also counts; empty when the Review gave none.
 function criteriaList(review: Review): string {
 	const each = [
 		...(review.criteria ?? []).map((c) => ({ met: c.status === 'met', line: criterionLine(c) })),
@@ -192,6 +192,36 @@ function lastReviewBlock(review: Review | null, number: number, posted?: string)
 const unlistedLine = (r: VerifierResult): string =>
 	`- [${r.result === 'met' ? 'x' : ' '}] #${r.ticket} ${r.criterion} [Verifier, ${verifierText(r)}]`;
 
+// The heading of the issues the build leaves open.
+export const OPEN_ISSUES = 'Review issues still open';
+
+// The issues the build leaves open, which the body shows outside its folds, so no one approves past them; null when there are none. A settled issue is decided, so it is no longer open.
+export function openIssuesSection(
+	sessions: readonly ReviewSession[],
+	settled: readonly Settled[] = []
+): string | null {
+	const issues = stillOpen(sessions, settled);
+	if (issues.length === 0) return null;
+	return linkTerms(`## ${OPEN_ISSUES}\n\n${issues.map(axisIssueLine).join('\n')}`);
+}
+
+// The title of the Review's fold: the last Review's verdict, how many Reviews there were, and the criteria met of those the last one listed.
+export function reviewTitle(sessions: readonly ReviewSession[]): string {
+	const reviews = sessions.filter((s) => s.kind === 'review');
+	const review = reviews.at(-1)?.review ?? null;
+	const after = `after ${plural(reviews.length, 'Review')}`;
+	if (review === null) return `Review: not finished ${after}`;
+	const all = [
+		...(review.criteria ?? []).map((c) => c.status === 'met'),
+		...(review.unlisted ?? []).map((r) => r.result === 'met')
+	];
+	const met =
+		all.length === 0
+			? ''
+			: `, ${String(all.filter(Boolean).length)} of ${String(all.length)} criteria met`;
+	return `Review: ${review.verdict === 'approve' ? 'approved' : 'changes asked'} ${after}${met}`;
+}
+
 // `posted` is the link to the code review the Code host holds the last Review's issues in; the last Review's block then says how many issues it raised and links it. Without it the section is as a Code host without postReview shows it.
 export function reviewSection(
 	sessions: readonly ReviewSession[],
@@ -206,9 +236,6 @@ export function reviewSection(
 		const number = sessions.slice(0, lastReview + 1).filter((s) => s.kind === 'review').length;
 		blocks.push(lastReviewBlock(last.review, number, posted));
 	}
-	// a settled issue is decided, so it is no longer open
-	const issues = stillOpen(sessions, settled);
-	if (issues.length > 0) blocks.push(`### Still open\n\n${issues.map(axisIssueLine).join('\n')}`);
 	const noticed = alsoNoticed(sessions, settled);
 	if (noticed.length > 0) {
 		blocks.push(

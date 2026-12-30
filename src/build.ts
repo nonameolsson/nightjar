@@ -81,9 +81,11 @@ import {
 	proofRun,
 	proofSection,
 	proofsOf,
+	provenFiles,
 	roundResults,
 	testsByEntry,
 	testsToProve,
+	unprovenSection,
 	withCriteria,
 	withReasons,
 	type ProofResult,
@@ -148,7 +150,8 @@ import {
 	withConflictFix,
 	withoutConflictsNotice
 } from './conflicts-section.js';
-import { asClause, endedLine, withEndedLine } from './ended-line.js';
+import { buildTitle, builtSection, costPart, details, foldOf, testsTitle } from './draft-folds.js';
+import { asClause, cameTo, endedLine, withEndedLine } from './ended-line.js';
 import { RateLimit } from './rate-limit.js';
 import { SecretRefused, spotText, type SecretSpot } from './secret-refused.js';
 import { why } from './say.js';
@@ -198,8 +201,7 @@ import type { HandBackStep, HandedReview, SteppedTripwire } from './status-shape
 import { lastVerdicts } from './step-standing.js';
 import { NOTES_FOLDER } from './settings.js';
 import {
-	issuesLeft,
-	summary,
+	boxAsks,
 	withYourMove,
 	yourMove,
 	type HandBack,
@@ -277,9 +279,14 @@ import {
 	type Tried
 } from './session-runner.js';
 import { reviewRound } from './review-round.js';
-import { reviewSection, stillOpen, type ReviewSession } from './review-section.js';
+import {
+	openIssuesSection,
+	reviewSection,
+	reviewTitle,
+	stillOpen,
+	type ReviewSession
+} from './review-section.js';
 import { reviewText } from './review-threads.js';
-import { COST_MARK } from './build-cost.js';
 import {
 	sessionFactsOf,
 	type Fingerprint,
@@ -331,6 +338,7 @@ import {
 	type OpenBaseWorktree,
 	type OpenWorktree,
 	type TicketAssumptions,
+	type TicketSummary,
 	type TakeOf,
 	type TestShown,
 	type TicketTest,
@@ -348,6 +356,7 @@ import {
 	type Halt,
 	leftBySteps,
 	shownStep,
+	type StepReport,
 	type StepRound,
 	type WorkflowConfig,
 	type WorkflowRun,
@@ -2182,6 +2191,8 @@ class FeatureRun {
 	private unanswered: readonly Unanswered[] = [];
 	// the person's issues a person settled by picking a Choice, read from the pull request before the run's first Review: every Review is told them, and the pull request's Review section lists them
 	private settled: readonly Settled[] = [];
+	// what the last Review of the build that said it told of the branch's change: the next Review corrects it, and the pull request shows it
+	private whatChanged: string | undefined;
 	// the Feature's Workflow, which runs its own Steps
 	private steps: WorkflowRun | null = null;
 	// what the status file shows now, so a Ticket built can change its Tickets alone
@@ -4663,7 +4674,7 @@ class FeatureRun {
 							: feedbackHand !== null
 								? 'needsInfo'
 								: 'none';
-		const leftSteps = leftBySteps(this.steps?.reports(ids) ?? []);
+		const steps = this.steps?.reports(ids) ?? [];
 		const leftToAPerson: LeftToAPerson = {
 			feature: tracker.reference(id).text,
 			signals: this.setup.signals,
@@ -4673,10 +4684,7 @@ class FeatureRun {
 			// an agent's issue is a person's only once no Review round is left to fix it; a stopped build ran none
 			unfixed: handsReview && !stops ? unfixed : 0,
 			unverified,
-			steps:
-				leftSteps === 0 || this.steps === null
-					? null
-					: { workflow: this.steps.name, left: leftSteps },
+			steps: this.steps === null ? null : { workflow: this.steps.name, items: leftBySteps(steps) },
 			red:
 				red === null
 					? null
@@ -4690,13 +4698,20 @@ class FeatureRun {
 			note: noteName,
 			paused: paused?.why ?? null
 		};
+		// what the Review of a green build came to, for the ended line, unless the line already says what the Review left
+		const came =
+			whole && firstMove !== 'review' && lastReview?.kind === 'review'
+				? cameTo(lastReview.review)
+				: null;
 		// the box the body opens with; while there is one, a hand-back's comment and Status note point to it in one line
 		const box = yourMove(leftToAPerson);
 		const body = pullBody({
+			whatChanged: this.whatChanged ?? null,
+			summaries: await this.tree.summaries(),
 			assumptions,
 			unasked,
 			tripwires: tripped,
-			ended: endedLine(head, this.endedClause(handedIn('then'), paused?.why ?? null)),
+			ended: endedLine(head, this.endedClause(handedIn('then'), paused?.why ?? null, came)),
 			head,
 			move: box,
 			tracker,
@@ -4712,13 +4727,16 @@ class FeatureRun {
 			reviewSessions,
 			declined,
 			settled: this.settled,
-			issuesLeft: issuesLeft(leftToAPerson),
 			spent: this.costs.reduce((n, c) => n + c.usd, 0),
 			costs: this.costs,
 			titleOf: (id) => this.tickets.find((t) => t.id === id)?.title,
 			paused: paused?.why ?? null,
 			workflow,
-			feedback: rounds.rounds === 0 ? null : feedbackSection(rounds, this.unanswered),
+			steps,
+			feedback:
+				rounds.rounds === 0
+					? null
+					: { section: feedbackSection(rounds, this.unanswered), rounds: rounds.rounds },
 			note: this.workflow?.workflow.output === 'note' ? this.workflow.name : null,
 			tests: done.flatMap((t) => {
 				const test = this.tests.get(t.id);
@@ -5039,8 +5057,8 @@ class FeatureRun {
 		return new Date(now().getTime() + noResetWaitMs(limit, pauseMs)).toISOString();
 	}
 
-	// What the Status note says of a Feature built into a draft pull request; `then`, what the pull request body says of the build that ended there.
-	private builtSentence(tense: Tense = 'now'): string {
+	// What the Status note says of a Feature built into a draft pull request.
+	private builtSentence(): string {
 		// a run that answered feedback says what it answered, so the note never stays on the round's Building words
 		if (this.answered !== null) {
 			return feedbackAnsweredSentence({
@@ -5050,30 +5068,43 @@ class FeatureRun {
 				left: this.answered.left.length
 			});
 		}
+		const redOnBase = this.baseRed.size === 0 ? '' : ', and the check is red on the base too';
+		return `Nightjar built ${this.builtWhat()} into a draft pull request${redOnBase}.`;
+	}
+
+	// What the build made of the Feature: "2 of 3 Tickets", or a Lone issue.
+	private builtWhat(): string {
+		if (this.feature.lone === true) return 'this issue';
 		const total = this.tickets.length;
 		const builtHere = this.tickets.filter((t) => this.built.has(t.id)).length;
-		const what =
-			this.feature.lone === true
-				? 'this issue'
-				: `${String(builtHere)} of ${String(total)} Ticket${total === 1 ? '' : 's'}`;
-		if (tense === 'then') {
-			const onBase = this.baseRed.size === 0 ? '' : ' but for tests that fail on the base too';
-			return `it built ${what}, and the check passed${onBase}.`;
-		}
-		const redOnBase = this.baseRed.size === 0 ? '' : ', and the check is red on the base too';
-		return `Nightjar built ${what} into a draft pull request${redOnBase}.`;
+		return `${String(builtHere)} of ${String(total)} Ticket${total === 1 ? '' : 's'}`;
 	}
 
 	// Why the build ended, as the pull request body's first line says it after the commit (docs/adr/0049): in the past tense, so it stays true once the branch moves or the pull request merges. It follows the order `finish` chooses what the run ends in, as the Status note's headline does, and never says the Feature's state.
 	private endedClause(
 		// what hands the Feature to a person, in the past tense; null when nothing does
 		handedFor: string | null,
-		paused: string | null
+		paused: string | null,
+		// what the last Review of a green build came to (`cameTo`); null when there was none, or the reason itself says it
+		came: string | null
 	): string {
-		if (handedFor !== null) return this.said(handedFor);
-		if (this.feedbackHand !== null) return this.said(asClause(this.feedbackHand.ask.sentence));
-		if (paused !== null) return this.said(`it paused because ${clause(paused)}.`);
-		return this.said(this.builtSentence('then'));
+		const passed = `check passed${this.baseRed.size === 0 ? '' : ' but for tests that fail on the base too'}`;
+		// any reason but that the build ran to its end
+		const other =
+			handedFor ??
+			(this.feedbackHand !== null
+				? asClause(this.feedbackHand.ask.sentence)
+				: paused !== null
+					? `it paused because ${clause(paused)}.`
+					: this.answered !== null
+						? this.builtSentence()
+						: null);
+		if (other !== null)
+			return this.said(came === null ? other : `${other} The ${passed}, and ${came}.`);
+		const did = `it built ${this.builtWhat()}`;
+		return this.said(
+			came === null ? `${did}, and the ${passed}.` : `${did}, the ${passed}, and ${came}.`
+		);
 	}
 
 	// A paused run ends on the Go back, so a later run goes on from the branch, and the Status note saying Paused, until the run tries the Feature again when it does so on its own, and why. It notifies no one.
@@ -5152,7 +5183,7 @@ class FeatureRun {
 		// the Verifier's specs run before each Review, so a Review round's change is held to them again
 		const verified = await this.verify(done);
 		if (verified.kind === 'paused') return { paused: verified.pause };
-		return reviewFeature(
+		const got = await reviewFeature(
 			this.deps,
 			this.setup,
 			this.tree,
@@ -5168,8 +5199,12 @@ class FeatureRun {
 			proofs,
 			verified.results,
 			check,
-			since
+			since,
+			this.whatChanged
 		);
+		// a Review whose Spec axis did not finish, or did not say, leaves the last one's words
+		if (got !== null && 'verdict' in got) this.whatChanged = got.whatChanged ?? this.whatChanged;
+		return got;
 	}
 
 	// The scope of the Review after a round, on each axis but those in `whole`: the issues of the Review that asked for the round, how the round answered each, and what it changed from the commit `from` before it.
@@ -5321,6 +5356,7 @@ class FeatureRun {
 		const { deps } = this;
 		const rounds = this.setup.review?.fixRounds ?? DEFAULT_REVIEW_FIX_ROUNDS;
 		const from = cut?.review;
+		this.whatChanged = from?.whatChanged ?? this.whatChanged;
 		let declined: readonly Declined[] = from?.declined ?? [];
 		// the Review that asked for a cut or a carried round ran in a build before, so this run's list starts with the round
 		const asked = from?.issues ?? (carried.length > 0 ? [...carried] : undefined);
@@ -5389,7 +5425,8 @@ class FeatureRun {
 							issues: [...given.issues],
 							declined: [...given.declined],
 							...(noticed.length === 0 ? {} : { advisory: [...noticed] }),
-							...(whole.length === 0 ? {} : { whole: [...whole] })
+							...(whole.length === 0 ? {} : { whole: [...whole] }),
+							...(this.whatChanged === undefined ? {} : { whatChanged: this.whatChanged })
 						}
 					})
 			});
@@ -6229,7 +6266,7 @@ async function holdOnTripwires(
 			next: tripwireStep(setup.signals),
 			left: { kind: 'tripwires', tripwires: found }
 		},
-		withTripwires(body, found)
+		withTripwires(body, found, boxAsks(body))
 	);
 }
 
@@ -7009,7 +7046,9 @@ async function reviewFeature(
 	verified: readonly VerifierResult[] = [],
 	// the check that passed on the commit under review, for the Spec axis alone
 	check: GreenCheck | null = null,
-	since: Scopes = {}
+	since: Scopes = {},
+	// what the last Review said the branch changes, for the Spec axis alone to correct
+	whatChanged?: string
 ): Promise<Review | null | { readonly paused: Pause }> {
 	const before = await tree.head();
 	const review = (axis: ReviewAxis) =>
@@ -7032,6 +7071,7 @@ async function reviewFeature(
 			// Standards judges the code against the rules, never what the app looks like
 			...(axis === 'spec' && evidence !== undefined ? { evidence } : {}),
 			...(axis === 'spec' && check !== null ? { check } : {}),
+			...(axis === 'spec' && whatChanged !== undefined ? { whatChanged } : {}),
 			...(since[axis] === undefined ? {} : { since: since[axis] })
 		});
 	const [standards, spec] = await Promise.all([review('standards'), review('spec')]);
@@ -7062,6 +7102,7 @@ async function reviewAxis(o: {
 	readonly check?: GreenCheck;
 	readonly evidence?: ReviewEvidence;
 	readonly since?: RoundScope;
+	readonly whatChanged?: string;
 }): Promise<AxisReview | { readonly kind: 'paused'; readonly pause: Pause }> {
 	const {
 		deps,
@@ -7121,6 +7162,7 @@ async function reviewAxis(o: {
 				...(o.check === undefined ? {} : { check: o.check }),
 				...(o.evidence === undefined ? {} : { evidence: o.evidence }),
 				...(o.since === undefined ? {} : { since: o.since }),
+				...(o.whatChanged === undefined ? {} : { whatChanged: o.whatChanged }),
 				...(minutes === undefined ? {} : { minutes }),
 				budgetUsd
 			}),
@@ -7174,7 +7216,11 @@ async function reviewAxis(o: {
 				o.since === undefined
 					? {}
 					: { prior: (got.review.prior ?? []).map((i) => ({ ...i, axis })) };
-			const also = advisory.length === 0 ? {} : { advisory };
+			const { whatChanged } = got.review;
+			const also = {
+				...(advisory.length === 0 ? {} : { advisory }),
+				...(whatChanged === undefined ? {} : { whatChanged })
+			};
 			note({
 				kind: 'review',
 				axis,
@@ -7352,16 +7398,47 @@ function assumptionsSection(
 	return `## Check these choices\n\nWhere a Ticket left the answer open, the Sessions chose. Check that each is the one you want.\n\n${each.join('\n\n')}`;
 }
 
-function pullBody(p: {
+// The most Tickets What changed names in view; more are counted, and the Build fold has them.
+const MOST_CHANGES = 6;
+
+const changeLine = (ref: (id: ItemId) => string) => (t: TicketSummary) =>
+	`- ${ref(t.ticket)}: ${t.line}`;
+
+// The What changed section: what the Review's Spec axis said the whole branch changes, else the first line of each built Ticket's own summary; null when there is neither.
+function whatChangedSection(p: BodyFacts, ref: (id: ItemId) => string): string | null {
+	const heading = '## What changed';
+	if (p.whatChanged !== null) return `${heading}\n\n${p.whatChanged}`;
+	if (p.summaries.length === 0) return null;
+	const more = p.summaries.length - MOST_CHANGES;
+	const lines = [
+		...p.summaries.slice(0, MOST_CHANGES).map(changeLine(ref)),
+		...(more > 0 ? [`- and ${String(more)} more, in the Build fold below`] : [])
+	];
+	return `${heading}\n\n${lines.join('\n')}`;
+}
+
+// The Tickets' lines What changed had no room for, for the Build fold; null when it showed them all, or shows the Review's words.
+function otherChangesSection(p: BodyFacts, ref: (id: ItemId) => string): string | null {
+	const rest = p.whatChanged === null ? p.summaries.slice(MOST_CHANGES) : [];
+	if (rest.length === 0) return null;
+	return `## What the other Tickets changed\n\n${rest.map(changeLine(ref)).join('\n')}`;
+}
+
+// What a draft pull request body is written from.
+interface BodyFacts {
+	// what the last Review of the build that said it told of the whole branch's change; null when none did
+	whatChanged: string | null;
+	// the first line of each built Ticket's summary, from the branch's commits, in the order built
+	summaries: readonly TicketSummary[];
 	// what each Ticket's commit on the branch lists as its Assumptions, in the order built, with the earlier runs' Tickets
 	assumptions: readonly TicketAssumptions[];
 	// the tests the branch edited or deleted that no Ticket names
 	unasked: readonly Unasked[];
-	// the Tripwires of the pushed branch: listed after the Review, and the publish mark says one holds
+	// the Tripwires of the pushed branch: listed in the Build fold, and the publish mark says one holds
 	tripwires: readonly Tripwire[];
 	// the line the body opens with: why the build ended, at the commit it ended on, never the Feature's state (docs/adr/0049)
 	ended: string;
-	// the commit the build ended at, which the summary's Check row names
+	// the commit the build ended at
 	head: string;
 	// the Your move box that follows the ended line, null when the build left nothing to a person
 	move: string | null;
@@ -7377,11 +7454,12 @@ function pullBody(p: {
 	left: readonly Waiting[];
 	// what the Tickets wait on outside the Feature, which the Waiting section names
 	blocked: readonly BlockedTicket[];
-	// `commit` is the one the check ran on, named so the section stays true once the branch moves; `ownOnBase`, the failing tests in the branch's changed files that the base fails too
+	// `commit` is the one the check ran on, named so the section stays true once the branch moves; `failing`, the failing tests the check named; `ownOnBase`, the failing tests in the branch's changed files that the base fails too
 	red: {
 		ticket: ItemId;
 		tail: string;
 		commit: string;
+		failing?: readonly string[];
 		stop?: FixStop;
 		broken?: true;
 		ownOnBase?: BaseFailures;
@@ -7394,16 +7472,16 @@ function pullBody(p: {
 	declined: readonly Declined[];
 	// the person's issues a person settled by picking a Choice, with the commit that acted on each
 	settled: readonly Settled[];
-	// how many of the Review's issues the Your move box hands a person, which the summary's Review row counts
-	issuesLeft: number;
 	spent: number;
 	costs: readonly Cost[];
 	titleOf: (id: ItemId) => string | undefined;
 	paused: string | null;
 	// the Workflow's section, when it ran or left a Step
 	workflow: string | null;
-	// the Feedback section, once the branch has had a Feedback round
-	feedback: string | null;
+	// how each of the Workflow's Steps ended, which the Build fold's title counts
+	steps: readonly StepReport[];
+	// the Feedback section and how many rounds it tells of, once the branch has had a Feedback round
+	feedback: { section: string; rounds: number } | null;
 	// the tests the Sessions said show a bug, by Ticket
 	tests: readonly { ticket: ItemId; test: string }[];
 	// each test file the Tickets' Proof runs ran, with its verdict, in the order built
@@ -7414,84 +7492,137 @@ function pullBody(p: {
 	takes: readonly TicketTakes[];
 	// the name of the Workflow, when its output is a note rather than code
 	note: string | null;
-}): string {
+}
+
+// The body: the ended line, what the person does, what the branch changes, the choices to check and what else asks something of them, each part left out when it has nothing; then the folds, which hold all the rest under a title that gives its result; then the hidden marks Nightjar reads back.
+function pullBody(p: BodyFacts): string {
 	const ref = (id: ItemId) => p.tracker.reference(id).text;
-	// the ended line, then what is left to a person, then the summary, whose title and Built row say what the build made
-	const parts = [
-		p.ended,
-		...(p.move === null ? [] : [p.move]),
-		summary({
-			feature: ref(p.feature.id),
-			title: p.feature.title,
-			built: p.done.map((t) => ref(t.id)),
-			waiting: p.left.length,
-			head: p.head,
-			red:
-				p.red === null
-					? null
-					: { ticket: ref(p.red.ticket), commit: p.red.commit, broken: p.red.broken === true },
-			onBase: p.onBase.reduce((n, b) => n + b.tests.length, 0),
-			reviews: p.reviewSessions,
-			issuesLeft: p.issuesLeft,
-			spent: p.spent
-		})
-	];
-	const assumed = assumptionsSection(p.assumptions, ref, p.titleOf);
-	if (assumed !== null) parts.push(assumed);
-	if (p.note !== null) {
-		parts.push(
-			`## A note, not code\n\nThe Workflow \`${p.note}\` writes findings, not code: this pull request holds a note under \`${NOTES_FOLDER}/\`. Read it, then close the Feature or follow up on what it recommends. It is not meant to be merged unread.`
-		);
-	}
-	const flagged = unaskedSection(p.unasked);
-	if (flagged !== null) parts.push(flagged);
-	const at =
-		p.red === null ? '' : `After ${ref(p.red.ticket)}, at \`${shortCommit(p.red.commit)}\``;
-	if (p.red?.broken === true) {
-		parts.push(
-			`## The check could not run\n\n${at}, \`${p.check}\` could not start or could not find a command it needs, so no fix round was spent on it. This is the machine's to fix, such as a worktree without its dependencies:\n\n\`\`\`\n${p.red.tail}\n\`\`\``
-		);
-	} else if (p.red) {
-		const still =
-			p.red.stop === undefined
-				? 'still fails after the fix rounds:'
-				: `still fails. ${stopSentence(p.red.stop)}`;
-		parts.push(
-			`## The check fails\n\n${at}, \`${p.check}\` ${still}\n\n\`\`\`\n${p.red.tail}\n\`\`\`${p.red.ownOnBase === undefined ? '' : `\n\n${ownOnBaseText(p.red.ownOnBase)}`}`
-		);
-	}
-	if (p.flaky.length > 0) parts.push(flakeSection(p.check, p.flaky, ref));
-	if (p.onBase.length > 0) parts.push(redOnBaseSection(p.check, p.onBase));
-	if (p.left.length > 0) parts.push(`## ${linkTerms(waitingList(p.left, ref, p.blocked))}`);
-	if (p.paused)
-		parts.push(
-			`## Paused\n\nThe run paused because ${p.paused}. It goes on from here when the Feature gets the Go again.`
-		);
-	if (p.tests.length > 0) {
-		const many = p.tests.length > 1;
-		const lines = p.tests.map((t) => `- ${ref(t.ticket)}: ${t.test}`).join('\n');
-		parts.push(`## ${many ? 'Tests that show the bugs' : 'Test that shows the bug'}\n\n${lines}`);
-	}
-	const proof = proofSection(p.proofs, ref, p.titleOf);
-	if (proof !== null) parts.push(proof);
-	const evidence =
-		p.evidence === null ? null : evidenceSection(p.evidence.captured, ref, p.evidence.attached);
-	if (evidence !== null) parts.push(evidence);
-	if (p.takes.length > 0) parts.push(takesSection(p.takes, ref, p.titleOf));
-	if (p.workflow !== null) parts.push(p.workflow);
-	if (p.feedback !== null) parts.push(p.feedback);
-	if (p.reviewSessions !== 'off')
-		parts.push(reviewSection(p.reviewSessions, p.declined, undefined, p.settled));
-	const tripped = tripwiresSection(p.tripwires);
-	if (tripped !== null) parts.push(tripped);
-	parts.push(costSection(p.spent, p.costs, ref, p.titleOf));
-	parts.push(featureMarker(p.feature.id));
+	const { reviewSessions } = p;
 	// the last Review of the build, whatever a round did after it
 	const last =
-		p.reviewSessions === 'off' ? undefined : p.reviewSessions.findLast((r) => r.kind === 'review');
+		reviewSessions === 'off' ? undefined : reviewSessions.findLast((r) => r.kind === 'review');
 	const approved = last?.kind === 'review' && last.review?.verdict === 'approve';
-	parts.push(publishMark({ complete: p.complete, approved, tripwire: p.tripwires.length > 0 }));
-	return `${parts.join('\n\n')}${footer('pull-request')}`;
+	const parts = [
+		p.ended,
+		p.move,
+		whatChangedSection(p, ref),
+		assumptionsSection(p.assumptions, ref, p.titleOf),
+		// what else asks something of the person
+		p.red === null ? null : redSection(p.check, p.red, ref(p.red.ticket)),
+		p.left.length === 0 ? null : `## ${linkTerms(waitingList(p.left, ref, p.blocked))}`,
+		p.note === null
+			? null
+			: `## A note, not code\n\nThe Workflow \`${p.note}\` writes findings, not code: this pull request holds a note under \`${NOTES_FOLDER}/\`. Read it, then close the Feature or follow up on what it recommends. It is not meant to be merged unread.`,
+		reviewSessions === 'off' ? null : openIssuesSection(reviewSessions, p.settled),
+		unprovenSection(p.proofs, ref, p.titleOf),
+		// what asks nothing, folded
+		testsFold(p, ref),
+		reviewSessions === 'off'
+			? null
+			: foldOf('review', reviewTitle(reviewSessions), [
+					reviewSection(reviewSessions, p.declined, undefined, p.settled)
+				]),
+		buildFold(p, ref),
+		featureMarker(p.feature.id),
+		publishMark({ complete: p.complete, approved, tripwire: p.tripwires.length > 0 })
+	];
+	return `${parts.filter((part) => part !== null).join('\n\n')}${footer('pull-request')}`;
+}
+
+// The most failing tests the body names in view; more are counted, and listed in the log's fold.
+const MOST_RED = 10;
+
+// The section on the check that stopped the build: the failing tests it named, then the end of its output in a fold.
+function redSection(check: string, red: NonNullable<BodyFacts['red']>, ticket: string): string {
+	const at = `After ${ticket}, at \`${shortCommit(red.commit)}\``;
+	const log = `\`\`\`\n${red.tail}\n\`\`\``;
+	if (red.broken === true) {
+		return `## The check could not run\n\n${at}, \`${check}\` could not start or could not find a command it needs, so no fix round was spent on it. This is the machine's to fix, such as a worktree without its dependencies.\n\n${details('What the check printed', log)}`;
+	}
+	const still =
+		red.stop === undefined
+			? 'still fails after the fix rounds.'
+			: `still fails. ${stopSentence(red.stop)}`;
+	const failing = (red.failing ?? []).map((t) => `- ${inlineCode(t)}`);
+	const more = failing.slice(MOST_RED);
+	const named = [
+		...failing.slice(0, MOST_RED),
+		...(more.length === 0 ? [] : [`- and ${String(more.length)} more, in the fold below`])
+	];
+	return [
+		`## The check fails\n\n${at}, \`${check}\` ${still}`,
+		failing.length === 0
+			? 'The check named no failing test.'
+			: `Failing tests (${String(failing.length)}):\n\n${named.join('\n')}`,
+		...(red.ownOnBase === undefined ? [] : [ownOnBaseText(red.ownOnBase)]),
+		details(
+			"The check's log",
+			more.length === 0 ? log : `The other failing tests:\n\n${more.join('\n')}\n\n${log}`
+		)
+	].join('\n\n');
+}
+
+// The Tests fold: what the build's tests show, and those no Ticket asked to change; null when there is nothing to tell.
+function testsFold(p: BodyFacts, ref: (id: ItemId) => string): string | null {
+	const bugs = p.tests.map((t) => `- ${ref(t.ticket)}: ${t.test}`).join('\n');
+	const sections = [
+		proofSection(p.proofs, ref, p.titleOf),
+		unaskedSection(p.unasked),
+		p.tests.length === 0
+			? null
+			: `## ${p.tests.length > 1 ? 'Tests that show the bugs' : 'Test that shows the bug'}\n\n${bugs}`,
+		p.flaky.length === 0 ? null : flakeSection(p.check, p.flaky, ref)
+	];
+	const title = testsTitle({
+		...provenFiles(p.proofs),
+		unasked: p.unasked.length,
+		bugs: p.tests.length,
+		flaky: p.flaky.reduce((n, f) => n + f.tests.length, 0)
+	});
+	return foldOf(
+		'tests',
+		title,
+		sections.filter((s) => s !== null)
+	);
+}
+
+// The Build fold: what the build made and did, with its cost last. A build with nothing to record leaves only the cost's hidden line, which a later pass's section goes by.
+function buildFold(p: BodyFacts, ref: (id: ItemId) => string): string {
+	const named = (id: ItemId, title: string) => `${ref(id)} ${title}`;
+	const onBase = p.onBase.reduce((n, b) => n + b.tests.length, 0);
+	const sections = [
+		builtSection({
+			feature: named(p.feature.id, p.feature.title),
+			tickets: p.done.map((t) => named(t.id, t.title)),
+			green: p.red === null ? shortCommit(p.head) : null,
+			onBase,
+			reviewed: p.reviewSessions !== 'off'
+		}),
+		otherChangesSection(p, ref),
+		p.workflow,
+		p.feedback?.section ?? null,
+		p.takes.length === 0 ? null : takesSection(p.takes, ref, p.titleOf),
+		tripwiresSection(p.tripwires),
+		p.onBase.length === 0 ? null : redOnBaseSection(p.check, p.onBase),
+		p.paused === null
+			? null
+			: `## Paused\n\nThe run paused because ${p.paused}. It goes on from here when the Feature gets the Go again.`,
+		p.evidence === null ? null : evidenceSection(p.evidence.captured, ref, p.evidence.attached)
+	].filter((s) => s !== null);
+	const costs = costLines(p.costs, ref, p.titleOf);
+	const cost = costPart(costs);
+	if (sections.length === 0 && costs.length === 0) return cost;
+	const stepsOf = (reports: readonly StepReport[]) => new Set(reports.map((r) => r.step.name)).size;
+	const title = buildTitle({
+		built: p.done.length,
+		waiting: p.left.length,
+		steps: stepsOf(p.steps),
+		stepsNotDone: stepsOf(p.steps.filter((r) => r.state !== 'done')),
+		feedbackRounds: p.feedback?.rounds ?? 0,
+		onBase,
+		usd: costs.length === 0 ? null : p.spent
+	});
+	return foldOf('build', title, [...sections, cost]) ?? cost;
 }
 
 const MARKER = /<!-- nightjar-feature: (\S+) -->/;
@@ -7524,13 +7655,12 @@ function stepLines(costs: readonly Cost[]): string[] {
 	});
 }
 
-// The cost fold: a hidden line that sections added later go before, then under `<details>` titled with the total (which the summary's Cost row also shows) what each Ticket cost by kind of work, each Step after all Tickets with its rounds, the Feedback round, the review and its rounds; a kind with no Session is left out. Tokens and models stay in the Logbook and on the page; with no Session at all there is nothing to fold.
-function costSection(
-	spent: number,
+// The lines of the Build fold's cost, whose total its title gives: what each Ticket cost by kind of work, each Step after all Tickets with its rounds, the Feedback round, the review and its rounds; a kind with no Session is left out. Tokens and models stay in the Logbook and on the page; none with no Session at all.
+function costLines(
 	costs: readonly Cost[],
 	ref: (id: ItemId) => string,
 	titleOf: (id: ItemId) => string | undefined
-): string {
+): string[] {
 	const sum = (ticket: ItemId | null, work: Work) =>
 		costs.filter((c) => c.ticket === ticket && c.work === work).reduce((n, c) => n + c.usd, 0);
 	const has = (ticket: ItemId | null, work: Work) =>
@@ -7559,8 +7689,7 @@ function costSection(
 	if (has(null, 'verify')) lines.push(`- Verifier: ${dollars(sum(null, 'verify'))}`);
 	if (has(null, 'review')) lines.push(`- Review: ${dollars(sum(null, 'review'))}`);
 	if (has(null, 'reviewRound')) lines.push(`- Review rounds: ${dollars(sum(null, 'reviewRound'))}`);
-	if (lines.length === 0) return COST_MARK;
-	return `${COST_MARK}\n<details>\n<summary>Cost: ${dollars(spent)}</summary>\n\n${lines.join('\n')}\n\n</details>`;
+	return lines;
 }
 
 // Why the Feature needs a person after its Review rounds: one failed and was thrown away, or the rounds ran out with the Review still saying changes.

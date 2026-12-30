@@ -32,13 +32,15 @@ Nightjar finds the failing tests in the runner's output. By default it reads lin
 
 ## What you'll see
 
-The draft gets a **Proof** section, with the test files of each Ticket and of each Review round:
+The draft's **Tests** fold gives the count in its title, such as "Tests: 3 of 5 files proven". In it, a **Proof** section lists the test files of each Ticket and of each Review round:
 
 | Verdict | On the base | What to do |
 | --- | --- | --- |
 | **proven** | a test in the file fails | nothing |
-| **not proven** | the file passes | read the reason beside it, if the Session gave one |
+| **not proven** | the file passes | read the reason beside it |
 | **not run** | Nightjar could not tell: the file did not load, or the command or `setup` failed | read the reason beside it |
+
+A file not proven that no Session gave a reason for is not in the fold. It is in view, under **Tests not proven**: ask what it shows, or change it.
 
 `(shows: …)` after a file names the acceptance criterion the Session wrote it for.
 

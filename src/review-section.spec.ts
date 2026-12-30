@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { Declined, Review, ReviewIssue, Settled } from './prompt.js';
 import { termLink } from './footer.js';
-import { firstSentence, reviewSection, stillOpen, type ReviewSession } from './review-section.js';
+import {
+	firstSentence,
+	openIssuesSection,
+	reviewSection,
+	reviewTitle,
+	stillOpen,
+	type ReviewSession
+} from './review-section.js';
 
 // the section's first use of the term, which links to the Words page
 const ROUND = termLink('Review round');
@@ -55,8 +62,8 @@ describe('what the Review also noticed', () => {
 	it('is listed apart, with nothing to settle, and is not open', () => {
 		const section = reviewSection([review(changes), fixed, review(noted)]);
 		expect(section).toMatch(/### Also noticed\n\n.*\n\n- Spec: `b.ts`: A typo\.\n/);
-		expect(section).not.toContain('Still open');
 		expect(section).not.toContain("a person's to settle");
+		expect(openIssuesSection([review(changes), fixed, review(noted)])).toBeNull();
 		expect(stillOpen([review(noted)])).toEqual([]);
 	});
 
@@ -126,7 +133,7 @@ describe('the Review section of a pull request', () => {
 	it('prints the acceptance criteria once, from the last Review, of 3 Reviews and 2 rounds', () => {
 		const section = reviewSection(threeReviews, twoDeclined);
 		expect(section.split('#101 it escapes')).toHaveLength(2);
-		// each met, so all folded under how many they are, which the summary's table counts too
+		// each met, so all folded under how many they are, which the Review fold's title counts too
 		expect(
 			section.startsWith(
 				'## Review\n\n### Review 3: Changes asked\n\nOne issue is yours.\n\n<details>\n<summary>Criteria met (2 of 2)</summary>\n\n- [x] #101 it escapes (src/a.ts:2)\n- [x] #101 it keeps (src/a.ts:9)\n\n</details>'
@@ -188,10 +195,11 @@ describe('the Review section of a pull request', () => {
 		);
 	});
 
-	it('keeps Still open in view under the last Review, before the fold', () => {
-		const section = reviewSection(threeReviews, twoDeclined);
-		expect(section).toContain('### Still open\n\n- `src/marks.ts:3`: It escapes twice.');
-		expect(section.indexOf('### Still open')).toBeLessThan(section.indexOf('Review history'));
+	it('leaves the issues still open to a section of their own, so the fold never hides them', () => {
+		expect(reviewSection(threeReviews, twoDeclined)).not.toContain('It escapes twice.');
+		expect(openIssuesSection(threeReviews)).toBe(
+			'## Review issues still open\n\n- `src/marks.ts:3`: It escapes twice.'
+		);
 	});
 
 	it('folds nothing for one Review with no rounds and nothing declined', () => {
@@ -264,16 +272,10 @@ describe('the Review section of a pull request', () => {
 		);
 	});
 
-	it('lists what the last Review still asks for as open', () => {
-		const section = reviewSection([review(changes)]);
-		expect(section).toContain('### Still open\n\n- `src/marks.ts:3`: It escapes twice.');
-	});
-
 	it("marks an issue that is a person's to settle in the open list", () => {
 		const call: ReviewIssue = { file: 'src/cache.ts', problem: 'Pick a size.', fix: 'person' };
-		const section = reviewSection([review({ ...changes, issues: [ISSUE, call] })]);
-		expect(section).toContain(
-			"### Still open\n\n- `src/marks.ts:3`: It escapes twice.\n- `src/cache.ts`: Pick a size. (a person's to settle)"
+		expect(openIssuesSection([review({ ...changes, issues: [ISSUE, call] })])).toBe(
+			"## Review issues still open\n\n- `src/marks.ts:3`: It escapes twice.\n- `src/cache.ts`: Pick a size. (a person's to settle)"
 		);
 	});
 
@@ -288,10 +290,9 @@ describe('the Review section of a pull request', () => {
 			]
 		};
 		const open = { file: 'src/open.ts', problem: 'Keep it?', fix: 'person' as const };
-		const section = reviewSection([review({ ...changes, issues: [call, open] })]);
-		expect(section).toContain(
+		expect(openIssuesSection([review({ ...changes, issues: [call, open] })])).toBe(
 			[
-				"### Still open\n\n- `src/cache.ts`: Pick a size. (a person's to settle)",
+				"## Review issues still open\n\n- `src/cache.ts`: Pick a size. (a person's to settle)",
 				'  - **A** (recommended): Small. Fits in memory.',
 				'  - **B**: Large. Needs a disk.',
 				"- `src/open.ts`: Keep it? (a person's to settle)"
@@ -300,7 +301,7 @@ describe('the Review section of a pull request', () => {
 	});
 
 	it('lists nothing as open when a round fixed the issues and no Review read the result', () => {
-		expect(reviewSection([review(changes), fixed])).not.toContain('Still open');
+		expect(openIssuesSection([review(changes), fixed])).toBeNull();
 	});
 
 	it('keeps the issues of the Review before a round that was thrown away open', () => {
@@ -313,16 +314,26 @@ describe('the Review section of a pull request', () => {
 		};
 		const section = reviewSection([review(changes), thrown]);
 		expect(section).toContain(`- **${ROUND} 1**: thrown away, $1.00. It reports itself blocked.`);
-		expect(section).toContain('### Still open\n\n- `src/marks.ts:3`: It escapes twice.');
+		expect(openIssuesSection([review(changes), thrown])).toContain('It escapes twice.');
 	});
 
 	it('says a Review that did not finish did not, and leaves nothing open after it', () => {
-		const section = reviewSection([review(changes), fixed, review(null)]);
-		expect(section).toContain('### Review 2: did not finish');
-		expect(section).not.toContain('Still open');
+		const sessions = [review(changes), fixed, review(null)];
+		expect(reviewSection(sessions)).toContain('### Review 2: did not finish');
+		expect(openIssuesSection(sessions)).toBeNull();
 	});
 
-	it('ends with the issues declined, each with its reason on its line, after those still open', () => {
+	it('titles its fold with the last Review’s verdict, the number of Reviews and the criteria met', () => {
+		expect(reviewTitle(threeReviews)).toBe(
+			'Review: changes asked after 3 Reviews, 2 of 2 criteria met'
+		);
+		expect(reviewTitle([review(approve)])).toBe('Review: approved after 1 Review');
+		expect(reviewTitle([review(changes), fixed, review(null)])).toBe(
+			'Review: not finished after 2 Reviews'
+		);
+	});
+
+	it('ends with the issues declined, each with its reason on its line', () => {
 		const section = reviewSection([review(changes)], DECLINED);
 		expect(
 			section.endsWith(
@@ -330,7 +341,6 @@ describe('the Review section of a pull request', () => {
 			)
 		).toBe(true);
 		expect(section).toContain('<summary>Review history (1 Review, 0 rounds)</summary>');
-		expect(section.indexOf('### Still open')).toBeLessThan(section.indexOf('Declined by'));
 	});
 
 	it('lists no declined issues when there are none', () => {
@@ -348,30 +358,25 @@ describe('the Review section of a pull request', () => {
 		const SETTLED = [PICKED];
 		const call: ReviewIssue = { file: 'src/cache.ts', problem: 'Pick a size.', fix: 'person' };
 
-		it('lists each after those still open, with its Choice, who picked it and the commit', () => {
+		it('lists each with its Choice, who picked it and the commit', () => {
 			const section = reviewSection([review(changes)], [], undefined, SETTLED);
 			expect(section).toContain(
 				'### Settled\n\n- Pick a size.\n  Picked B: Large (by bea, in abc1234)\n  Note: but cap it'
 			);
-			expect(section.indexOf('### Still open')).toBeLessThan(section.indexOf('### Settled'));
 		});
 
 		it('leaves a settled issue out of those still open', () => {
-			const section = reviewSection(
-				[review({ ...changes, issues: [ISSUE, call] })],
-				[],
-				undefined,
-				SETTLED
+			const sessions = [review({ ...changes, issues: [ISSUE, call] })];
+			expect(openIssuesSection(sessions, SETTLED)).toBe(
+				'## Review issues still open\n\n- `src/marks.ts:3`: It escapes twice.'
 			);
-			expect(section).toContain('### Still open\n\n- `src/marks.ts:3`: It escapes twice.\n\n###');
-			expect(section.split('### Settled')[0]).not.toContain('Pick a size.');
 		});
 
 		it('lists no open issues when the only one is settled, and no note when there is none', () => {
-			const section = reviewSection([review({ ...changes, issues: [call] })], [], undefined, [
-				{ ...PICKED, note: '' }
-			]);
-			expect(section).not.toContain('Still open');
+			const sessions = [review({ ...changes, issues: [call] })];
+			const settled = [{ ...PICKED, note: '' }];
+			const section = reviewSection(sessions, [], undefined, settled);
+			expect(openIssuesSection(sessions, settled)).toBeNull();
 			expect(section).toContain('Picked B: Large (by bea, in abc1234)');
 			expect(section).not.toContain('Note:');
 		});
@@ -395,7 +400,6 @@ describe('the Review section of a pull request', () => {
 				)
 			);
 			expect(linked).toContain(`- **Review 1**: changes asked. One bug.\n- **${ROUND} 1**`);
-			expect(linked).toContain('### Still open');
 			expect(linked).toContain('**Declined by the rounds (1)**');
 		});
 
@@ -410,8 +414,7 @@ describe('the Review section of a pull request', () => {
 		});
 
 		it('names no issue in the Review block itself', () => {
-			const block = reviewSection([review(changes)], [], url).split('### Still open')[0];
-			expect(block).not.toContain('It escapes twice.');
+			expect(reviewSection([review(changes)], [], url)).not.toContain('It escapes twice.');
 		});
 
 		it('links nothing for a Review that did not finish', () => {

@@ -2,6 +2,7 @@
 import { basename, join, matchesGlob, relative } from 'node:path';
 import type { Capture, Shot, Viewport } from './capture.js';
 import type { EvidenceLink } from './code-host.js';
+import { DOCS_SITE } from './footer.js';
 import type { Env } from './git.js';
 import type { Note } from './logbook.js';
 import type { ReviewEvidence } from './prompt.js';
@@ -211,5 +212,5 @@ export function evidenceSection(
 		left === 0
 			? ''
 			: `\n\n${String(left)} more page${left === 1 ? ' was' : 's were'} left out: a capture opens at most ${String(MAX_PAGES)}, \`capture.paths\` first, then the pages the Tickets' Sessions named, in Build order.`;
-	return `## Evidence\n\nNightjar opened each page of the served app in a headless browser at each screen size, before the Review. The screenshots are in \`${EVIDENCE_FOLDER}/\` of the Feature's worktree on the machine that built it.\n\n${lines.join('\n')}${out}`;
+	return `## Evidence\n\nThe screenshots are in \`${EVIDENCE_FOLDER}/\` of the Feature's worktree on the machine that built it ([how Nightjar takes them](${DOCS_SITE}/running-app/)).\n\n${lines.join('\n')}${out}`;
 }

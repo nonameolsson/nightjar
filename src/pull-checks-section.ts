@@ -1,6 +1,6 @@
-// The Pull checks section of a pull request body: one block per Pull-check fix round, added to it every round.
-import { costStart } from './build-cost.js';
+// The Pull checks section of a pull request body: one block per Pull-check fix round, added to it every round, in the Build fold.
 import type { FailedCheck } from './code-host.js';
+import { withBuildSection, withFixCounted } from './draft-folds.js';
 import { failedAt } from './gate.js';
 
 // What one Pull-check fix round did, as the section tells it.
@@ -31,14 +31,19 @@ function block(r: PullRound): string {
 	return `### Round ${String(r.round)}: ${r.outcome}, $${r.usd.toFixed(2)}\n\n${summary}\n\nFailing Pull checks:\n\n${r.failed.map(failingLine).join('\n')}`;
 }
 
-// The body with `round` added to its Pull checks section, which is made before the Cost section when the body has none yet.
+// The body with `round` added to its Pull checks section, which is made in the Build fold when the body has none yet, and counted in that fold's title and cost.
 export function withPullRound(body: string, round: PullRound): string {
-	const earlier = SECTION.exec(body)?.[1];
-	const rounds = [...(earlier === undefined ? [] : [earlier]), block(round)];
-	const section = `${START}\n## Pull checks\n\n${rounds.join('\n\n')}\n${END}`;
-	if (earlier !== undefined) return body.replace(SECTION, () => section);
-	const cost = costStart(body);
-	return cost < 0
-		? `${body}\n\n${section}`
-		: `${body.slice(0, cost)}\n\n${section}${body.slice(cost)}`;
+	// a body a person saved on the Code host's page has CRLF line ends, which no section is found in
+	const lf = body.replaceAll('\r\n', '\n');
+	const earlier = SECTION.exec(lf)?.[1];
+	const rounds = [...(earlier === undefined ? [] : [earlier]), block(round)].join('\n\n');
+	const section = `${START}\n## Pull checks\n\n${rounds}\n${END}`;
+	const placed =
+		earlier === undefined ? withBuildSection(lf, section) : lf.replace(SECTION, () => section);
+	return withFixCounted(placed, {
+		name: 'Pull-check fix',
+		round: round.round,
+		count: `\n${rounds}`.split(/\n### Round \d/).length - 1,
+		usd: round.usd
+	});
 }

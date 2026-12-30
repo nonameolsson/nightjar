@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { COST_MARK } from './build-cost.js';
 import { flakeSection, ownOnBaseText, redOnBaseSection, withPassedOn } from './check-sections.js';
+import { foldOf } from './draft-folds.js';
 
 const ref = (id: string) => `#${id}`;
 const COST = '<!-- nightjar-cost -->\n<details>\n<summary>Cost: $1.00</summary>\n\n</details>';
@@ -26,6 +28,30 @@ describe('withPassedOn', () => {
 				flakeSection('make check', [{ ticket: null, tests: ['d'] }], ref),
 				redOnBaseSection('make check', [{ commit: 'def', tests: ['e'] }]),
 				COST,
+				mark('no')
+			].join('\n\n')
+		);
+	});
+
+	it('writes the flaky tests in the Tests fold and the Base failures in the Build fold of a body that has them', () => {
+		const tests = foldOf('tests', 'Tests: 1 of 1 file proven', ['## Proof']) ?? '';
+		const build = foldOf('build', 'Build: 1 Ticket, $1.00', ['## Built', COST_MARK]) ?? '';
+		const got = withPassedOn(`Ended.\n\n${tests}\n\n${build}\n\n${mark('yes')}`, 'make check', {
+			flaky: ['d'],
+			base: { commit: 'def', tests: ['e'] }
+		});
+		expect(got).toBe(
+			[
+				'Ended.',
+				foldOf('tests', 'Tests: 1 of 1 file proven, 1 flaky', [
+					'## Proof',
+					flakeSection('make check', [{ ticket: null, tests: ['d'] }], ref)
+				]),
+				foldOf('build', 'Build: 1 Ticket, 1 test red on the base too, $1.00', [
+					'## Built',
+					redOnBaseSection('make check', [{ commit: 'def', tests: ['e'] }]),
+					COST_MARK
+				]),
 				mark('no')
 			].join('\n\n')
 		);

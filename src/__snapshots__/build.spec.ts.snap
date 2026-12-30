@@ -1,16 +1,16 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
 exports[`buildFeature > names its Feature in the pull request body, once even after the body is edited 1`] = `
-"Nightjar's build ended at \`2\`: it built 2 of 2 Tickets, and the check passed.
+"Nightjar's build ended at \`2\`: it built 2 of 2 Tickets, the check passed, and the Review approved it.
 
-**#1 One escape**
+## What changed
 
-| | |
-|---|---|
-| Built | #2, #3, every Ticket |
-| Check | Green at \`2\` |
-| Review | Approved: 1 Review, 0 rounds. |
-| Cost | $6.50 |
+- #2: Built #2
+- #3: Built #3
+
+<!-- nightjar-review -->
+<details>
+<summary>Review: approved after 1 Review</summary>
 
 ## Review
 
@@ -22,15 +22,31 @@ exports[`buildFeature > names its Feature in the pull request body, once even af
 
 On [the posted review](https://code.example/pull/100#review-1): Spec, no issues.
 
-<!-- nightjar-cost -->
+</details>
+<!-- /nightjar-review -->
+
+<!-- nightjar-build -->
 <details>
-<summary>Cost: $6.50</summary>
+<summary>Build: 2 Tickets, $6.50</summary>
+
+## Built
+
+**#1 One escape**
+
+- #2 Share the function
+- #3 Use it in marks
+
+The check was green at \`2\`.
+
+<!-- nightjar-cost -->
+## Cost
 
 - #2 Share the function: build $3.00
 - #3 Use it in marks: build $3.00
 - Review: $0.50
 
 </details>
+<!-- /nightjar-build -->
 
 <!-- nightjar-feature: 1 -->
 
@@ -41,16 +57,16 @@ _Built by [Nightjar](https://nonameolsson.github.io/nightjar/docs/pull-request/)
 `;
 
 exports[`what a person sees of a Pull-check fix round > the pull request body > gains a Pull checks section with the round: its summary, its failing checks and its cost 1`] = `
-"Nightjar's build ended at \`2\`: it built 2 of 2 Tickets, and the check passed.
+"Nightjar's build ended at \`2\`: it built 2 of 2 Tickets, the check passed, and the Review approved it.
 
-**#1 One escape**
+## What changed
 
-| | |
-|---|---|
-| Built | #2, #3, every Ticket |
-| Check | Green at \`2\` |
-| Review | Approved: 1 Review, 0 rounds. |
-| Cost | $6.50 |
+- #2: Built #2
+- #3: Built #3
+
+<!-- nightjar-review -->
+<details>
+<summary>Review: approved after 1 Review</summary>
 
 ## Review
 
@@ -61,6 +77,22 @@ exports[`what a person sees of a Pull-check fix round > the pull request body > 
 **Spec**: Reads well.
 
 On [the posted review](https://code.example/pull/100#review-1): Spec, no issues.
+
+</details>
+<!-- /nightjar-review -->
+
+<!-- nightjar-build -->
+<details>
+<summary>Build: 2 Tickets, 1 Pull-check fix, $7.50</summary>
+
+## Built
+
+**#1 One escape**
+
+- #2 Share the function
+- #3 Use it in marks
+
+The check was green at \`2\`.
 
 <!-- nightjar-pull-checks-section -->
 ## Pull checks
@@ -76,14 +108,15 @@ Failing Pull checks:
 <!-- /nightjar-pull-checks-section -->
 
 <!-- nightjar-cost -->
-<details>
-<summary>Cost: $6.50</summary>
+## Cost
 
 - #2 Share the function: build $3.00
 - #3 Use it in marks: build $3.00
 - Review: $0.50
+- Pull-check fix 1: $1.00
 
 </details>
+<!-- /nightjar-build -->
 
 <!-- nightjar-feature: 1 -->
 

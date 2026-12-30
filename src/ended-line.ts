@@ -7,6 +7,12 @@ const LINE = /^Nightjar's build ended at `[^`]+`: /;
 export const endedLine = (commit: string, clause: string): string =>
 	`Nightjar's build ended at \`${shortCommit(commit)}\`: ${clause}`;
 
+// What the build's last Review came to, as the line of a green build says it: null for one that did not finish.
+export function cameTo(review: { readonly verdict: 'approve' | 'changes' } | null): string {
+	if (review === null) return 'the Review did not finish';
+	return review.verdict === 'approve' ? 'the Review approved it' : 'the Review asked for changes';
+}
+
 // A sentence whose subject is Nightjar as the line's clause: after "Nightjar's build ended", "Nightjar could not…" reads "it could not…".
 export const asClause = (sentence: string): string => sentence.replace(/^Nightjar /, 'it ');
 

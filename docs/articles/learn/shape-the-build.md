@@ -89,7 +89,7 @@ A Ticket asks for Takes with a line in its body:
 
 A number builds that many Takes on the Ticket's model. A list of models, such as `**Takes:** opus, sonnet`, builds one Take on each. A Workflow can give Takes to every Ticket of its Features, with [`workflows.<name>.takes`](../reference/factory-json.md#workflowsnametakes). A Ticket's own line wins over it, and `**Takes:** 1` builds the Ticket once.
 
-The winner becomes the Ticket's commit. Each other Take stays on a side branch of its own, and the draft's Takes section lists them all, with each model and why the winner won.
+The winner becomes the Ticket's commit. Each other Take stays on a side branch of its own, and the draft's Build fold lists them all, with each model and why the winner won.
 
 Each Take may spend as much as the Ticket's whole cap ([The caps on a Ticket](spending-and-waiting.md#the-caps-on-a-ticket-what-one-ticket-may-spend)). So three Takes can cost three times one build. Save them for the Tickets that need them. How many Takes a Ticket may have, and every rule of the pick, are in [the Ticket contract](../../ticket-contract.md#takes).
 
@@ -121,7 +121,7 @@ The Sessions that read the build have settings of their own, and never use a Wor
 
 Where one is not set, the top of `factory.json` counts. The command line wins over all of them.
 
-To see what a Feature will run on before you give the Go, run [`nightjar create --dry-run`](../reference/cli.md#nightjar-create) on its file: it prints `on the Workflow security, on opus at high`. The Workflows page of [`nightjar ui`](../reference/cli.md#nightjar-ui) shows it as **Runs on**, and the draft's Workflow section names it.
+To see what a Feature will run on before you give the Go, run [`nightjar create --dry-run`](../reference/cli.md#nightjar-create) on its file: it prints `on the Workflow security, on opus at high`. The Workflows page of [`nightjar ui`](../reference/cli.md#nightjar-ui) shows it as **Runs on**, and the draft's Build fold names it.
 
 ## A Workflow at work
 
@@ -155,7 +155,7 @@ Feature #57, "The date filter is off by one day", carries `**Workflow:** bug`. I
 | The `changelog` Step | `haiku`, its own | a line in `CHANGELOG.md`, checked and committed on its own |
 | The Review | the repo's Review settings | nothing: it reads the whole change, the Step's commit too |
 
-The draft's Workflow section names `bug`, and lists the `changelog` Step as done.
+The draft's Build fold names `bug`, and lists the `changelog` Step as done.
 
 ## What it unlocks
 

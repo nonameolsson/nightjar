@@ -29,7 +29,7 @@ A check that names a failing test gets no second `setup`. That holds for a test 
 
 ## The Flake re-run
 
-Nightjar runs the check once more when no failing test is in a file the Feature changed. If it is green now, the draft lists the tests under "The check had a flake".
+Nightjar runs the check once more when no failing test is in a file the Feature changed. If it is green now, the draft's Tests fold lists the tests under "The check had a flake".
 
 When the output names no failing test, Nightjar skips this question and the ones on the base, and starts the fix rounds.
 

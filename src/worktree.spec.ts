@@ -30,6 +30,7 @@ import {
 	openWorktree,
 	pagesOn,
 	ticketAssumptionsOf,
+	ticketSummariesOf,
 	ticketTestsOf,
 	testsShownOf,
 	trailersOf,
@@ -223,6 +224,38 @@ describe('ticketAssumptionsOf', () => {
 			{ ticket: '2', assumptions: ['One.'] },
 			{ ticket: '3', assumptions: [] }
 		]);
+	});
+});
+
+describe('ticketSummariesOf', () => {
+	const line = (message: string) => ticketSummariesOf([message])[0]?.line;
+
+	it('gives each Ticket the first line of its last commit’s summary, in order, and skips the commits that built none', () => {
+		expect(
+			ticketSummariesOf([
+				ticketCommitMessage('2', 'A', 'Escapes once.\n\nIn src/a.ts.', 's', undefined, ['One.']),
+				'By hand',
+				ticketCommitMessage('3', 'B', 'Uses it.\nEverywhere.', 's'),
+				ticketCommitMessage('2', 'A', 'Escapes once, again.', 's'),
+				reviewCommitMessage(1, 'Fixed it.', 's')
+			])
+		).toEqual([
+			{ ticket: '2', line: 'Escapes once, again.' },
+			{ ticket: '3', line: 'Uses it.' }
+		]);
+	});
+
+	it('drops the mark of a heading or a list item, and gives the title when there is no summary', () => {
+		expect(line(ticketCommitMessage('2', 'T', '## Escapes once (#9)\n\nMore.', 's'))).toBe(
+			'Escapes once (#9)'
+		);
+		expect(line(ticketCommitMessage('2', 'T', '- Escapes once\n- Uses it', 's'))).toBe(
+			'Escapes once'
+		);
+		expect(line(ticketCommitMessage('2', 'Share it', '', 's'))).toBe('Share it');
+		expect(line(ticketCommitMessage('2', 'Share it', '', 's', undefined, ['One.']))).toBe(
+			'Share it'
+		);
 	});
 });
 
@@ -643,6 +676,9 @@ describe.each(adapters)('the %s worktree', (_name, make) => {
 			{ ticket: '2', assumptions: ['Used the older helper.'] },
 			{ ticket: '3', assumptions: [] }
 		]);
+		expect(await tree.summaries()).toEqual(
+			['2', '3', '4'].map((ticket) => ({ ticket, line: 'Done.' }))
+		);
 		expect(await tree.built()).toEqual(new Set(['2', '3', '4']));
 		expect(await tree.testsShown()).toEqual([
 			{ ticket: '2', file: 'src/a.spec.ts', criterion: 'one module exports escapeHtml' },

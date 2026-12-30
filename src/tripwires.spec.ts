@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { COST_MARK } from './build-cost.js';
+import { foldOf } from './draft-folds.js';
 import type { LogbookEntry } from './logbook.js';
 import {
 	calledOnBranch,
@@ -432,6 +434,15 @@ describe('the Tripwires a round adds to a draft body', () => {
 	const found = tripwires(branch(['package.json']));
 	const MARK = '<!-- nightjar-publish: complete=yes approved=yes tripwire=no -->';
 	const body = `Opening line.\n\n## Review\n\nAll good.\n\n## Cost\n\n$1.00\n\n<!-- nightjar-feature: 1 -->\n\n${MARK}`;
+
+	it('writes the section in the Build fold of a body that has one, and a later round’s in its place', () => {
+		const folded = `Ended.\n\n${foldOf('build', 'Build: 1 Ticket', ['## Built', COST_MARK]) ?? ''}\n\n${MARK}`;
+		const once = withTripwires(folded, found);
+		expect(once).toBe(
+			`Ended.\n\n${foldOf('build', 'Build: 1 Ticket', ['## Built', tripwiresSection(found) ?? '', COST_MARK]) ?? ''}\n\n${MARK.replace('tripwire=no', 'tripwire=yes')}`
+		);
+		expect(withTripwires(once, found)).toBe(once);
+	});
 
 	it('makes the section before Cost and sets the mark, leaving the rest as it was', () => {
 		const got = withTripwires(body, found);

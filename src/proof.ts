@@ -3,6 +3,7 @@ import { posix } from 'node:path';
 import type { BaseTurns } from './base-turns.js';
 import type { CheckResult, RunCheck } from './check.js';
 import { PROOF_FILES, type TestsConfig } from './config.js';
+import { DOCS_SITE } from './footer.js';
 import { DEFAULT_LOAD_FAILURE } from './gate.js';
 import type { Env } from './git.js';
 import type { LogbookEntry } from './logbook.js';
@@ -359,13 +360,22 @@ export function proofCounts(results: readonly ProofResult[]): {
 	return { proven: of('proven'), notProven: of('not proven'), notRun: of('not run') };
 }
 
-// The draft's Proof section, per Ticket; null when no file ran.
-export function proofSection(
+// A file not proven with no reason given: the one result that asks a person to look, so the draft shows it outside its folds.
+const unexplained = (r: ProofResult): boolean =>
+	r.verdict === 'not proven' && r.reason === undefined;
+
+// How many test files the results judge, a file two Tickets changed once, and how many of them are proven.
+export function provenFiles(results: readonly ProofResult[]): { files: number; proven: number } {
+	const files = (of: readonly ProofResult[]) => new Set(of.map((r) => r.file)).size;
+	return { files: files(results), proven: files(results.filter((r) => r.verdict === 'proven')) };
+}
+
+// Each Ticket with its files' verdicts under it.
+function byTicket(
 	results: readonly ProofResult[],
 	ref: (id: ItemId) => string,
 	titleOf: (id: ItemId) => string | undefined
-): string | null {
-	if (results.length === 0) return null;
+): string {
 	const tickets = [...new Set(results.map((r) => r.ticket))];
 	const each = tickets.map((ticket) => {
 		const title = titleOf(ticket);
@@ -379,5 +389,29 @@ export function proofSection(
 			});
 		return `${head}\n\n${lines.join('\n')}`;
 	});
-	return `## Proof\n\nNightjar ran the new and changed test files of each Ticket and Review round on the base commit this branch holds, outside the sandbox. A file that fails there is **proven**: it shows what the Feature changed. One that passes there is **not proven**: it passes without the change, and where the Session said why it cannot fail there, its reason follows. One that failed with no failing test named in it is **not run**. Proof changes no verdict.\n\n${each.join('\n\n')}`;
+	return each.join('\n\n');
+}
+
+const PROOF_ARTICLE = `${DOCS_SITE}/proof/`;
+
+// The draft's Proof section, per Ticket, but for the files `unprovenSection` shows; null when there is none to list.
+export function proofSection(
+	results: readonly ProofResult[],
+	ref: (id: ItemId) => string,
+	titleOf: (id: ItemId) => string | undefined
+): string | null {
+	const told = results.filter((r) => !unexplained(r));
+	if (told.length === 0) return null;
+	return `## Proof\n\nEach new and changed test file, run on the base commit ([what each verdict means](${PROOF_ARTICLE})):\n\n${byTicket(told, ref, titleOf)}`;
+}
+
+// The draft's section on the files that are not proven and give no reason, per Ticket; null when there is none.
+export function unprovenSection(
+	results: readonly ProofResult[],
+	ref: (id: ItemId) => string,
+	titleOf: (id: ItemId) => string | undefined
+): string | null {
+	const open = results.filter(unexplained);
+	if (open.length === 0) return null;
+	return `## Tests not proven\n\nThese test files pass without the change too, and no Session said why ([what that means](${PROOF_ARTICLE})):\n\n${byTicket(open, ref, titleOf)}`;
 }
