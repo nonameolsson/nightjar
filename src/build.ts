@@ -139,7 +139,7 @@ import {
 import type { Env } from './git.js';
 import type { Fingerprinter } from './fingerprint.js';
 import { stopSentence, type FixStop } from './fix-stop.js';
-import { noteFor, type Logbook, type Note, type OwedWrite } from './logbook.js';
+import { noteFor, type Logbook, type LogbookEntry, type Note, type OwedWrite } from './logbook.js';
 import type { Owed } from './owed.js';
 import { DEFAULT_DAILY_USD } from './person-config.js';
 import { buildOrder, nextTicket, progress, waiting, type Waiting } from './plan.js';
@@ -318,6 +318,7 @@ import {
 	stepsLeft,
 	tickSteps
 } from './step-ticks.js';
+import { tripKey } from './step-state.js';
 import { stepName, stepWhy } from './step-words.js';
 import { stoppedFromFleet } from './stop-request.js';
 import {
@@ -5929,6 +5930,20 @@ function stillAsked(back: HandedBack, added: readonly HandBackStep[]) {
 	return { cause: steps[0]?.cause ?? 'unknown', steps: [...steps], ...back.review };
 }
 
+// How many Tripwires `steps` ask about, as a build counts them: a step names each file once, and the Logbook holds each Tripwire of the file, such as every guarded line it adds.
+function tripwiresHolding(
+	steps: readonly HandBackStep[],
+	entries: readonly LogbookEntry[]
+): number {
+	const files = new Set(steps.flatMap((s) => s.tripwires ?? []).map(tripKey));
+	const noted = entries.flatMap((e) =>
+		e.kind === 'tripwire' && files.has(tripKey(e))
+			? [`${tripKey(e)}\n${e.tripped}\n${String(e.line)}`]
+			: []
+	);
+	return Math.max(files.size, new Set(noted).size);
+}
+
 // The names of the Signals, with the hand-back's own in the place of needs a person, so that the words of how to hand the Feature back name the Signal it carries.
 const signalsBeside = (signals: SignalNames, back: HandedBack | undefined): SignalNames =>
 	back === undefined ? signals : { ...signals, human: signals[back.signal] };
@@ -5956,11 +5971,8 @@ async function letGoBeside(
 	const { cause, steps } = stillAsked(back, o.added);
 	const written = statusNoteOf(await tracker.comments(id), await tracker.me(), tracker.owner);
 	// a step the person has settled is not asked again, and keeps its tick
-	const left = stepsLeft(back.steps, {
-		added: o.added,
-		entries: deps.logbook.read(id) ?? [],
-		written: written?.body
-	});
+	const entries = deps.logbook.read(id) ?? [];
+	const left = stepsLeft(back.steps, { added: o.added, entries, written: written?.body });
 	const earlier = left.open.map((s) => stepName(s, open)).join(', ');
 	const comment = askText(
 		id,
@@ -5980,12 +5992,15 @@ async function letGoBeside(
 	}
 	const read = written === undefined ? null : readStatusNote(written.body, '').current;
 	const listed = written === undefined ? [] : ticketsOfNote(written.body);
+	// the first step gives the note its Cause and its sentence, which stay while it stays first; a Tripwire step that takes in the fix's own counts them all anew
+	const sentence =
+		cause === 'tripwire' && o.added.some((s) => s.cause === 'tripwire')
+			? tripwireSentence(tripwiresHolding([...left.open, ...o.added], entries))
+			: read?.state === 'waiting' && cause === back.steps[0]?.cause
+				? read.sentence
+				: o.ask.sentence;
 	const asking: Asking = {
-		// the first step gives the note its Cause and its sentence, which stay while it stays first
-		ask:
-			read?.state === 'waiting' && cause === back.steps[0]?.cause
-				? { ...o.ask, sentence: read.sentence }
-				: o.ask,
+		ask: { ...o.ask, sentence },
 		cause,
 		tickets:
 			listed.length > 0

@@ -166,6 +166,10 @@ describe('the rank of Hand-back steps', () => {
 		expect(stepsOf({ cause: 'review', steps })).toBe(steps);
 		expect(stepsOf({ cause: 'tripwire' })).toEqual([{ cause: 'tripwire' }]);
 		expect(stepsOf({ cause: 'check', steps: [] })).toEqual([{ cause: 'check' }]);
+		// one for Tickets that wait names the Blocking Features beside its Cause
+		expect(stepsOf({ cause: 'question', blocking: ['471'] })).toEqual([
+			{ cause: 'question', blocking: ['471'] }
+		]);
 		// a hand-back from before Causes were
 		expect(stepsOf({})).toEqual([{ cause: 'unknown' }]);
 	});

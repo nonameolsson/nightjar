@@ -9660,6 +9660,55 @@ describe('the Conflict fix in --watch', () => {
 			expect(listed).toContain('- `.github/workflows/check.yml`');
 		});
 
+		it('counts the Tripwire its own fix sets off in the Status note of a draft that Tripwires alone hold', async () => {
+			// two Tripwires in one file: its path, and a guarded line it adds
+			const world = touching({ '.github/workflows/lint.yml': '# eslint-disable\n' });
+			await conflictingDraft(world);
+			await world.tracker.removeSignal('10', 'go');
+			const says = () => readStatusNote(world.tracker.note('1') ?? '', '').current?.sentence;
+			expect(says()).toContain('2 Tripwires hold it');
+			const { conflictsAgent } = world;
+			world.conflictsAgent = (req) => {
+				world.trees.write(tree(), '.github/workflows/check.yml', 'on: push\n');
+				return conflictsAgent(req);
+			};
+			await queue({ ...watch(world), logbook: world.logbook }, false);
+
+			expect(loggedOf(world, 'handed').at(-1)?.steps).toMatchObject([
+				{
+					cause: 'tripwire',
+					tripwires: [
+						{ file: '.github/workflows/lint.yml' },
+						{ file: '.github/workflows/check.yml' }
+					]
+				}
+			]);
+			expect(says()).toContain('3 Tripwires hold it');
+		});
+
+		it('still names the Feature that a waiting Ticket waits on once the fix gives up', async () => {
+			const world = makeWorld();
+			await conflictingDraft(world);
+			await world.tracker.removeSignal('10', 'go');
+			await world.tracker.block('2', '11');
+			await world.tracker.addSignal('1', 'go');
+			await buildFeature(deps(world), setup(world), '1');
+			const [handed] = loggedOf(world, 'handed');
+			expect(handed).toMatchObject({ cause: 'question', blocking: ['10'] });
+			expect(handed).not.toHaveProperty('steps');
+
+			world.conflictsAgent = blocked;
+			await queue({ ...watch(world), logbook: world.logbook }, false);
+
+			expect(loggedOf(world, 'handed').at(-1)?.steps).toEqual([
+				{ cause: 'question', blocking: ['10'] },
+				{ cause: 'conflict' }
+			]);
+			expect(world.tracker.note('1')).toContain('See to Feature #10 first');
+			expect(lastSaid(world)).toContain('is still open too: See to Feature #10 first.');
+			expect(world.tracker.signalsOf('1')).toEqual(['needsInfo']);
+		});
+
 		it('adds Merge conflict when a person pushed to the branch first', async () => {
 			const { world, pull, during, run, boxes } = await handedBack();
 			during(() => {
