@@ -9552,6 +9552,30 @@ describe('the Conflict fix in --watch', () => {
 			expect(loggedOf(world, 'conflictFix')).toHaveLength(1);
 		});
 
+		it('asks no step again that the person settled before the fix gave up, and keeps its tick', async () => {
+			const { world, during, run, note, boxes } = await handedBack();
+			const [shown] = loggedOf(world, 'tripwire');
+			// the person presses Keep on the Tripwire while the fix runs
+			during(() => {
+				world.logbook.write({
+					kind: 'tripwireCall',
+					feature: '1',
+					file: 'package.json',
+					content: shown?.content ?? null,
+					call: 'keep',
+					by: 'ann',
+					at: '2026-12-18T00:00:00Z'
+				});
+			}, blocked);
+			await run();
+
+			expect(boxes()).toEqual(['review', 'tripwire', 'conflict']);
+			expect(note().match(/[☐☑]/g)).toEqual(['☐', '☑', '☐']);
+			expect(withoutTermLinks(note())).toContain('**Waiting on you**: 2 steps, then the Go');
+			expect(lastSaid(world)).toContain('is still open too: Pick a Choice.');
+			expect(lastSaid(world)).not.toContain('Keep or undo');
+		});
+
 		it('adds the Tripwire its own fix sets off to the step that waits', async () => {
 			const { world, during, run, boxes } = await handedBack();
 			during(() => {

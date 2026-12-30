@@ -32,12 +32,15 @@ describe('the merge-order scenario of the dev page', () => {
 		// the script keeps its mock files under the temp dir, and runs itself again under a watcher unless told it is watched
 		vi.stubEnv('TMPDIR', temp);
 		vi.stubEnv('NIGHTJAR_UI_DEV_WATCHED', '1');
+		// the script's clock, which its made-up history measures back from
+		vi.stubEnv('NIGHTJAR_UI_NOW', '2026-11-02T09:30:00Z');
 		vi.spyOn(console, 'log').mockImplementation(() => {});
 		process.argv = [argv[0] ?? 'node', 'ui-dev.ts', 'merge-order'];
 		await import('./ui-dev.js');
 		const o = served.by;
-		if (o?.codeHost === undefined || o.tracker === undefined) throw new Error('nothing to read');
-		const { codeHost, tracker, now = () => new Date() } = o;
+		if (o?.codeHost === undefined || o.tracker === undefined || o.now === undefined)
+			throw new Error('nothing to read');
+		const { codeHost, tracker, now } = o;
 		const testMerges = o.testMergesIn?.(o.root);
 		const last = await tracker([], []);
 		const watch = watchPulls({

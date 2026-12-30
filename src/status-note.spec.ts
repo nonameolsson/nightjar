@@ -16,6 +16,7 @@ import {
 	statusNoteText,
 	strandedSentence,
 	tickedNote,
+	tickedSteps,
 	ticketsOfNote,
 	withEarlier,
 	untilText,
@@ -933,6 +934,14 @@ describe('a note with a step list', () => {
 				.filter((_, i) => i !== 1)
 				.join('\n');
 		expect(same(both).replaceAll('☑', '☐')).toBe(same(listed()));
+	});
+
+	it('is written with a step already done as if it was ticked after, and says which are', () => {
+		const steps = STEPS.map((s) => (s.cause === 'review' ? { ...s, done: true as const } : s));
+		const written = text({ ...HANDED, steps });
+		expect(written).toBe(tickedNote(listed(), new Set(['review'])));
+		expect(tickedSteps(written)).toEqual(new Set(['review']));
+		expect(tickedSteps(listed())).toEqual(new Set());
 	});
 
 	it('is left as it is when nothing new is done, or when it waits on nobody', () => {

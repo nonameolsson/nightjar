@@ -1,7 +1,7 @@
 // The Status note's step list, kept live (docs/adr/0066): what each Hand-back step of a hand-back says there, which steps Nightjar has since learned are done (a pick read back, a Keep or Undo recorded), and the note edited in place to tick them, which notifies no one. The build writes the list; the page and `--watch` tick it.
 import { stepsOf, type Cause } from './cause.js';
 import type { LogbookEntry } from './logbook.js';
-import { tickedNote, type NoteStep } from './status-note.js';
+import { tickedNote, tickedSteps, type NoteStep } from './status-note.js';
 import type { HandBackStep, OpenIssue, SteppedTripwire } from './status-shape.js';
 import type { ChangedFile } from './tripwires.js';
 import { isPicked } from './step-state.js';
@@ -45,17 +45,23 @@ function readLinks(step: HandBackStep, open: readonly OpenIssue[], pull: string)
 	return [onPull(pull)];
 }
 
-// The steps of a hand-back as its Status note lists them: `open` is what the Review left, `pull` the draft's address.
+// The steps of a hand-back as its Status note lists them: `open` is what the Review left, `pull` the draft's address, and `done` the Causes of the steps it lists as ticked.
 export const noteStepsOf = (
 	steps: readonly HandBackStep[],
-	o: { readonly feature: ItemId; readonly pull: string; readonly open?: readonly OpenIssue[] }
+	o: {
+		readonly feature: ItemId;
+		readonly pull: string;
+		readonly open?: readonly OpenIssue[];
+		readonly done?: ReadonlySet<Cause>;
+	}
 ): NoteStep[] =>
 	steps.map((step) => ({
 		cause: step.cause,
 		title: stepName(step, o.open),
 		why: stepWhy(step, o.open),
 		act: pageOf(o.feature),
-		read: readLinks(step, o.open ?? [], o.pull)
+		read: readLinks(step, o.open ?? [], o.pull),
+		...(o.done?.has(step.cause) === true ? { done: true as const } : {})
 	}));
 
 interface Handed {
@@ -68,8 +74,8 @@ interface Handed {
 // A Tripwire by its file and the content a person is asked about
 const tripKey = (t: SteppedTripwire) => `${t.file}\n${String(t.content)}`;
 
-// A Feature's last hand-back, when it asks more than one step, and the files a person has called on since its build started (`callsOf`, src/ui-logbook-map.ts, on the same rule); null for none. `fixes` are the commits the Conflict fixes made while it was handed back (docs/adr/1601), oldest first, and `after` how many of them were there when a Tripwire joined its steps, none for one the build found.
-export function handedSteps(entries: readonly LogbookEntry[]) {
+// A Feature's last hand-back, null for none, and the files a person has called on since its build started (`callsOf`, src/ui-logbook-map.ts, on the same rule). `fixes` are the commits the Conflict fixes made while it was handed back (docs/adr/1601), oldest first, and `after` how many of them were there when a Tripwire joined its steps, none for one the build found.
+function foldHanded(entries: readonly LogbookEntry[]) {
 	let handed: Handed | null = null;
 	const called = new Set<string>();
 	let fixes: string[] = [];
@@ -82,7 +88,8 @@ export function handedSteps(entries: readonly LogbookEntry[]) {
 		} else if (e.kind === 'conflictFix' && e.whileHandedBack === true) {
 			if (e.end === 'pushed' && e.commit !== undefined) fixes.push(e.commit);
 		} else if (e.kind === 'handed' && e.ticket === undefined) {
-			const tripped = stepsOf(e).flatMap((s) => s.tripwires ?? []);
+			const steps = stepsOf(e);
+			const tripped = steps.flatMap((s) => s.tripwires ?? []);
 			if (e.whileHandedBack !== true) {
 				fixes = [];
 				after = new Map(tripped.map((t) => [tripKey(t), 0]));
@@ -93,17 +100,40 @@ export function handedSteps(entries: readonly LogbookEntry[]) {
 				after.set(tripKey(t), fixes.length);
 				called.delete(t.file);
 			}
-			handed =
-				e.steps === undefined || e.steps.length < 2
-					? null
-					: {
-							steps: e.steps,
-							open: e.open ?? [],
-							...(e.head === undefined ? {} : { head: e.head })
-						};
+			handed = { steps, open: e.open ?? [], ...(e.head === undefined ? {} : { head: e.head }) };
 		} else if (e.kind === 'tripwireCall') called.add(e.file);
 	}
-	return handed === null ? null : { ...handed, called, fixes, after };
+	return { handed, called, fixes, after };
+}
+
+// A Feature's last hand-back with what `foldHanded` says of it, when it asks more than one step; null for none.
+export function handedSteps(entries: readonly LogbookEntry[]) {
+	const { handed, ...since } = foldHanded(entries);
+	return handed === null || handed.steps.length < 2 ? null : { ...handed, ...since };
+}
+
+// Where the steps a Feature was handed back with (`steps`) stand as a Conflict fix adds `added` to them (docs/adr/1601): `open`, those that still wait, a Tripwire's with only its files nobody has called on, and `done`, the Causes of the settled ones. A step is settled when the Status note `written` has its tick, or when a person has called on each of its files. A file the fix trips again is asked about by `added`, so it is in neither.
+export function stepsLeft(
+	steps: readonly HandBackStep[],
+	o: {
+		readonly added: readonly HandBackStep[];
+		readonly entries: readonly LogbookEntry[];
+		readonly written: string | undefined;
+	}
+): { readonly open: HandBackStep[]; readonly done: ReadonlySet<Cause> } {
+	const { called } = foldHanded(o.entries);
+	const ticked = o.written === undefined ? new Set<Cause>() : tickedSteps(o.written);
+	const again = new Set(o.added.flatMap(stepFiles));
+	const open = steps.flatMap((step): HandBackStep[] => {
+		if (ticked.has(step.cause)) return [];
+		if (step.cause !== 'tripwire' || stepFiles(step).length === 0) return [step];
+		const tripwires = (step.tripwires ?? []).filter(
+			(t) => !called.has(t.file) && !again.has(t.file)
+		);
+		return tripwires.length === 0 ? [] : [{ ...step, tripwires }];
+	});
+	const waits = new Set([...open, ...o.added].map((s) => s.cause));
+	return { open, done: new Set(steps.map((s) => s.cause).filter((c) => !waits.has(c))) };
 }
 
 // The branch as it stands now, against what a hand-back left on it

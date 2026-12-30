@@ -78,7 +78,7 @@ The Feature comes back to you, with needs a person and the Cause Merge conflict,
 - **A Conflict fix did not work**: Nightjar could not resolve the conflicts with the check green.
 - **The draft conflicts again after its last Conflict fix.** [`conflicts.fixRounds`](../reference/factory-json.md#conflictsfixrounds) says how many may work before that.
 
-On a Feature that already waits on you, Merge conflict is one more step. The earlier steps stay open.
+On a Feature that already waits on you, Merge conflict is one more step. The earlier steps stay open, and one you already did keeps its tick.
 
 Its caps are in [Limits](../limits.md#every-limit-its-default-and-its-key).
 

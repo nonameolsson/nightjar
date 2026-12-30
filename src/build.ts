@@ -307,7 +307,14 @@ import {
 	type StatusNote,
 	type WaitingComment
 } from './status-note.js';
-import { handedSteps, noteStepsOf, pageOf, settledSteps, tickSteps } from './step-ticks.js';
+import {
+	handedSteps,
+	noteStepsOf,
+	pageOf,
+	settledSteps,
+	stepsLeft,
+	tickSteps
+} from './step-ticks.js';
 import { stepName, stepWhy } from './step-words.js';
 import { stoppedFromFleet } from './stop-request.js';
 import {
@@ -5868,7 +5875,7 @@ function stillAsked(back: HandedBack, added: readonly HandBackStep[]) {
 const signalsBeside = (signals: SignalNames, back: HandedBack | undefined): SignalNames =>
 	back === undefined ? signals : { ...signals, human: signals[back.signal] };
 
-// How a Conflict fix of a draft that was handed back lets go of the Feature when it leaves a new step: no Signal, as the hand-back's was never taken off, so one the person took off stays off and a Go they gave stays on. What the Tracker shows now says the rest: with the Go on, a build comes next and nothing is asked; with the hand-back's Signal off, the comment alone; else the Status note lists every open step too.
+// How a Conflict fix of a draft that was handed back lets go of the Feature when it leaves a new step: no Signal, as the hand-back's was never taken off, so one the person took off stays off and a Go they gave stays on. What the Tracker shows now says the rest: with the Go on, a build comes next and nothing is asked; with the hand-back's Signal off, the comment alone; else the Status note lists every step too, those the person has settled ticked (`stepsLeft`).
 async function letGoBeside(
 	deps: Deps,
 	of: Pick<HandingOver, 'feature' | 'note' | 'session'> & {
@@ -5889,13 +5896,22 @@ async function letGoBeside(
 	}
 	const { open } = back.review;
 	const { cause, steps } = stillAsked(back, o.added);
-	const earlier = back.steps.map((s) => stepName(s, open)).join(', ');
+	const written = statusNoteOf(await tracker.comments(id), await tracker.me(), tracker.owner);
+	// a step the person has settled is not asked again, and keeps its tick
+	const left = stepsLeft(back.steps, {
+		added: o.added,
+		entries: deps.logbook.read(id) ?? [],
+		written: written?.body
+	});
+	const earlier = left.open.map((s) => stepName(s, open)).join(', ');
 	const comment = askText(
 		id,
-		{
-			...o.ask,
-			cause: `${o.ask.cause}\n\nWhat the Feature was handed back with before is still open too: ${earlier}.`
-		},
+		earlier === ''
+			? o.ask
+			: {
+					...o.ask,
+					cause: `${o.ask.cause}\n\nWhat the Feature was handed back with before is still open too: ${earlier}.`
+				},
 		session,
 		o.added[0]?.cause ?? cause,
 		tracker.owner
@@ -5904,7 +5920,6 @@ async function letGoBeside(
 		await letGo(deps, feature, { signal: null, note: null, comment }, note);
 		return;
 	}
-	const written = statusNoteOf(await tracker.comments(id), await tracker.me(), tracker.owner);
 	const read = written === undefined ? null : readStatusNote(written.body, '').current;
 	const listed = written === undefined ? [] : ticketsOfNote(written.body);
 	const asking: Asking = {
@@ -5925,6 +5940,7 @@ async function letGoBeside(
 					steps: noteStepsOf(steps, {
 						feature: id,
 						pull: pull.url,
+						done: left.done,
 						...(open === undefined ? {} : { open })
 					})
 				}),

@@ -161,7 +161,8 @@ describe.each(adapters)('the %s Logbook', (_name, make) => {
 				title: 'Keep or undo `package.json`',
 				why: 'The branch changes a guarded file that no Ticket named.',
 				act: 'http://127.0.0.1:4545/features/1',
-				read: [{ text: 'Read it on the pull request', url: 'https://example.test/pull/1' }]
+				read: [{ text: 'Read it on the pull request', url: 'https://example.test/pull/1' }],
+				done: true as const
 			}
 		];
 		note({

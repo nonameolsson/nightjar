@@ -131,7 +131,7 @@ The state of a **Feature** whose pull request from Nightjar a person merged: not
 _Avoid_: done, landed, shipped, completed
 
 **Stranded**:
-A **Feature** whose latest **Build** on this machine was taken and never let go, and that no live process holds. The next run hands it back before it takes any work (ADR 0024).
+A **Feature** whose latest **Build** on this machine was taken and never let go, and that no live process holds. The next run hands it back before it takes any work (ADR 0024). One whose run died in a **Conflict fix** made while it was handed back is not Stranded: the next run only takes working off, and the hand-back stays (ADR 1601).
 _Avoid_: orphaned, lost, zombie, stale
 
 **Cause**:

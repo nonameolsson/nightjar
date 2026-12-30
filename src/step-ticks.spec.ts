@@ -4,7 +4,7 @@ import type { Decision, LogbookEntry } from './logbook.js';
 import { statusNoteText } from './status-note.js';
 import type { HandBackStep, OpenIssue } from './status-shape.js';
 import { answerKey } from './step-state.js';
-import { handedSteps, noteStepsOf, settledSteps, tickSteps } from './step-ticks.js';
+import { handedSteps, noteStepsOf, settledSteps, stepsLeft, tickSteps } from './step-ticks.js';
 
 const PULL = 'https://github.com/o/app/pull/9';
 const OPEN: readonly OpenIssue[] = [
@@ -212,6 +212,54 @@ describe("a hand-back's steps as its Status note lists them", () => {
 				'factory.json': ['b', 'p', 'p', 'p']
 			};
 			expect(await waitingOn(files)).toEqual(['review']);
+		});
+
+		describe('and adds a step', () => {
+			const [review, tripwire] = STEPS;
+			const conflict: HandBackStep = { cause: 'conflict' };
+			const left = async (
+				o: { calls?: readonly string[]; picked?: readonly string[]; added?: HandBackStep } = {}
+			) => {
+				const { tracker, tick } = await noted();
+				await tick([HANDED], o.picked);
+				return stepsLeft(STEPS, {
+					added: [o.added ?? conflict],
+					entries: [HANDED, ...(o.calls ?? []).map(call)],
+					written: tracker.note('1')
+				});
+			};
+
+			it('has every step open while the person has settled none', async () => {
+				expect(await left()).toEqual({ open: STEPS, done: new Set() });
+			});
+
+			it('calls a step done that its note has ticked, or whose every file has a call', async () => {
+				expect(await left({ picked: ['q1', 'q2'] })).toEqual({
+					open: [tripwire],
+					done: new Set(['review'])
+				});
+				expect(await left({ calls: ['package.json', 'factory.json'] })).toEqual({
+					open: [review],
+					done: new Set(['tripwire'])
+				});
+			});
+
+			it('names only the files of a Tripwire with no call yet', async () => {
+				const { open, done } = await left({ calls: ['package.json'] });
+				expect(open[1]?.tripwires).toEqual([{ file: 'factory.json', content: 'b' }]);
+				expect(done).toEqual(new Set());
+			});
+
+			it('takes the tick off a Tripwire step the fix adds a file to', async () => {
+				const added: HandBackStep = {
+					cause: 'tripwire',
+					tripwires: [{ file: 'package.json', content: 'a2' }]
+				};
+				expect(await left({ calls: ['package.json', 'factory.json'], added })).toEqual({
+					open: [review],
+					done: new Set()
+				});
+			});
 		});
 
 		it('asks again about a file the fix itself trips a Tripwire on, whatever was called on it before', async () => {

@@ -74,7 +74,8 @@ const OwedNote = z.object({
 				title: z.string(),
 				why: z.string(),
 				act: z.string(),
-				read: z.array(z.object({ text: z.string(), url: z.string() })).readonly()
+				read: z.array(z.object({ text: z.string(), url: z.string() })).readonly(),
+				done: z.literal(true).optional()
 			})
 		)
 		.readonly()

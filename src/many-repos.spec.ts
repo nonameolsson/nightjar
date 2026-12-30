@@ -589,13 +589,13 @@ describe('the ports of each repo', () => {
 	it('gives a handed-back draft in another repo its Conflict fix, as the Logbook of that repo says why it waits', async () => {
 		world({ 'factory.json': json(config('other-app', { conflicts: { enabled: true } })) });
 		const id = feature('One escape', '**Repo:** other-app');
-		expect(await run(['--once'], { bootedAt: 0 })).toBe(0);
+		expect(await run(['--once'], { bootedAt: 0, now: () => NOON })).toBe(0);
 		expect(draftsOn('other-app')).toHaveLength(1);
 
 		// its Review handed it back, then the base moved on
 		const book = fileLogbook(clone(OTHER));
 		book.write({
-			at: new Date().toISOString(),
+			at: NOON.toISOString(),
 			feature: String(id),
 			kind: 'handed',
 			to: 'human',
@@ -614,6 +614,7 @@ describe('the ports of each repo', () => {
 		const idle = new AbortController();
 		await run(['--watch'], {
 			bootedAt: 0,
+			now: () => NOON,
 			stopRun: idle.signal,
 			sleep: () => {
 				idle.abort();
