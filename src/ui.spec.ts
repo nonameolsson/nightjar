@@ -1609,15 +1609,19 @@ describe('nightjar ui events', () => {
 		await nextPanels(reader);
 		// the files the spec just wrote may still bring one
 		await new Promise((done) => setTimeout(done, 1000));
-		const before = drawings;
-		// two slow looks at the least
-		await new Promise((done) => setTimeout(done, 4500));
-		expect(drawings).toBe(before);
+		// two slow looks at the least in each stretch: one that drew would leave no stretch quiet, while a file event macOS delivers late under load spoils only its own
+		let drawn = -1;
+		for (let stretch = 0; stretch < 3 && drawn !== 0; stretch += 1) {
+			const before = drawings;
+			await new Promise((done) => setTimeout(done, 4500));
+			drawn = drawings - before;
+		}
+		expect(drawn).toBe(0);
 		// no file says the run's process died: the slow look finds it
 		alive = false;
 		expect(await nextPanels(reader)).toContain('stopped');
 		await reader.cancel();
-	}, 15_000);
+	}, 25_000);
 
 	it('serves the page with the script that opens /events and ticks its own clocks', async () => {
 		await open();

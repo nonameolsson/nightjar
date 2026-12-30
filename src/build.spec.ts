@@ -11729,6 +11729,41 @@ describe('a Feedback round on the draft pull request', () => {
 			}
 		);
 
+		it('ends as Paused with no comment when the run then pauses, and tries the feedback again at the next Go', async () => {
+			const world = makeWorld();
+			const { pull, again } = await opened(world);
+			lineComment(world, pull);
+			world.feedbackAgent = (req) => ({
+				kind: 'blocked',
+				blocker: 'the reviewers disagree',
+				sessionId: req.sessionId,
+				costUsd: 1
+			});
+			const why = 'the usage limit was reached';
+			world.settle = (req) =>
+				req.kind === 'review' ? { kind: 'paused', why, sessionId: 's', costUsd: 0 } : undefined;
+			const said = world.tracker.said('1').length;
+
+			await again();
+			expect(rounds(world)).toHaveLength(1);
+			expect(world.tracker.said('1')).toHaveLength(said);
+			expect(world.tracker.signalsOf('1')).toContain('go');
+			expect(world.tracker.signalsOf('1')).not.toContain('needsInfo');
+			const note = world.tracker.note('1') ?? '';
+			expect(note).toContain('**Paused');
+			expect(note).toContain('you have nothing to do.');
+			expect(note).not.toContain('nightjar:cause changes');
+			expect(body(world).split('\n')[0]).toContain(`it paused because ${why}.`);
+			// what the round left is in the pull request, and the Go that is back on takes it up
+			expect(body(world)).toContain('the reviewers disagree');
+
+			world.settle = () => undefined;
+			await again();
+			expect(rounds(world)).toHaveLength(2);
+			expect(world.tracker.signalsOf('1')).toContain('needsInfo');
+			expect(world.tracker.said('1')).toHaveLength(said + 1);
+		});
+
 		it('gives a red round its 3 fix rounds in its own Session before it throws it away', async () => {
 			const world = makeWorld();
 			const { pull, again } = await opened(world);

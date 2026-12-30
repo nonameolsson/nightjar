@@ -4555,7 +4555,7 @@ class FeatureRun {
 				: []),
 			...(noteName === null ? [] : [move('note', { cause: 'note', workflow: noteName })])
 		];
-		// a Feedback round thrown away earlier in the run is recorded already, so on its own it only posts its comment (`pullEnd`); beside another move it is a step too, as its request still stands
+		// a Feedback round thrown away earlier in the run is recorded already, so on its own it only posts its comment, and none when the run paused (`pullEnd`); beside another move it is a step too, as its request still stands
 		const { feedbackHand } = this;
 		// every move, in the fixed order of `STEP_RANK`: the first one's Cause is the hand-back's, and gives its Signal, sentence and comment
 		const moves = rankSteps(
@@ -4890,7 +4890,7 @@ class FeatureRun {
 		return { kind: 'stopped' };
 	}
 
-	// What a run that opened or updated its draft ends on: what hands the Feature to a person, else a Feedback round thrown away earlier in the run, whose comment and needs info come now; else a pause, else the draft.
+	// What a run that opened or updated its draft ends on: what hands the Feature to a person, else a pause, else a Feedback round thrown away earlier in the run, whose comment and needs info come now; else the draft.
 	private pullEnd(
 		pull: Pull,
 		ask: HandsTo | null,
@@ -4898,13 +4898,11 @@ class FeatureRun {
 		pausedUntil: string | undefined
 	): FeatureEnd {
 		if (ask !== null) return this.askEnd(ask.signal, ask.ask, ask.cause, ask.steps);
-		if (this.feedbackHand !== null) {
-			const end = this.askEnd(this.feedbackHand.signal, this.feedbackHand.ask, 'changes');
-			// a pause still puts the Go back
-			return paused === null ? end : { ...end, signal: 'go' };
-		}
-		// the note reads Paused, now with its pull request
+		// the note reads Paused, now with its pull request; the Go is back on, so the next run tries feedback a thrown-away round left again, and nothing is asked of the person
 		if (paused !== null) return this.pausedEnd(paused.why, pausedUntil);
+		if (this.feedbackHand !== null) {
+			return this.askEnd(this.feedbackHand.signal, this.feedbackHand.ask, 'changes');
+		}
 		const sentence = this.said(this.builtSentence());
 		return {
 			signal: null,
@@ -5037,8 +5035,8 @@ class FeatureRun {
 		paused: string | null
 	): string {
 		if (handedFor !== null) return this.said(handedFor);
-		if (this.feedbackHand !== null) return this.said(asClause(this.feedbackHand.ask.sentence));
 		if (paused !== null) return this.said(`it paused because ${clause(paused)}.`);
+		if (this.feedbackHand !== null) return this.said(asClause(this.feedbackHand.ask.sentence));
 		return this.said(this.builtSentence('then'));
 	}
 

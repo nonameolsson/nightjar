@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
 	CAUSE_FAMILIES,
@@ -82,9 +83,37 @@ describe('the Causes', () => {
 		});
 		expect(causeWords('secretFound')).toEqual({
 			label: 'Secret found',
-			move: "Remove the secret from the branch's history, then give the Go again.",
+			move: "Revoke the secret, remove it from the branch's history, then give the Go again.",
 			acts: ['go', 'feature']
 		});
+		expect(causeWords('stranded').move).toBe(
+			'Give the Go again, and Nightjar goes on from where it stopped.'
+		);
+	});
+
+	it('says each Cause’s move as the table of its Article does', () => {
+		const article = readFileSync(
+			new URL('../docs/articles/learn/the-cause.md', import.meta.url),
+			'utf8'
+		);
+		const table = article.split('## Every Cause, and its move')[1]?.split('\n## ')[0] ?? '';
+		// a cell may break a move into two sentences, where the page has one
+		const plain = (text: string) =>
+			text
+				.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+				.replace(/[.:;] (\w)/g, (_, next: string) => `, ${next.toLowerCase()}`)
+				.trim();
+		const moves = new Map(
+			table
+				.split('\n')
+				.filter((row) => row.startsWith('| '))
+				.map((row) => row.split('|').slice(1, -1).map(plain))
+				.map((cells) => [cells[0], cells.at(-1)])
+		);
+		for (const cause of CAUSES) {
+			const { label, move } = causeWords(cause);
+			expect(moves.get(label), label).toBe(plain(move));
+		}
 	});
 
 	it('words a Ticket that fails the Ticket contract as Ticket to fix, in the Answer or decide family, with Open on the Tracker as its act', () => {

@@ -98,7 +98,7 @@ Comment on the draft as you would for a colleague, then give the Feature the Go 
 - **Only trusted people's comments count:** the [`trusted`](configure.md#every-key) list when it is set, else people with write access. On Azure Repos that is the project's Contributors group.
 - **A comment in a resolved thread does not count**, nor does a reply such as "fixed in abc1234" there. Reopen the thread, and it counts again and starts a round. See [Feedback that needs no change](learn/talk-back.md#a-feedback-round-nightjar-answers-you).
 
-When a round cannot be finished, the Feature gets [`needs-info`](reference/signals.md#needs-info) and a comment that says how to go on. The pull request lists what is unanswered, under **Feedback**. The work is kept on the side branch that ends in `-attempt-feedback`.
+When a round cannot be finished, the Feature gets [`needs-info`](reference/signals.md#needs-info) and a comment that says how to go on. The pull request lists what is unanswered, under **Feedback**. The work is kept on the side branch that ends in `-attempt-feedback`. If the run pauses after that round, the Go goes back on instead, with no comment, and the next run tries your feedback again.
 
 ### Without a Go
 

@@ -72,7 +72,7 @@ const WORDS: Readonly<Record<Cause, CauseWords>> = {
 	},
 	stranded: {
 		label: 'Stranded',
-		move: 'See what the last run left, then give the Go again.',
+		move: 'Give the Go again, and Nightjar goes on from where it stopped.',
 		acts: ['feature', 'go']
 	},
 	tripwire: {
@@ -82,7 +82,7 @@ const WORDS: Readonly<Record<Cause, CauseWords>> = {
 	},
 	secretFound: {
 		label: 'Secret found',
-		move: "Remove the secret from the branch's history, then give the Go again.",
+		move: "Revoke the secret, remove it from the branch's history, then give the Go again.",
 		acts: ['go', 'feature']
 	},
 	unknown: {
