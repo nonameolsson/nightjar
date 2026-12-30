@@ -1,4 +1,4 @@
-// The Settings page of `nightjar ui` (`/settings`, docs/adr/0067): Your settings, a form over every key of the person's config.json, with what the run going says where it goes by another value, and Repo settings (src/ui-repo-settings.ts). Both files are read on every request, and each part says why it cannot be drawn without taking the other with it. A save of Your settings writes the person's config.json and nothing else, judged by its schema alone; the App's private key file is never read.
+// The Settings page of `nightjar ui` (`/settings`, docs/adr/0067): Your settings, a form over every key of the person's config.json, with what the run going says where it goes by another value, Repo settings (src/ui-repo-settings.ts) and Notifications (src/ui-notifications.ts). Each file is read on every request, and each part says why it cannot be drawn without taking the other with it. A save of Your settings writes the person's config.json and nothing else, judged by its schema alone; the App's private key file is never read.
 import type { IncomingHttpHeaders } from 'node:http';
 import { z } from 'zod';
 import { browserScript, joinScripts, serverValues } from './browser-script.js';
@@ -25,8 +25,10 @@ import {
 import { BACKOFF_MS, PAUSE_MS } from './queue.js';
 import { why } from './say.js';
 import { pidAlive } from './status-reader.js';
+import { SERVICE_WORKER_PATH } from './service-worker.js';
 import { readStatus, statusPath, type Status } from './status.js';
 import { fromAnotherSite } from './ui-fleet-actions.js';
+import { DEVICE_TEST_PATH, DEVICES_PATH, notificationsPart } from './ui-notifications.js';
 import { repoNote, repoSettings, type RepoState } from './ui-repo-settings.js';
 import {
 	codeText,
@@ -83,9 +85,9 @@ const NAMES: Readonly<Record<PersonKey, { readonly label: string; readonly unit:
 	backoffSeconds: { label: 'First Rate limit wait', unit: 'seconds' }
 };
 
-// The Settings page's own script, for each of its two forms: the list of what Save would change, Save and Undo (src/browser/settings.ts).
+// The Settings page's own script (src/browser/settings.ts): for each of its two forms the list of what Save would change, Save and Undo, and the buttons of Notifications.
 export const SETTINGS_SCRIPT = joinScripts(
-	serverValues({ settingText }),
+	serverValues({ settingText, DEVICES_PATH, DEVICE_TEST_PATH, SERVICE_WORKER_PATH }),
 	browserScript('settings')
 );
 
@@ -438,12 +440,12 @@ export function settingsAnswer(o: {
 	}
 }
 
-/** The Settings page's content: Your settings and Repo settings, a tab each, both read on this request. `repo` says how the page stands on Repo settings, and with its `away`, a page opened through the `--allow-host` name, Your settings change limits and pace only; `alive` says whether the run that wrote status.json still lives. */
+/** The Settings page's content: Your settings, Repo settings and Notifications, a tab each, all read on this request. `repo` says how the page stands on Repo settings, and with its `away`, a page opened through the `--allow-host` name, Your settings change limits and pace only; `alive` says whether the run that wrote status.json still lives. */
 export function settingsMain(
 	root: string,
 	env: Env,
 	repo: RepoState,
 	alive?: (pid: number) => boolean
 ): Html {
-	return html`<header><h1>Settings</h1></header>${settingsTabs(repoNote(repo))}${yourSettings(env, repo.away, goingRun(root, alive))}${repoSettings(root, repo)}`;
+	return html`<header><h1>Settings</h1></header>${settingsTabs(repoNote(repo))}${yourSettings(env, repo.away, goingRun(root, alive))}${repoSettings(root, repo)}${notificationsPart(env)}`;
 }

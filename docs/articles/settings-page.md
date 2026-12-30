@@ -4,12 +4,13 @@ The **Settings** page of [`nightjar ui`](reference/cli.md#nightjar-ui) (`/settin
 
 ![The Settings page of nightjar ui, open on Your settings](https://nonameolsson.github.io/nightjar/pictures/settings.png)
 
-It has two tabs:
+It has three tabs:
 
-| Tab | Whom a change is for | What **Save** does |
+| Tab | Whom a change is for | How you change it |
 | --- | --- | --- |
-| **Your settings** | Only you, in every repo | Writes your own file at once |
-| **Repo settings** | Everyone in this repo | Opens [a draft pull request](#change-repo-settings) |
+| **Your settings** | Only you, in every repo | **Save** writes your own file at once |
+| **Repo settings** | Everyone in this repo | **Save** opens [a draft pull request](#change-repo-settings) |
+| **Notifications** | Only this device | [One button](#turn-on-notifications), at once |
 
 Each tab says where its settings are kept, and when a change counts. A tab says **not saved** while it holds a change you have not saved.
 
@@ -86,5 +87,28 @@ The other keys your file sets are listed under **Read-only here**, each linked t
 - **The open pull request has another value than the page.** Press **Reload**, then make your change again.
 - **The push or the pull request is refused.** The page shows what git or your Code host said. If the branch was pushed first, the page names it, so you can open the pull request yourself.
 - **You are on your phone.** Repo settings are read-only there, as they hold the commands Nightjar runs ([What your phone can change](phone.md#what-your-phone-can-change)).
+
+## Turn on Notifications
+
+A **Notification** is a short message Nightjar sends to your phone or computer, also while the page is closed. Turn it on once on each device you want it on:
+
+1. Open **Settings** on that device and pick the **Notifications** tab.
+2. Press **Notify me on this device**, and allow it when your browser asks. It asks only after you press.
+3. Press **Send a test**. A Notification arrives in a few seconds.
+4. Tap it to open the page.
+
+The tab then says that Notifications are on for this device. That holds after a reload, and after you start [`nightjar ui`](reference/cli.md#nightjar-ui) again. You can turn on up to 10 devices.
+
+Nightjar sends straight to the push service of your browser: Apple's, Google's, Mozilla's or Microsoft's. Each Notification is encrypted for your device, so that service cannot read it.
+
+Nightjar keeps your devices, and the key it signs with, in `devices.json` beside [your own settings](settings.md). Only your own user can read that file. If you delete it, turn each device on again.
+
+### If you cannot turn it on, or no test arrives
+
+- **Your browser refuses Notifications.** Allow them for this page in the browser's own settings, then press the button again.
+- **The browser cannot turn them on from this page.** On another device than the one Nightjar runs on, the page needs a secure address ([Open the page on your phone](phone.md)). On an iPhone, add the page to your Home Screen and open it from there.
+- **The test was not sent.** The reason stands under the button: the push service refused it, or could not be reached.
+- **The push service no longer knows this device.** Nightjar takes the device off its list. Press **Notify me on this device** again.
+- **The test was sent, but nothing shows.** Check that your phone or computer lets the browser show Notifications, and that no Focus or Do Not Disturb is on.
 
 Next: [Your own settings](settings.md)

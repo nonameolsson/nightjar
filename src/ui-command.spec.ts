@@ -7,6 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { USAGE } from './args.js';
+import { deviceId, publicKeyNow } from './devices.js';
+import { FakePushService } from './fakes/push-service.js';
 import { FakeGitHub } from './github/fake-github.js';
 import { answerKey } from './step-state.js';
 import { fileLogbook } from './logbook.js';
@@ -406,9 +408,9 @@ describe('nightjar ui', () => {
 		});
 		await listening();
 		expect(out.join('\n')).toContain('also answers https://box.tail1.ts.net');
-		// whoever the proxy lets through can write what the page writes: the Go, a reply on a pull request in the person's name, and their limits
+		// whoever the proxy lets through can write what the page writes: the Go, a reply on a pull request in the person's name, their limits and their devices
 		expect(out.join('\n')).toContain(
-			'anyone it lets through can give the Go, reply on your pull requests as you and change your limits'
+			'anyone it lets through can give the Go, reply on your pull requests as you, change your limits and have your Notifications sent to a device of theirs'
 		);
 		const port = servedPort();
 		const get = (hostHeader: string) =>
@@ -429,6 +431,43 @@ describe('nightjar ui', () => {
 		expect(await get('other.tail1.ts.net')).toBe(403);
 		expect(await get('evil.box.tail1.ts.net')).toBe(403);
 		expect(await get('box.tail1.ts.net:x')).toBe(403);
+		stop.abort();
+		expect(await done).toBe(0);
+	});
+
+	it('turns a device on and sends it a test through the --allow-host name, as a phone reaches the page', async () => {
+		const service = new FakePushService();
+		const env = { PATH: process.env.PATH, HOME: dir, XDG_CONFIG_HOME: dir };
+		const stop = new AbortController();
+		const done = runNightjar(['ui', '--port', '0', '--allow-host', 'box.tail1.ts.net'], {
+			...host(dir),
+			env,
+			push: service.post,
+			stop: stop.signal
+		});
+		await listening();
+		const post = (path: string, body: object, origin: string) =>
+			new Promise<number>((answer, fail) => {
+				const headers = { host: 'box.tail1.ts.net', origin, 'sec-fetch-site': 'same-origin' };
+				const req = request(
+					{ host: '127.0.0.1', port: servedPort(), path, method: 'POST', headers },
+					(res) => {
+						res.resume();
+						answer(res.statusCode ?? 0);
+					}
+				);
+				req.on('error', fail);
+				req.end(JSON.stringify(body));
+			});
+		const key = publicKeyNow(env);
+		const phone = { ...service.device({ signer: key }), key };
+		const own = 'https://box.tail1.ts.net';
+		expect(await post('/settings/devices', phone, 'https://evil.example')).toBe(403);
+		expect(await post('/settings/devices', phone, own)).toBe(200);
+		expect(await post('/settings/devices/test', { id: deviceId(phone.address) }, own)).toBe(200);
+		expect(service.got.map((g) => g.address)).toEqual([phone.address]);
+		// what the command printed holds nothing of the device
+		expect([...out, ...err].join('\n')).not.toContain(phone.address);
 		stop.abort();
 		expect(await done).toBe(0);
 	});

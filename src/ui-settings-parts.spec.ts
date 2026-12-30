@@ -76,7 +76,11 @@ describe('saveBar', () => {
 describe('settingsTabs', () => {
 	it('draws a tab for each part, and says on Repo settings what waits there, escaped', () => {
 		const tabs = String(settingsTabs('#7 <open>'));
-		expect(tabs.match(/role="tab"/g)).toHaveLength(2);
+		expect([...tabs.matchAll(/data-tab="([^"]+)"/g)].map((m) => m[1])).toEqual([
+			'your-settings',
+			'repo-settings',
+			'notifications'
+		]);
 		// an address names a tab by this, and no element has it as its id, so the browser does not scroll there
 		expect(tabs).toContain('data-tab="repo-settings"');
 		expect(tabs).not.toContain(' id="repo-settings"');

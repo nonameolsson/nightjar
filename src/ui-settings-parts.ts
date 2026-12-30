@@ -1,4 +1,4 @@
-// What the two parts of the Settings page share (src/ui-settings.ts, src/ui-repo-settings.ts): who a request came from, how a value and a description are said, and the Save bar.
+// What the parts of the Settings page share (src/ui-settings.ts, src/ui-repo-settings.ts, src/ui-notifications.ts): who a request came from, how a value and a description are said, and the Save bar.
 import type { IncomingHttpHeaders } from 'node:http';
 import { escape, html, joinHtml, withCode, type Html } from './html.js';
 import { handbookHref } from './handbook/handbook.js';
@@ -8,8 +8,8 @@ import { withFrom } from './ui-handbook.js';
 // The page's address on the server.
 export const SETTINGS_PATH = '/settings';
 
-// The page's two tabs, by the name an address gives each
-export type SettingsTab = 'your-settings' | 'repo-settings';
+// The page's three tabs, by the name an address gives each
+export type SettingsTab = 'your-settings' | 'repo-settings' | 'notifications';
 
 // A link to where the Handbook says more, whose way back opens the same tab
 export const docsLink = (tab: SettingsTab, slug: string, anchor: string, words: Html): Html =>
@@ -31,11 +31,11 @@ export const groupHead = (tab: SettingsTab, name: string, docs: GroupDocs = []):
 export const scopeFacts = (kept: Html, counts: Html): Html =>
 	html`<dl class="set-scope"><div><dt>Kept in</dt><dd>${kept}</dd></div><div><dt>A change counts</dt><dd>${counts}</dd></div></dl>`;
 
-// The tabs over the page's two parts. An address names a tab by its `data-tab`, not its id, so the browser neither scrolls to the tab nor focuses it; `note` is what waits in Repo settings.
+// The tabs over the page's parts. An address names a tab by its `data-tab`, not its id, so the browser neither scrolls to the tab nor focuses it; `note` is what waits in Repo settings.
 export function settingsTabs(note: string): Html {
 	const tab = (id: SettingsTab, name: string, who: string, said: string, open: boolean): Html =>
 		html`<button type="button" role="tab" id="${id}-tab" data-tab="${id}" aria-controls="${id}-panel" aria-selected="${open ? html`true` : html`false`}" tabindex="${open ? html`0` : html`-1`}"><span class="set-tab-name">${escape(name)} <small data-set-note>${escape(said)}</small> <small data-set-unsaved hidden>not saved</small></span> <span class="set-tab-who">${escape(who)}</span></button>`;
-	return html`<div class="set-tabs" role="tablist" aria-label="Whose settings">${tab('your-settings', 'Your settings', 'Only you, in every repo', '', true)}${tab('repo-settings', 'Repo settings', 'Everyone in this repo', note, false)}</div>`;
+	return html`<div class="set-tabs" role="tablist" aria-label="Whose settings">${tab('your-settings', 'Your settings', 'Only you, in every repo', '', true)}${tab('repo-settings', 'Repo settings', 'Everyone in this repo', note, false)}${tab('notifications', 'Notifications', 'Only this device', '', false)}</div>`;
 }
 
 // Whether a request reached the page through the `--allow-host` name rather than on this machine. A proxy may put this machine's own address in Host, so what it adds, and the page the request came from, count too.

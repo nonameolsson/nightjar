@@ -10,6 +10,7 @@ import { startUi, UI_PORT } from './ui.js';
 import type { FleetLimits } from './ui-fleet.js';
 import { sweepsFrom } from './ui-sweeps.js';
 import { detailFrom, listsFrom, openOnce, openPageTracker, remoteFrom } from './ui-tracker.js';
+import type { PushPost } from './web-push.js';
 
 export const UI_USAGE = `usage: nightjar ui [--port PORT] [--allow-host NAME]
 
@@ -25,6 +26,8 @@ export interface UiHost {
 	readonly request?: AzureDevOpsRequest;
 	// runs every `gh` call; a spec passes a fake GitHub
 	readonly gh?: GhRunner;
+	// posts a Notification to a push service; a spec passes a fake push service
+	readonly push?: PushPost;
 	// the page's clock, which judges a Build Stuck; the machine's unless a spec passes its own
 	readonly now?: () => Date;
 }
@@ -98,6 +101,7 @@ export async function runUiCommand(argv: readonly string[], host: UiHost): Promi
 			port,
 			...(allowHost === undefined ? {} : { allowHost }),
 			...(host.now === undefined ? {} : { now: host.now }),
+			...(host.push === undefined ? {} : { push: host.push }),
 			limits: () => {
 				try {
 					limits = limitsOf(loadPersonConfig(host.env));
@@ -159,7 +163,7 @@ export async function runUiCommand(argv: readonly string[], host: UiHost): Promi
 		say(`http://127.0.0.1:${String(ui.port)}  (Ctrl-C to stop)`);
 		if (allowHost !== undefined)
 			say(
-				`also answers https://${allowHost}, as a proxy forwards it; anyone it lets through can give the Go, reply on your pull requests as you and change your limits`
+				`also answers https://${allowHost}, as a proxy forwards it; anyone it lets through can give the Go, reply on your pull requests as you, change your limits and have your Notifications sent to a device of theirs`
 			);
 		const stop = host.stop ?? onSignals();
 		await new Promise<void>((done) => {
