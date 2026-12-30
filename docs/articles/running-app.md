@@ -51,6 +51,8 @@ Nightjar needs Chrome or Chromium on the machine, and [`nightjar doctor`](refere
 
 Nightjar captures at most 12 pages, and only once every Ticket is built and the check is green.
 
+A page that keeps a request open, such as an event stream, gets a screenshot too. It takes up to 10 seconds longer, and the pages after it usually do not.
+
 ### When a screenshot is missing
 
 The draft says `not taken:` and why, for example when a page took more than 30 seconds. A missing screenshot never holds a Feature back.

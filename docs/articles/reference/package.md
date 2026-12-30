@@ -868,7 +868,7 @@ interface CodeHost {
 	pullState?(pull: Pull): Promise<PullState>;
 	// optional, so a Code host module written before it still loads: whether the merged pull request's commits are on the repo's newest `release/` branch, read now; the Fleet's Sweep grid shows it, and a Code host without it leaves the release cell blank. Read-only: it never moves a change into a release branch.
 	releaseState?(pull: Pull): Promise<ReleaseState>;
-	// optional, so a Code host module written before it still loads: posts the build's last Review on the head commit as one code review. Its top text is the verdict, then the Standards and Spec axes side by side, each with its summary (`reviewText`). Each issue whose file and line are on the new side of the pull request's diff starts a Review thread of its own, whose first comment names the issue's axis, then its problem ending with the footer (`threadText`, which marks an issue whose `fix` is `person` as a person's to settle); every other issue goes in the top text as `file:line`, under its axis (`placeIssues`); one of them that is a person's with Choices also gets a place to be answered, which the top text points to: a top-level pull request comment headed `Decision N` (`decisionText`) on GitHub, a thread with no file on Azure Repos. The verdict is Nightjar's, approve exactly when both axes finished and found no issue, and changes none of this: it is never an approval or a request for changes. A Code host without it gets the Review as a plain comment.
+	// optional, so a Code host module written before it still loads: posts the build's last Review on the head commit as one code review. Its top text is the verdict, then the Standards and Spec axes side by side, each with its summary (`reviewText`). Each issue whose file and line are on the new side of the pull request's diff starts a Review thread of its own, whose first comment names the issue's axis, then its problem ending with the footer (`threadText`, which marks an issue whose `fix` is `person` as a person's to settle); every other issue goes in the top text as `file:line`, under its axis (`placeIssues`); one of them that is a person's with Choices also gets a place to be answered, which the top text points to: a top-level pull request comment headed `Decision N` (`decisionText`) on GitHub, a thread with no file on Azure Repos. The verdict is Nightjar's, as `Review.verdict` says, and changes none of this: it is never an approval or a request for changes. A Code host without it gets the Review as a plain comment.
 	postReview?(pull: Pull, review: Review): Promise<PostedReview>;
 	// optional, so a Code host module written before it still loads: each person's issue with Choices on the last Review `postReview` posted on the pull request, in the Review's order, with its latest trusted pick (`ChoiceQuestion`). The Review threads on a line come first, then the Decisions by their numbers. The Code host reads a pick from a trusted reply in the issue's Review thread (or its thread with no file) whose first word is one of its letters, in either case, optionally followed by `.`, `)`, `:` or `,` (`readPick`), and from a trusted conversation comment whose first word is a Decision's number and one of its letters (`2B`, `2 b`; `pickedInDecision`), and sets it on that reply's Feedback too. A Code host without it reads no picks, and its Feedback rounds answer a reply with a letter as any other Feedback. `scope` is `last` by default; with `every` it lists the person's issues of every Review Nightjar posted on the pull request, oldest Review first, each Review's in the order above, which is how a settled issue (`Settled`) is read after later Reviews replaced it as the last.
 	questions?(pull: Pull, scope?: QuestionScope): Promise<ChoiceQuestion[]>;
@@ -1565,11 +1565,16 @@ What a Review found: its verdict, a summary per axis, and the issues it raised, 
 
 ```ts
 interface Review {
-	// Nightjar's, never the model's: approve exactly when every axis that ran finished and found no issue
+	// Nightjar's, never the model's: approve exactly when every axis that ran finished, no issue holds the Review back and no criterion is not met; Advisory issues do not count
 	readonly verdict: 'approve' | 'changes';
 	// one per axis, each on a paragraph of its own, for a Review on its axes
 	readonly summary: string;
+	// the issues that hold the Review back
 	readonly issues: ReviewIssue[];
+	// Advisory issues (GLOSSARY.md): shown to a person, given to no round, and no part of the verdict; on the build's Reviews, those the ones before noticed too
+	readonly advisory?: readonly ReviewIssue[];
+	// on one axis's answer alone: the last Review's issues, each fixed or still there
+	readonly prior?: readonly PriorAnswer[];
 	// what each axis came to; left out of a Review that ran on no axes, which shows as one
 	readonly axes?: Readonly<Record<ReviewAxis, AxisReview>>;
 	// the Spec axis's answer to each acceptance criterion, in the Tickets' order; left out of a Review that gave none
@@ -1625,6 +1630,8 @@ interface ReviewIssue {
 	readonly fix: IssueFixer;
 	// the Choices on a person's issue; left out of an agent's, and of a person's with none offered
 	readonly choices?: readonly Choice[];
+	// why the Review after a round calls it still there, for the next round; left out where that Review gave no reason
+	readonly why?: string;
 	// left out of a Review that ran on no axes, as one a Code host module or a spec builds by hand
 	readonly axis?: ReviewAxis;
 }

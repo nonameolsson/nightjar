@@ -428,6 +428,29 @@ describe('the Logbook file', () => {
 		expect(fileLogbook(root).read('1')).toEqual([untitled, titled]);
 	});
 
+	it("keeps a Review's prior and Advisory issues, and reads a Review logged before them as it was", () => {
+		const root = join(dir, 'app');
+		const logbook = fileLogbook(root);
+		const older = {
+			at: started.at,
+			feature: started.feature,
+			kind: 'review' as const,
+			axis: 'spec' as const,
+			verdict: 'approve' as const,
+			summary: null,
+			issues: []
+		};
+		const issue = { file: 'a.ts', problem: 'Twice.', fix: 'agent' as const };
+		const scoped = {
+			...older,
+			prior: [{ ...issue, outcome: 'fixed' as const }],
+			advisory: [{ ...issue, problem: 'A typo.' }]
+		};
+		logbook.write(older);
+		logbook.write(scoped);
+		expect(fileLogbook(root).read('1')).toEqual([older, scoped]);
+	});
+
 	it('keeps a move between two logins of the pool, reads a Logbook from before it as before, and skips a move whose reason it does not know', () => {
 		const root = join(dir, 'app');
 		const logbook = fileLogbook(root);

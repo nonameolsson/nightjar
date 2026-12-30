@@ -163,6 +163,30 @@ describe('opening a round or a fix of the Review', () => {
 		expect(c.indexOf('id="review-round-1"')).toBeGreaterThan(c.indexOf('<div class="wf-boxes">'));
 	});
 
+	it('lists what an axis also noticed apart from its issues, with nothing to decide on it', () => {
+		const spec = axis('spec', []);
+		const noted: LogbookItem = {
+			kind: 'review',
+			review: {
+				at: at(),
+				axes: [
+					{
+						...spec,
+						entry: fromPartial<NonNullable<ReviewAxisRun['entry']>>({
+							...spec.entry,
+							advisory: [issue('A typo.', 'person')]
+						})
+					}
+				]
+			}
+		};
+		const c = card(partsOf(book(started(), ...built(), noted), null, 2));
+		const panel = c.slice(c.indexOf('id="review-round-1"'));
+		expect(panel).toMatch(/<h5>Also noticed<\/h5>[^]*?A typo\./);
+		expect(panel).toContain('<p class="empty">No issues.</p>');
+		expect(panel).not.toContain('yours to decide');
+	});
+
 	it('lists each axis’s issues in an opened round, names a person’s issue as yours to decide, and lists the unverified criteria apart', () => {
 		const c = card(partsOf(asked(), null, 2));
 		const panel = c.slice(c.indexOf('id="review-round-1"'), c.indexOf('id="review-round-2"'));

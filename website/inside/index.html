@@ -508,8 +508,8 @@
 						by: 'Other agents, sandboxed',
 						i: '<circle cx="21" cy="21" r="13"/><path d="M31 31l11 11M15 21l5 5 8-9"/>',
 						h: 'Two fresh Sessions review the whole change',
-						t: 'Neither Session wrote the code. <b>Standards</b> compares it with your repo’s rules and never sees the spec. <b>Spec</b> compares it with the Feature and never sees the rules. Both list the issues they find, and Nightjar approves the change only when there are none.',
-						s: 'An agent fixes what it can in a <b>Review round</b>, up to 3 per build. You get the issues that need a decision.',
+						t: 'Neither Session wrote the code. <b>Standards</b> compares it with your repo’s rules and never sees the spec. <b>Spec</b> compares it with the Feature and never sees the rules. Both list the issues they find, and Nightjar approves the change only when none holds it back.',
+						s: 'An agent fixes what it can in a <b>Review round</b>, up to 3 per build. The Review after it checks that round’s work. You get the issues that need a decision.',
 						d: [
 							[
 								'Why there are two reviewers',
@@ -665,7 +665,7 @@
 							[
 								4,
 								'A second Review',
-								'Both reviewers read the whole change again, and find nothing.'
+								'Both reviewers check what the round changed. Spec says the gap is closed, and neither finds a new problem in that work.'
 							],
 							[
 								5,

@@ -151,7 +151,10 @@ export function fixSaid(fix: ReviewFix): Said {
 
 // An acceptance criterion the Spec axis found nothing to show, or one whose only test passes without the change: the issue Nightjar makes of it (src/prompt.ts, `unverifiedIssue`). The latest round counts these in one line under Spec, and an opened round lists them apart.
 export const isCriterion = (i: RoundIssue) =>
-	i.axis === 'spec' && i.problem.startsWith('Acceptance criterion of ');
+	i.axis === 'spec' &&
+	i.problem.startsWith('Acceptance criterion of ') &&
+	// a criterion that is not met is an issue of its own, never counted as unverified
+	!/^Acceptance criterion of #\S+ is not met:/.test(i.problem);
 
 // The line under Spec that counts its unverified criteria: "1 criterion unverified"
 export const criteriaLine = (count: number) =>
