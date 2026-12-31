@@ -1057,12 +1057,14 @@ async function startFeature(
 			? {}
 			: { reviewFixRounds: setup.review?.fixRounds ?? DEFAULT_REVIEW_FIX_ROUNDS })
 	});
+	const standing = await tracker.standing(id);
+	// an accepted Go ends the wait (docs/adr/0048), before working goes on: a run that dies here leaves the Feature with the Go and no working, so a later run builds it
+	if (started === undefined) await endWait(signals, standing.signals);
 	await signals.on('working');
 	await signals.off('go');
-	const standing = await tracker.standing(id);
 	// ready belongs to a Ticket: one a triage put on a Lone issue or a Feature would sit beside the hand-back's Signal for good
 	if (standing.signals.includes('ready')) await signals.off('ready');
-	// a person who gives the Go takes needs a person off; a request for changes starts with no person at the Signals
+	// a request for changes is no Go, and starts no round on a Feature with needs info, so only needs a person can be on
 	if (started !== undefined && standing.signals.includes('human')) {
 		await signals.off('human');
 	}
@@ -2051,6 +2053,13 @@ function signalsOf(tracker: Tracker, feature: ItemId, note: Note): FeatureSignal
 	};
 }
 
+// The Feature's wait on a person is over: needs info and needs a person come off it, where `carried`, the Signals it has, holds them.
+async function endWait(signals: FeatureSignals, carried: readonly Signal[]): Promise<void> {
+	for (const signal of ['needsInfo', 'human'] as const) {
+		if (carried.includes(signal)) await signals.off(signal);
+	}
+}
+
 // The Nightjar mark on a Feature a build took, on a Tracker that has `addMark`. Each take puts it on again, so a Feature built before the mark existed gets it. A refusal is written to the Logbook and the build goes on: the mark is for people to filter on, no Signal, and nothing waits on it, so it is not an owed write. A Rate limit is thrown, so the run Pauses.
 async function markFeature(
 	deps: Pick<Deps, 'tracker' | 'say'>,
@@ -2803,10 +2812,7 @@ class FeatureRun {
 			);
 		}
 		if (merged !== null) {
-			const { signals } = await tracker.standing(id);
-			for (const signal of ['needsInfo', 'human'] as const) {
-				if (signals.includes(signal)) await this.signals.off(signal);
-			}
+			await endWait(this.signals, (await tracker.standing(id)).signals);
 		}
 		const unpushed =
 			(await this.tree.head()) === this.atStart.head

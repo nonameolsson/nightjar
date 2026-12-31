@@ -67,6 +67,8 @@ While Nightjar builds, it marks the work [`agent-working`](reference/signals.md#
 | [A Ticket that fails the contract](#a-ticket-whose-body-fails-the-contract): fix its body | Leave them | Take [`needs-info`](reference/signals.md#needs-info) off, and put [`factory-go`](reference/signals.md#factory-go) on |
 | [Steps on the draft](#when-a-build-leaves-you-more-than-one-move), such as a Review question or a Tripwire: do them | Leave them | Take [`needs-info`](reference/signals.md#needs-info) or [`ready-for-human`](reference/signals.md#ready-for-human) off, and put [`factory-go`](reference/signals.md#factory-go) on |
 
+If you leave [`needs-info`](reference/signals.md#needs-info) or [`ready-for-human`](reference/signals.md#ready-for-human) on the Feature, the build takes it off as it starts. That holds for a Go a run [moved from a Ticket](#a-go-on-a-ticket) too. The labels on a Ticket are yours to change.
+
 The next run goes on from the same branch and pull request. [Signals through a build](../ticket-contract.md#signals-through-a-build) has when each Signal goes on and off.
 
 ### A Ticket the branch already did
