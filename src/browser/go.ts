@@ -11,18 +11,10 @@ const goSaid = new Map<string, GoSaid>();
 // where focus goes when a press's row leaves the view: the Feature after it
 let goNext: { left: string; feature: string | undefined } | null = null;
 
+// where a Feature's row stood on Today: how tall it was, and the Features of its family's rows and lines, in the order they stood
+type GoPlace = { height: number; family: readonly string[] };
 // the Features just given the Go from Today's rows, each with the line that stands in its row's place for a moment, so the row does not vanish under the pointer without a word
-const goGiven = new Map<
-	string,
-	{
-		named: string;
-		height: number;
-		before?: string;
-		after?: string;
-		line?: HTMLElement;
-		fault?: string;
-	}
->();
+const goGiven = new Map<string, GoPlace & { named: string; line?: HTMLElement; fault?: string }>();
 // at least this long, and then until the pointer and focus have left Your move, so no row moves under either
 const GO_GIVEN_MS = 6000;
 const GO_LEFT_MS = 1000;
@@ -79,19 +71,19 @@ function applyGo(): void {
 	drawGiven();
 	moveGoFocus(drawn);
 }
-// remembers the Today row of a Feature given the Go, and the rows of its family beside it, for the line that takes its place
-function keepGiven(target: string, named: string): void {
+// where the Today row of a Feature stands now; nothing where it has none
+function goPlace(target: string): GoPlace | undefined {
 	const row = todayRow(target);
-	if (!row) return;
-	const beside = (at: Element | null) => (at instanceof HTMLElement ? at.dataset.id : undefined);
-	const before = beside(row.previousElementSibling);
-	const after = beside(row.nextElementSibling);
-	goGiven.set(target, {
-		named,
-		height: row.offsetHeight,
-		...(before === undefined ? {} : { before }),
-		...(after === undefined ? {} : { after })
+	if (!row) return undefined;
+	const family = Array.from(row.parentElement?.children ?? []).flatMap((at) => {
+		const id = at instanceof HTMLElement ? (at.dataset.id ?? at.dataset.cgiven) : undefined;
+		return id === undefined ? [] : [id];
 	});
+	return { height: row.offsetHeight, family };
+}
+// remembers the place of a Feature given the Go, for the line that takes it
+function keepGiven(target: string, named: string, place: GoPlace): void {
+	goGiven.set(target, { named, ...place });
 	const leave = () => {
 		if (inYours()) {
 			setTimeout(leave, GO_LEFT_MS);
@@ -111,17 +103,23 @@ const todayRow = (id: string) =>
 	Array.from(document.querySelectorAll<HTMLElement>('.yrow[data-id]')).find(
 		(r) => r.dataset.id === id
 	);
-// "Go given to #521, API tokens. 3rd in line. Take it back" in the place of each row that left, as tall as the row was; at the head of Your move where its family left with it. A line keeps its element from one drawing to the next, so its button keeps focus.
+// "Go given to #521, API tokens. 3rd in line. Take it back" in the place of each row that left, as tall as the row was, in its family in the order the rows had; at the head of Your move where its family left with it. A line keeps its element from one drawing to the next, so its button keeps focus.
 function drawGiven(): void {
 	const focused = document.activeElement;
 	const lines = new Set<Element>();
+	// what stands for a Feature of a family: its row, or the line this drawing has already put in its place
+	const standing = (id: string) => {
+		const line = goGiven.get(id)?.line;
+		return todayRow(id) ?? (line && lines.has(line) ? line : undefined);
+	};
 	for (const [id, given] of goGiven) {
-		const { named, height, before, after } = given;
+		const { named, height, family } = given;
 		if (todayRow(id)) continue;
 		const line = given.line ?? document.createElement('p');
 		given.line = line;
 		lines.add(line);
 		line.className = 'go-given';
+		line.dataset.cgiven = id;
 		line.style.minHeight = String(height) + 'px';
 		// its place, as the Board's Queue says it
 		const place = Array.from(document.querySelectorAll<HTMLElement>('[data-id]'))
@@ -149,8 +147,13 @@ function drawGiven(): void {
 		if (words && words.textContent !== said) words.textContent = said;
 		// only while it still waits in the Queue
 		if (back instanceof HTMLElement) back.hidden = place === undefined || given.fault !== undefined;
-		const next = after === undefined ? undefined : todayRow(after);
-		const last = before === undefined ? undefined : todayRow(before);
+		// before the nearest one after it that still stands, else after the nearest one before it
+		const at = family.indexOf(id);
+		const next = family
+			.slice(at + 1)
+			.map(standing)
+			.find(Boolean);
+		const last = family.slice(0, at).map(standing).findLast(Boolean);
 		if (next) next.before(line);
 		else if (last) last.after(line);
 		else document.querySelector('.band[data-band="yours"] .tab')?.after(line);
@@ -230,6 +233,8 @@ async function giveGo(b: HTMLElement): Promise<void> {
 	const names =
 		one === undefined ? (b.dataset.cnamed ?? '').split('; ') : [b.dataset.cnamed ?? one];
 	goNext = { left: key, feature: goAfter(b) };
+	// read before the first press, as a live event may take a row away before the last one is answered
+	const places = targets.map(goPlace);
 	const given: string[] = [];
 	const failed: string[] = [];
 	for (const [i, target] of targets.entries()) {
@@ -243,7 +248,8 @@ async function giveGo(b: HTMLElement): Promise<void> {
 		const name = names[i] ?? target;
 		if (r.ok) {
 			given.push(name);
-			keepGiven(target, name);
+			const place = places[i];
+			if (place) keepGiven(target, name, place);
 		} else failed.push(one === undefined ? name + ': ' + r.text : r.text);
 	}
 	const fault = failed.join('. ');

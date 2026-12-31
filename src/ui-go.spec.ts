@@ -90,14 +90,22 @@ function stage(answer: (feature: string) => { status: number; why?: string }, vi
 		pass: () => {
 			for (const then of timers.splice(0)) then();
 		},
-		// the rows stand in Your move's band, as on Today
-		band: () => {
+		// the rows stand in Your move's band under its head, in the order named, as on Today
+		band: (order = ['1', '2', '3']) => {
 			const band = document.createElement('section');
 			band.className = 'band';
 			band.dataset.band = 'yours';
-			band.append(...Array.from(document.querySelectorAll('article')));
+			band.innerHTML = '<div class="tab"></div>';
+			band.append(...order.map((id) => find(`article[data-id="${id}"]`)));
 			find('#panels').append(band);
 		},
+		// what stands in Your move, in order: each row by its Feature, each line by the one it speaks of
+		stands: () =>
+			Array.from(document.querySelectorAll('.yrow, .go-given')).map((e) =>
+				e.classList.contains('go-given')
+					? `line ${String(e.querySelector('[data-ctake]')?.getAttribute('data-ctake'))}`
+					: e.getAttribute('data-id')
+			),
 		focused: () => document.activeElement.textContent,
 		// a live event draws the view again without the rows named
 		swap: (gone: string[]) => {
@@ -163,6 +171,37 @@ describe('Give the Go in place', () => {
 		expect(s.count('.go-given')).toBe(1);
 		s.pass();
 		expect(s.count('.go-given')).toBe(0);
+	});
+
+	it.each([
+		['before them', ['3', '1', '2'], ['3', 'line 1', 'line 2']],
+		['after them', ['1', '2', '3'], ['line 1', 'line 2', '3']],
+		['gone with them', ['1', '2'], ['line 1', 'line 2']]
+	])(
+		'keeps the lines of two neighbouring rows given the Go at once in their order, the rest of the family %s',
+		async (_, order, stands) => {
+			const s = stage(taken);
+			s.band(order);
+			if (!order.includes('3')) s.find('article[data-id="3"]').remove();
+			await s.click('[data-cgoall]');
+			await s.click('[data-cgoall]');
+			s.swap(['1', '2']);
+			expect(s.stands()).toEqual(stands);
+			// a further live event moves none of them
+			s.swap([]);
+			expect(s.stands()).toEqual(stands);
+		}
+	);
+
+	it('keeps a line for each Feature whose row a live event took before its press was answered', async () => {
+		const s: ReturnType<typeof stage> = stage((id) => {
+			s.swap(id === '1' ? ['1'] : ['2']);
+			return taken();
+		});
+		s.band(['3', '1', '2']);
+		await s.click('[data-cgoall]');
+		await s.click('[data-cgoall]');
+		expect(s.stands()).toEqual(['3', 'line 1', 'line 2']);
 	});
 
 	it('keeps that line while focus is in Your move, and lets it go once it has left', async () => {
