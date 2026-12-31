@@ -2,7 +2,7 @@
 
 Something stopped, or nothing started. Start with `doctor`, then find what you see below.
 
-**Nightjar named a Cause?** Find it, and what to do, in [Every Cause, and its move](learn/the-cause.md#every-cause-and-its-move). The Cause is on the Feature's Status note and in Nightjar's comment, such as **Check failed** or **Machine problem**.
+**Did Nightjar hand a Feature back?** Its comment opens with your move, and its Status note links to it. [`nightjar ui`](reference/cli.md#nightjar-ui) names the **Cause**, such as **Check failed** or **Machine problem**: find it in [Every Cause, and its move](learn/the-cause.md#every-cause-and-its-move).
 
 ## First: run `doctor`
 
@@ -64,23 +64,23 @@ Check these on the Tracker:
 
 The Feature has [`needs-info`](reference/signals.md#needs-info) and the Cause **Ticket to fix**: a Ticket [fails the contract](the-go.md#a-ticket-whose-body-fails-the-contract).
 
-1. Fix each fault that Nightjar's comment lists.
+1. Make each change that Nightjar's comment asks for.
 2. Take [`needs-info`](reference/signals.md#needs-info) off the Feature and give it the Go.
 
 To find the faults before you give the Go, run [`nightjar doctor 42`](reference/cli.md#nightjar-doctor).
 
 ## A Feature that waits on another Feature
 
-Do what the Next step in Nightjar's comment says. It depends on where the other Feature, the **Blocking Feature**, stands:
+Do the steps in Nightjar's comment. The first ones depend on where the other Feature, the **Blocking Feature**, stands. The last one swaps [`needs-info`](reference/signals.md#needs-info) for the Go on your Feature.
 
-| The Blocking Feature | Next step |
+| The Blocking Feature | What to do first |
 | --- | --- |
-| has no Go yet | give it the Go |
-| is queued | wait for it, then give your Feature the Go again |
-| has an open draft | merge its pull request, then give the Go again |
-| waits on a person | see to it |
-| is merged, but the blocking Ticket is still open | close that Ticket, then give the Go again |
-| does not exist: the blocking Ticket has no Feature | close that Ticket, then give the Go again |
+| has no Go yet | give it the Go, then review and merge the pull request Nightjar opens |
+| is queued | wait for Nightjar to build it, then review and merge its pull request |
+| has an open draft | review and merge its pull request |
+| waits on a person | do what the comment on it asks, then merge its pull request |
+| is merged, but the blocking Ticket is still open | close that Ticket if the work there is done, or finish it first |
+| does not exist: the blocking Ticket has no Feature | get that Ticket built and merged, then close it |
 
 - **When every open Ticket waits**, Nightjar hands the Feature back with [`needs-info`](reference/signals.md#needs-info) before any Session, so it spends nothing. It does not take the Feature again by itself: give it the Go once the Blocking Feature has merged.
 - **When only a later Ticket waits**, Nightjar builds the Tickets before it and opens a draft with them. Its Status note says from the start where the build stops.
@@ -89,14 +89,16 @@ A Ticket blocked by another Feature's Ticket waits until that Ticket closes, whi
 
 ## A Ticket came back with `needs-info`
 
-1. Read Nightjar's comment on the Ticket. It ends with a **Next step**.
-2. If the agent asked a question, answer it in a comment. If [the check stayed red](#the-check-stayed-red-after-a-ticket), fix it on the branch.
+Nightjar's one comment on the Feature names the Ticket and says why it stopped. A question is asked on the Ticket itself.
+
+1. Open the comment from the Feature's Status note, which links it. When questions are all the Feature waits on, the link goes to the Ticket's comment.
+2. Do what it says: answer the question, or change the Ticket as it asks.
 3. Take [`needs-info`](reference/signals.md#needs-info) off the Ticket and put [`ready-for-agent`](reference/signals.md#ready-for-agent) back.
 4. Give the Feature the Go again.
 
 ## The check stayed red after a Ticket
 
-The Feature has [`needs-info`](reference/signals.md#needs-info), and Nightjar's comment opens **The check still fails after Ticket #N**. The draft's **The check fails** section names the commit and quotes the output. With no draft, the comment does. When the section says a test is [red on the base too](red-check.md#the-base-run), the fault is older than the Feature.
+The Feature has [`needs-info`](reference/signals.md#needs-info), and Nightjar's comment is headed **Fix 2 failing tests on the branch**, with your number. It names the check's command and the branch. The draft's **The check fails** section names the commit and quotes the output. When the section says a test is [red on the base too](red-check.md#the-base-run), the fault is older than the Feature.
 
 1. Run the check on that branch, fix what fails, and push the fix.
 2. Take [`needs-info`](reference/signals.md#needs-info) off the Feature and give it the Go. Nightjar goes on from your push.
@@ -107,7 +109,7 @@ The comment also says why the fix rounds stopped: they ran out, one left the sam
 
 The check stops with an error such as `Cannot find type definition file for 'node'`, though your lock file names the package. The install in the Feature's worktree is missing or was cut short. When the red check names no failing test, Nightjar [runs `setup` again](red-check.md#setup-runs-again) first. If `setup` fails then, it hands the Feature back with the Cause **Machine problem**.
 
-1. Run your `setup` command in the worktree that the **Next step** names, with the network up, until it ends cleanly.
+1. Run your `setup` command in the worktree that Nightjar's comment names, with the network up, until it ends cleanly.
 2. Take [`needs-info`](reference/signals.md#needs-info) off the Feature and give it the Go. Nightjar goes on from the branch.
 
 If the repo has no [`setup`](configure.md#setup-install-what-the-build-needs) command, add one.
@@ -132,7 +134,7 @@ Only comments from trusted people reach the agent: those with write access, or o
 
 ## A Feature stopped because GitHub or the network was unreachable
 
-You need not do anything yet. Nightjar puts the Go back and tries the Feature again on its own, 5 and then 15 minutes later: a [Retry](learn/spending-and-waiting.md#a-retry-the-build-tries-again-later). The Status note says **Paused** until the next try, and a comment names the fault.
+You need not do anything yet. Nightjar puts the Go back and tries the Feature again on its own, 5 and then 15 minutes later: a [Retry](learn/spending-and-waiting.md#a-retry-the-build-tries-again-later). The Status note says **Paused** until the next try and names the fault. No comment is posted.
 
 - **To build it sooner**, run [`nightjar 42`](reference/cli.md#nightjar-build).
 - **To stop the retries**, take the Go off.

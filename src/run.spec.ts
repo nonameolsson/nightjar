@@ -950,7 +950,32 @@ describe('watchRun', () => {
 	const watches: RunWatch[] = [];
 	afterEach(() => {
 		for (const w of watches.splice(0)) w.close();
+		vi.restoreAllMocks();
 	});
+
+	// how long a file event may take: macOS brings one late under load
+	const FILE_EVENT = { timeout: 15_000, interval: 500 };
+	// Writes again and again until `check` passes. The system never tells of a write made before a file watch is live, and nothing says when it is: under load that takes longer than any pause a spec could make.
+	const writeUntil = (write: () => void, check: () => void) =>
+		vi.waitFor(() => {
+			try {
+				check();
+			} catch (error) {
+				write();
+				throw error;
+			}
+		}, FILE_EVENT);
+	// Holds the slow look off, so only a file event can bring a read, and answers a call that makes the slow looks due now. `vi.waitFor` keeps the real timers.
+	const noSlowLook = () => {
+		const looks: (() => void)[] = [];
+		vi.spyOn(globalThis, 'setInterval').mockImplementation((look: () => void) => {
+			looks.push(look);
+			return setTimeout(() => undefined, 0);
+		});
+		return () => {
+			for (const look of looks) look();
+		};
+	};
 
 	const statusOf = (root: string) => join(root, '.factory', 'status.json');
 	const changeStatus = (root: string, change: Record<string, unknown>) => {
@@ -980,29 +1005,38 @@ describe('watchRun', () => {
 		expect(reads).toEqual([readRun(root, { alive: live, now })]);
 	});
 
-	it('calls onChange with the new view after the status file changes, within the debounce', async () => {
+	it('calls onChange with the new view after the status file changes, by the file watch alone', async () => {
+		noSlowLook();
 		const root = fixture('format-1-with-slots');
 		const { reads } = watching(root);
-		await sleep(300);
-		changeStatus(root, { spentTodayUsd: 2.5 });
-		await vi.waitFor(() => expect(reads).toHaveLength(2), { timeout: 1000 });
+		await writeUntil(
+			() => changeStatus(root, { spentTodayUsd: 2.5 }),
+			() => expect(reads).toHaveLength(2)
+		);
 		expect(spentOf(reads[0])).toBe(1.5);
 		expect(spentOf(reads[1])).toBe(2.5);
-	});
+	}, 20_000);
 
 	it('does not call onChange for a rewrite that changes nothing the view shows', async () => {
+		noSlowLook();
 		const root = fixture('format-1-with-slots');
 		const { reads } = watching(root);
-		await sleep(300);
+		// a change the view shows comes, so the watch is live
+		await writeUntil(
+			() => changeStatus(root, { spentTodayUsd: 8 }),
+			() => expect(reads).toHaveLength(2)
+		);
 		// the run's pid is no part of the public view
 		changeStatus(root, { pid: 4243 });
 		changeStatus(root, { pid: 4244 });
 		await sleep(400);
-		expect(reads).toHaveLength(1);
-		// the watch is still alive: a change the view shows still comes
-		changeStatus(root, { spentTodayUsd: 9 });
-		await vi.waitFor(() => expect(reads).toHaveLength(2), { timeout: 1000 });
-	});
+		expect(reads).toHaveLength(2);
+		// and it still is after them
+		await writeUntil(
+			() => changeStatus(root, { spentTodayUsd: 9 }),
+			() => expect(reads).toHaveLength(3)
+		);
+	}, 35_000);
 
 	it('calls onChange within the slow look when the run dies with no file change', async () => {
 		const root = fixture('format-1-with-slots');
@@ -1014,6 +1048,7 @@ describe('watchRun', () => {
 	}, 10_000);
 
 	it('watches a .factory/ that appears after the watch starts, and calls onChange for it', async () => {
+		const slowLook = noSlowLook();
 		const root = fixture('never');
 		const { reads } = watching(root);
 		expect(reads[0]).toMatchObject({ run: { state: 'never' } });
@@ -1023,28 +1058,33 @@ describe('watchRun', () => {
 			join(root, '.factory', 'status.json')
 		);
 		// the slow look finds .factory/, reads it and starts the file watch
-		await vi.waitFor(() => expect(reads).toHaveLength(2), { timeout: 4000 });
+		slowLook();
+		expect(reads).toHaveLength(2);
 		expect(reads[1]).toMatchObject({ run: { state: 'idle' }, slots: 3 });
-		// a change now comes from the file watch, well before the next slow look; the watch starts in the same tick as that read, so give it a moment to be ready
-		await sleep(300);
-		changeStatus(root, { spentTodayUsd: 7 });
-		await vi.waitFor(() => expect(reads).toHaveLength(3), { timeout: 1000 });
+		// a change now comes from the file watch, as no further slow look does
+		await writeUntil(
+			() => changeStatus(root, { spentTodayUsd: 7 }),
+			() => expect(reads).toHaveLength(3)
+		);
 		expect(spentOf(reads[2])).toBe(7);
-	}, 10_000);
+	}, 20_000);
 
 	it("calls onChange when the Claude login's Pause is written and when it is cleared, with no run going", async () => {
+		noSlowLook();
 		const root = fixture('never');
 		const { reads } = watching(root);
 		const paused = (read: RunRead | undefined) => (read?.supported ? read.loginPause : undefined);
 		expect(paused(reads[0])).toBeNull();
-		await sleep(300);
-		storePause(login, usagePause('2026-11-30T14:50:00.000Z'));
-		await vi.waitFor(() => expect(reads).toHaveLength(2), { timeout: 1000 });
+		await writeUntil(
+			() => storePause(login, usagePause('2026-11-30T14:50:00.000Z')),
+			() => expect(reads).toHaveLength(2)
+		);
 		expect(paused(reads[1])).toMatchObject({ limit: 'usage', window: 'fiveHour' });
+		// the watch is live now, so the one removal is not lost
 		rmSync(join(login, PAUSE_FILE));
-		await vi.waitFor(() => expect(reads).toHaveLength(3), { timeout: 1000 });
+		await vi.waitFor(() => expect(reads).toHaveLength(3), FILE_EVENT);
 		expect(paused(reads[2])).toBeNull();
-	});
+	}, 35_000);
 
 	it('calls onChange no more after close, not for a file change and not for a dead process', async () => {
 		const root = fixture('format-1-with-slots');

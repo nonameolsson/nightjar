@@ -4,7 +4,14 @@ import type { Decision, LogbookEntry } from './logbook.js';
 import { statusNoteText } from './status-note.js';
 import type { HandBackStep, OpenIssue } from './status-shape.js';
 import { answerKey } from './step-state.js';
-import { handedSteps, noteStepsOf, settledSteps, stepsLeft, tickSteps } from './step-ticks.js';
+import {
+	handedSteps,
+	noteStepsOf,
+	openStepsOf,
+	settledSteps,
+	stepsLeft,
+	tickSteps
+} from './step-ticks.js';
 
 const PULL = 'https://github.com/o/app/pull/9';
 const OPEN: readonly OpenIssue[] = [
@@ -87,6 +94,38 @@ describe("a hand-back's steps as its Status note lists them", () => {
 			'Change to `factory.json`'
 		]);
 		expect(tripwire?.read[0]?.url).toMatch(`${PULL}/files#diff-`);
+	});
+
+	it('keeps the line the Hand-back comment has for each step, in the same order', () => {
+		const at = { feature: '1', pull: PULL, open: OPEN };
+		const said = ['Answer the questions.', 'Keep or undo the changes.'];
+		expect(noteStepsOf(STEPS, { ...at, said }).map((s) => s.said)).toEqual(said);
+		expect(noteStepsOf(STEPS, at).some((s) => 'said' in s)).toBe(false);
+	});
+
+	it('says what each waiting step still asks: the questions with no pick, the files with no call, name or change', async () => {
+		const handed = handedSteps([HANDED, call('package.json')]);
+		if (handed === null) throw new Error('no hand-back');
+		const asks = (over: { picked?: string[]; named?: string; since?: string[] } = {}) =>
+			openStepsOf(STEPS, handed, {
+				picked: () => Promise.resolve(new Set(over.picked)),
+				named: (file) => file === over.named,
+				branch: () =>
+					Promise.resolve({
+						changed: [{ file: 'factory.json', content: 'b' }],
+						since: new Set(over.since),
+						contentAt: () => Promise.resolve(null)
+					})
+			});
+		expect(await asks()).toEqual([
+			{ cause: 'review', questions: 2 },
+			{ cause: 'tripwire', files: ['factory.json'] }
+		]);
+		expect(await asks({ picked: ['q1'], named: 'factory.json' })).toEqual([
+			{ cause: 'review', questions: 1 },
+			{ cause: 'tripwire', files: [] }
+		]);
+		expect((await asks({ since: ['README.md'] }))[0]).toEqual({ cause: 'review', questions: 0 });
 	});
 
 	it('links the pull request where there is nothing nearer', () => {

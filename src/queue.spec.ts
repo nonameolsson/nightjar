@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { termLink, withoutTermLinks } from './footer.js';
+import { withoutTermLinks } from './footer.js';
 import { fileLoginPauses, poolPauses, type LoginPause } from './login-pause.js';
 import { DAILY_LIMIT, pauseWords } from './limit.js';
 import {
@@ -31,7 +31,7 @@ import { handedDraftOf } from './handed-draft.js';
 import { FOOTER } from './fakes/footer.js';
 import { fileLogbook, noteFor, type Decision, type Logbook, type Place } from './logbook.js';
 import { mergesPass, type MergesPass } from './merges.js';
-import { faultStep, nextStepText, pausedStep, strandedStep } from './next-step.js';
+import { pausedNote, RETRY_NOTE } from './next-step.js';
 import type { Waiting } from './plan.js';
 import {
 	buildNamed,
@@ -56,7 +56,7 @@ import { publishMark, type PublishMark } from './publish.js';
 import { RateLimit } from './rate-limit.js';
 import { DEFAULT_SIGNAL_NAMES, type Signal } from './signals.js';
 import type { Doing, Happened, Queued, WaitingOnYou } from './status.js';
-import { statusNoteText, untilText } from './status-note.js';
+import { statusNoteText, untilText, waitingOfNote } from './status-note.js';
 import { noteStepsOf } from './step-ticks.js';
 import { STATUS_MARKER } from './tracker.js';
 import { branchFor, GitFailure } from './worktree.js';
@@ -175,11 +175,9 @@ describe('queue --once', () => {
 		w.failWith(new Error('the network went away'));
 		expect(await queue(w.deps, true)).toBe(1);
 		expect(w.tracker.signalsOf('2')).toEqual(['needsInfo']);
-		expect(w.tracker.said('2')[0]).toMatch(
-			/^\*\*Waiting on you\*\*: Nightjar stopped on a fault: the network went away\./
-		);
+		expect(w.tracker.said('2')[0]).toMatch(/^\*\*Restart this when the network is back\*\*\n/);
 		expect(w.tracker.note('2')).toContain(
-			'**Waiting on you**: Nightjar stopped on a fault: the network went away.'
+			'<!-- nightjar:why Nightjar stopped on a fault: the network went away. -->'
 		);
 		expect(w.happened).toEqual([
 			{
@@ -188,11 +186,14 @@ describe('queue --once', () => {
 				title: 'Older',
 				why: 'the network went away',
 				startedAt: new Date(2026, 9, 30, 9).toISOString(),
+				next: [
+					'Swap the label `needs-info` for `factory-go`. Nightjar then continues where it stopped.'
+				],
 				cause: 'passing'
 			}
 		]);
 		// the Status note names the same Cause as the event
-		expect(w.tracker.note('2')).toContain('**Cause**: Passing fault');
+		expect(w.tracker.note('2')).toContain('<!-- nightjar:cause passing -->');
 	});
 
 	it('records a machine problem for a git command that failed, such as a commit a signing agent refused', async () => {
@@ -200,7 +201,7 @@ describe('queue --once', () => {
 		w.failWith(new GitFailure('git commit failed: error: 1Password: agent returned an error'));
 		expect(await queue(w.deps, true)).toBe(1);
 		expect(w.happened).toMatchObject([{ kind: 'failed', feature: '2', cause: 'machine' }]);
-		expect(w.tracker.note('2')).toContain('**Cause**: Machine problem');
+		expect(w.tracker.note('2')).toContain('<!-- nightjar:cause machine -->');
 	});
 
 	it('records a machine problem for a fault while the Feature was set up, and unknown for one it cannot place', async () => {
@@ -213,18 +214,27 @@ describe('queue --once', () => {
 		elsewhere.failWith(new BuildFault(new Error('boom'), { ...run, place: { kind: 'review' } }));
 		await queue(elsewhere.deps, true);
 		expect(elsewhere.happened).toMatchObject([{ cause: 'unknown' }]);
-		expect(elsewhere.tracker.note('2')).toContain('**Cause**: Cause unknown');
+		expect(elsewhere.tracker.note('2')).toContain('<!-- nightjar:cause unknown -->');
 	});
 
-	it('gives a Feature handed back on a fault its Next step, in the comment and the event', async () => {
+	it('says the same Next step of a fault in the comment, the Status note, the event and the terminal', async () => {
 		const w = world();
-		w.failWith(new Error('the network went away'));
-		await queue({ ...w.deps, signals: DEFAULT_SIGNAL_NAMES }, true);
-		// the network is a passing fault, so there is nothing to fix before the Go
-		const next = faultStep(DEFAULT_SIGNAL_NAMES, { passing: true });
-		expect(w.tracker.said('2')[0]).toContain(nextStepText(next));
-		expect(w.tracker.note('2')).toContain(nextStepText(next));
+		w.failWith(new Error('the disk is full'));
+		const line: string[] = [];
+		await queue({ ...w.deps, say: (l) => line.push(l) }, true);
+		const next = [
+			'Fix what that names, in the repo or on the machine that ran Nightjar.',
+			'Swap the label `needs-info` for `factory-go`. Nightjar then continues where it stopped.'
+		];
+		const [comment = ''] = w.tracker.said('2');
+		expect(comment).toContain(next.map((l, i) => `${String(i + 1)}. ${l}`).join('\n'));
+		expect(waitingOfNote(w.tracker.note('2') ?? '', '')?.next).toEqual(next);
 		expect(w.happened[0]).toMatchObject({ kind: 'failed', next });
+		expect(line).toEqual(
+			expect.arrayContaining(
+				['Fix what stopped Nightjar', ...next].map((said) => `#2: ${said.replaceAll('`', '')}`)
+			)
+		);
 	});
 
 	it('names where in the build the fault happened, from the BuildFault the build throws', async () => {
@@ -239,13 +249,9 @@ describe('queue --once', () => {
 		);
 		await queue({ ...w.deps, signals: DEFAULT_SIGNAL_NAMES }, true);
 		const [comment = ''] = w.tracker.said('2');
-		expect(comment).toContain(
-			'**Waiting on you**: Nightjar stopped on a fault in the Review: the disk is full.'
-		);
-		// the comment's first use of the Go links to the Words page
-		expect(comment).toContain(`fix what it names before giving ${termLink('Go', 'the Go')} again`);
-		expect(comment).toContain('Logbook: nightjar ui → #2');
-		expect(comment).not.toContain('session session-4');
+		expect(comment).toContain('Nightjar stopped in the Review: the disk is full.');
+		expect(comment).not.toContain('Logbook:');
+		expect(comment).not.toContain('session-4');
 		expect(w.tracker.said('2')).toHaveLength(1);
 	});
 
@@ -269,10 +275,9 @@ describe('queue --once', () => {
 		const [comment = ''] = w.tracker.said('2');
 		expect(w.happened).toMatchObject([{ kind: 'failed', cause: 'machine' }]);
 		expect(comment).toContain(
-			"1. Repair the Feature's worktree, `/w/app/factory/2-a`: run `npm ci` there yourself"
+			'1. Run `npm ci` in `/w/app/factory/2-a`, with the network up, until it ends cleanly.'
 		);
-		expect(comment).toContain('The pull request: https://example.test/pull/9');
-		expect(comment).toContain('npm ERR! network is unreachable');
+		expect(comment).toContain('```\nnpm ERR! network is unreachable\n```');
 	});
 });
 
@@ -325,21 +330,16 @@ describe('a build stopped on a passing fault (docs/adr/0038)', () => {
 		return { w, clock, deps, runAt, retries, logbook };
 	}
 
-	it('puts the Go back on with no needs info, and its Status note and comment name the Cause, the try and the next one', async () => {
+	it('puts the Go back on with no needs info and no comment, and its Status note says Paused until the next try, why, and that Nightjar goes on by itself', async () => {
 		const r = retrying();
 		await r.runAt(0);
 		const until = new Date(START.getTime() + minutes(5)).toISOString();
 		expect(r.w.tracker.signalsOf('2')).toEqual(['go']);
 		const note = r.w.tracker.note('2') ?? '';
-		const headline = `**Paused** until ${untilText(until)}: Nightjar stopped on a passing fault in the Review (try 1 of 3): dial tcp 4.225.11.201:443: connect: network is unreachable.`;
+		const headline = `**Paused until ${untilText(until)}:** Nightjar stopped on a passing fault in the Review (try 1 of 3): dial tcp 4.225.11.201:443: connect: network is unreachable. ${RETRY_NOTE}`;
 		expect(note.split('\n')[1]).toBe(headline);
-		expect(note).toContain('**Cause**: Passing fault');
-		const comments = r.w.tracker.said('2');
-		expect(comments).toHaveLength(1);
-		expect(comments[0]?.startsWith(headline)).toBe(true);
-		expect(comments[0]).toContain('**Cause**: Passing fault');
-		expect(comments[0]).toContain(`tries it again by itself at ${untilText(until)}`);
-		expect(comments[0]).not.toContain('session session-4');
+		expect(note).toContain('<!-- nightjar:cause passing -->');
+		expect(r.w.tracker.said('2')).toEqual([]);
 		// nothing was handed back, so Your move has nothing new
 		expect(r.w.happened).toEqual([]);
 		expect(r.retries()).toMatchObject([{ attempt: 1, of: 3, until }]);
@@ -366,11 +366,13 @@ describe('a build stopped on a passing fault (docs/adr/0038)', () => {
 			{ attempt: 2, until: new Date(START.getTime() + minutes(5 + 15)).toISOString() }
 		]);
 		expect(r.w.tracker.note('2')).toContain('(try 2 of 3)');
+		// the second try posts no comment either
+		expect(r.w.tracker.said('2')).toEqual([]);
 		await r.runAt(19);
 		expect(r.w.built).toEqual(['2', '2']);
 	});
 
-	it('hands the Feature back with needs info and the Cause passing fault on the third in a row, saying the tries ran out', async () => {
+	it('hands the Feature back with needs info, the Cause passing fault and one comment on the third in a row, saying the tries ran out', async () => {
 		const r = retrying();
 		await r.runAt(0);
 		await r.runAt(5);
@@ -379,23 +381,25 @@ describe('a build stopped on a passing fault (docs/adr/0038)', () => {
 		expect(r.retries()).toHaveLength(2);
 		expect(r.w.happened).toMatchObject([{ kind: 'failed', feature: '2', cause: 'passing' }]);
 		const note = r.w.tracker.note('2') ?? '';
-		expect(note.split('\n')[1]).toMatch(/^\*\*Waiting on you\*\*: Nightjar stopped on a fault/);
-		expect(note).toContain('**Cause**: Passing fault');
+		expect(waitingOfNote(note, '')?.why).toMatch(/^Nightjar stopped on a fault/);
+		expect(note).toContain('<!-- nightjar:cause passing -->');
 		const comments = r.w.tracker.said('2');
-		expect(comments).toHaveLength(3);
-		expect(comments[2]).toContain('the tries ran out');
-		expect(comments[2]).toContain('tried this Feature 3 times in a row');
+		expect(comments).toHaveLength(1);
+		expect(comments[0]).toContain('**Restart this when the network is back**');
+		expect(comments[0]).toContain(
+			'3 tries in a row failed. Nothing is wrong with the Feature, and the work so far is saved.'
+		);
 	});
 
 	it('names the commit the build ended on in the Paused note of a try, and in the Waiting on you note once the tries ran out', async () => {
 		const r = retrying();
 		const written = '\n\nWritten for `d7c8d4c`. ';
 		await r.runAt(0);
-		expect(r.w.tracker.note('2')).toContain('**Paused**');
+		expect(r.w.tracker.note('2')).toMatch(/\n\*\*Paused(?: until [^*\n]+)?:\*\* /);
 		expect(r.w.tracker.note('2')).toContain(written);
 		await r.runAt(5);
 		await r.runAt(20);
-		expect(r.w.tracker.note('2')).toContain('**Waiting on you**');
+		expect(r.w.tracker.note('2')).toContain('**Waiting on you:**');
 		expect(r.w.tracker.note('2')).toContain(written);
 	});
 
@@ -1147,8 +1151,8 @@ describe('queue --watch with the Pull-check pass', () => {
 		);
 		await queue(w.deps, false);
 		expect(w.tracker.signalsOf('20')).toEqual(['needsInfo']);
-		expect(w.tracker.said('20').at(-1)).toMatch(
-			/^\*\*Waiting on you\*\*: Nightjar stopped on a fault: the connection was reset/
+		expect(w.tracker.said('20').at(-1)).toContain(
+			'**Fix what stopped Nightjar**\n\nNightjar stopped: the connection was reset.'
 		);
 		expect(w.built).toEqual(['2', '4']);
 	});
@@ -1173,11 +1177,9 @@ describe('queue --watch with the Pull-check pass', () => {
 		await queue({ ...w.deps, signals: DEFAULT_SIGNAL_NAMES }, false);
 		expect(w.tracker.signalsOf('20')).toEqual(['needsInfo']);
 		const [comment = ''] = w.tracker.said('20');
-		expect(comment).toContain(
-			'**Waiting on you**: Nightjar stopped on a fault in a Pull-check fix: the disk is full.'
-		);
-		expect(comment).toContain(`The pull request: ${pull.url}`);
-		expect(comment).toContain('Nightjar tries a Pull-check fix again');
+		expect(comment).toContain('Nightjar stopped while fixing failing CI jobs: the disk is full.');
+		expect(comment).toContain('Nightjar then tries the fix again, the next time it runs.');
+		expect(w.tracker.note('20')).toContain(`[Pull request #${String(pull.id)}](${pull.url})`);
 		expect(w.tracker.note('20')).toContain('in a Pull-check fix: the disk is full.');
 	});
 
@@ -1304,8 +1306,8 @@ describe('a merged pull request in the Queue (docs/adr/0048)', () => {
 		expect(await queue({ ...w.deps, merges: w.merges }, true)).toBe(0);
 		expect(w.built).toEqual(['4']);
 		expect(w.tracker.signalsOf('2')).toEqual([]);
-		expect(w.tracker.note('2')).toContain('**Merged**: Its pull request was merged on');
-		expect(w.tracker.note('2')).toContain(`**Pull request**: ${w.pull.url}`);
+		expect(w.tracker.note('2')).toContain('**Merged on ');
+		expect(w.tracker.note('2')).toContain(`[Pull request #${String(w.pull.id)}](${w.pull.url})`);
 	});
 
 	it('looks on each --watch poll, and writes nothing more for the same merge', async () => {
@@ -1330,7 +1332,7 @@ describe('a merged pull request in the Queue (docs/adr/0048)', () => {
 		};
 		await queue(deps, false);
 		expect(w.tracker.signalsOf('4')).toEqual([]);
-		expect(w.tracker.note('4')).toContain(`**Pull request**: ${later.url}`);
+		expect(w.tracker.note('4')).toContain(`[Pull request #${String(later.id)}](${later.url})`);
 		expect(w.lines.filter((l) => l.includes('#2') && l.includes('was merged'))).toHaveLength(1);
 		expect(w.built).toEqual([]);
 	});
@@ -1583,10 +1585,10 @@ describe('queue --watch with the Conflict fix pass', () => {
 		expect(w.tracker.signalsOf('20')).toEqual(['needsInfo']);
 		const [comment = ''] = w.tracker.said('20');
 		expect(comment).toContain(
-			'**Waiting on you**: Nightjar stopped on a fault in a Conflict fix: the disk is full.'
+			'Nightjar stopped while resolving a merge conflict: the disk is full.'
 		);
-		expect(comment).toContain(`The pull request: ${pull.url}`);
-		expect(comment).toContain('Nightjar tries a Conflict fix again');
+		expect(comment).toContain('Nightjar then tries the fix again, the next time it runs.');
+		expect(w.tracker.note('20')).toContain(`[Pull request #${String(pull.id)}](${pull.url})`);
 		expect(w.built).toEqual(['2', '4']);
 	});
 
@@ -3325,10 +3327,10 @@ describe('queue with several Slots', () => {
 			s.naps[0]?.wake();
 			await settle();
 			const note = w.tracker.note('2') ?? '';
-			expect(note).toContain(`**Paused** until ${untilText(at(45).toISOString())}: ${LIMIT}.`);
+			expect(note).toContain(`**Paused until ${untilText(at(45).toISOString())}:** ${LIMIT}.`);
 			expect(note).toContain('- #3 Ticket 3: built');
-			expect(note).toContain(`**Pull request**: ${pull}`);
-			expect(note).toContain(nextStepText(pausedStep(true)));
+			expect(note).toContain(`[Pull request #7](${pull})`);
+			expect(note).toContain(pausedNote(true));
 			expect(w.tracker.said('2')).toEqual([]);
 			s.stop.abort();
 			await s.end('2');
@@ -4598,10 +4600,12 @@ describe('--once with picks on every person’s issue', () => {
 			message: `Answer\n\nFactory-Feedback: comment:${String(n)}\nFactory-Feedback-Asked: comment:${String(n)}`,
 			at: early
 		}));
-		const limit = () => w.tracker.said('30').filter((c) => c.includes('5 automatic Feedback'));
+		const limit = () =>
+			w.tracker.said('30').filter((c) => c.includes('already done 5 rounds of changes'));
 		expect(await run([{ id: 'comment:7', at: late }], commits, true)).toEqual([]);
 		expect(limit()).toHaveLength(1);
-		expect(withoutTermLinks(limit()[0] ?? '')).toContain(
+		expect(limit()[0]).toContain('**Say if Nightjar should act on your picks in ');
+		expect(withoutTermLinks(w.tracker.note('30') ?? '')).toContain(
 			'Nightjar did not act on the Choices bea picked'
 		);
 
@@ -4627,11 +4631,11 @@ describe('--once with picks on every person’s issue', () => {
 		};
 
 		const named = await atLimit('d7c8d4c9f0a1');
-		expect(named).toContain('**Waiting on you**');
+		expect(named).toContain('**Waiting on you:**');
 		expect(named).toContain('\n\nWritten for `d7c8d4c`. ');
 
 		const none = await atLimit();
-		expect(none).toContain('**Waiting on you**');
+		expect(none).toContain('**Waiting on you:**');
 		expect(none).not.toContain('Written for');
 	});
 
@@ -4839,6 +4843,10 @@ describe('nightjar <id>', () => {
 			title: 'Later',
 			why: 'boom',
 			startedAt: new Date(2026, 9, 30, 9).toISOString(),
+			next: [
+				'Fix what that names, in the repo or on the machine that ran Nightjar.',
+				'Swap the label `needs-info` for `factory-go`. Nightjar then continues where it stopped.'
+			],
 			// a fault from nowhere Nightjar can place, and no git command's
 			cause: 'unknown'
 		});
@@ -4908,7 +4916,7 @@ describe('nightjar <id>', () => {
 			expect(featureExit(got)).toBe(1);
 			expect(w.tracker.signalsOf('4')).toEqual(['go']);
 			const note = w.tracker.note('4') ?? '';
-			expect(note).toContain(`**Paused** until ${untilText(at(45).toISOString())}: ${LIMIT}.`);
+			expect(note).toContain(`**Paused until ${untilText(at(45).toISOString())}:** ${LIMIT}.`);
 			expect(note).toContain('- #5 Ticket 5: built');
 			expect(w.tracker.said('4')).toEqual([]);
 		});
@@ -4946,7 +4954,7 @@ describe('nightjar <id>', () => {
 			naps[1]?.wake();
 			await run;
 			expect(w.tracker.signalsOf('4')).toEqual(['go']);
-			expect(w.tracker.note('4')).toContain('**Paused**');
+			expect(w.tracker.note('4')).toMatch(/\n\*\*Paused(?: until [^*\n]+)?:\*\* /);
 		});
 
 		it('ends the wait on a stop, and writes nothing', async () => {
@@ -5757,7 +5765,7 @@ describe('publishPass', () => {
 
 describe('the Stranded Features', () => {
 	const HEADLINE =
-		'**Waiting on you**: the run that took this Feature at 14:14 UTC ended without an outcome.';
+		'<!-- nightjar:why the run that took this Feature at 14:14 UTC ended without an outcome. -->';
 
 	// Feature #10, which a run on this machine took for a Feedback round at 14:14 and a person stopped, then the process ended before it let the Feature go
 	async function strandedWorld(
@@ -5838,18 +5846,23 @@ describe('the Stranded Features', () => {
 		const said = w.tracker.said('10');
 		expect(said).toHaveLength(1);
 		const [comment = ''] = said;
-		expect(comment.startsWith(HEADLINE)).toBe(true);
-		expect(comment).toContain(
-			'The last thing it recorded: stopped by a person during the Feedback round.'
+		const restart =
+			'Swap the label `needs-info` for `factory-go`. Nightjar then continues where it stopped.';
+		const [move, reason = '', step] = comment.split('\n\n');
+		expect(move).toBe('**Restart this Feature**');
+		expect(reason).toMatch(
+			/^Nightjar was interrupted during the build, perhaps because the machine was turned off, so nothing is wrong with the Feature\. .*any unfinished work is still on that machine\.$/
 		);
-		expect(comment).toContain(
-			"Nothing it left on `factory/10-dropped` since that branch's last push was pushed"
-		);
-		expect(comment).toContain(nextStepText(strandedStep(DEFAULT_SIGNAL_NAMES)));
-		expect(comment).toContain('Logbook: nightjar ui → #10 (on the machine that ran it)');
-		expect(comment).not.toContain('session s-1');
+		expect(step).toBe(restart);
+		expect(comment).not.toContain('Logbook:');
+		expect(comment).not.toContain('s-1');
+		// the terminal and the event say the comment's Next step, and the Logbook keeps what the run last recorded
+		expect(w.lines).toContain(`#10: ${restart.replaceAll('`', '')}`);
+		expect(w.stranded()[0]).toMatchObject({
+			why: 'stopped by a person during the Feedback round'
+		});
 		expect(w.tracker.note('10')).toContain(HEADLINE);
-		expect(w.tracker.note('10')).toContain('**Cause**: Stranded');
+		expect(w.tracker.note('10')).toContain('<!-- nightjar:cause stranded -->');
 		expect(w.happened).toContainEqual(
 			expect.objectContaining({
 				kind: 'needs-info',
@@ -5941,10 +5954,28 @@ describe('the Stranded Features', () => {
 		const w = await strandedWorld(['working']);
 		w.pushed.branch = true;
 		await takeInStranded(w.deps);
-		expect(w.tracker.said('10')[0]).toContain(
-			'Its branch `factory/10-dropped` was pushed as the run left it.'
-		);
 		expect(w.stranded()[0]).toMatchObject({ pushed: true });
+	});
+
+	it('names a Ticket the interrupted run handed back, with why and its attempt, from the Logbook', async () => {
+		const why = 'it reached its budget';
+		const w = await strandedWorld(['working'], {
+			note: 'building',
+			entries: [
+				{ kind: 'buildStarted', by: 'go', branch: 'factory/10-dropped', workflow: null },
+				{ kind: 'signal', signal: 'working', on: true, pid: 4242 },
+				{ kind: 'handed', to: 'needsInfo', why, cause: 'outOfReach', ticket: '11' },
+				{ kind: 'thrownAway', branch: 'factory/10-dropped-attempt-11', why, ticket: '11' }
+			]
+		});
+		await w.tracker.addSignal('11', 'needsInfo');
+		await takeInStranded(w.deps);
+		const [comment = '', ...more] = w.tracker.said('10');
+		expect(more).toEqual([]);
+		expect(comment).toContain('**Make Ticket #11 smaller, or let Nightjar try again**');
+		expect(comment).toContain('Nightjar was interrupted during the build.');
+		expect(comment).toContain('`factory/10-dropped-attempt-11`');
+		expect(comment).toContain('On #11, swap the label `needs-info` for `ready-for-agent`.');
 	});
 
 	it('takes in a Feature with a Building note and no Signal', async () => {
@@ -5952,7 +5983,7 @@ describe('the Stranded Features', () => {
 		expect(await queue(w.deps, true)).toBe(0);
 		expect(w.atBuild).toEqual([['needsInfo']]);
 		expect(w.tracker.note('10')).toContain(HEADLINE);
-		expect(w.tracker.said('10')[0]?.startsWith(HEADLINE)).toBe(true);
+		expect(w.tracker.said('10')[0]?.startsWith('**Restart this Feature**')).toBe(true);
 	});
 
 	it("takes in a Feature with no Signal whose Building note the owner wrote before a Nightjar App, writing the App's own note beside it", async () => {
@@ -5979,7 +6010,7 @@ describe('the Stranded Features', () => {
 		expect(await fixNamed(w.deps, '2')).toBeNull();
 		expect(w.tracker.signalsOf('10')).toEqual(['needsInfo']);
 		expect(w.stranded()).toHaveLength(1);
-		expect(w.tracker.said('10')[0]?.startsWith(HEADLINE)).toBe(true);
+		expect(w.tracker.said('10')[0]?.startsWith('**Restart this Feature**')).toBe(true);
 
 		expect(await buildNamed(w.deps, '2')).not.toBeNull();
 		expect(w.atBuild).toEqual([['needsInfo']]);
@@ -6038,9 +6069,7 @@ describe('the Stranded Features', () => {
 		await untouched({ ...w, deps: { ...w.deps, lastPid: 77 } }, ['working']);
 		await takeInStranded({ ...w.deps, lastPid: 78 });
 		expect(w.tracker.signalsOf('10')).toEqual(['needsInfo']);
-		expect(w.tracker.said('10')[0]).toContain(
-			'The last thing it recorded: it had just started the build.'
-		);
+		expect(w.stranded()[0]).toMatchObject({ why: 'it had just started the build' });
 	});
 
 	it('leaves alone a Feature already handed back, or with the Go and no working', async () => {
@@ -6062,9 +6091,7 @@ describe('the Stranded Features', () => {
 		expect(await queue(w.deps, true)).toBe(0);
 		expect(w.built).toEqual(['2']);
 		expect(w.tracker.signalsOf('10')).toEqual(['needsInfo']);
-		expect(w.tracker.said('10')[0]).toContain(
-			'The last thing it recorded: it paused: the daily limit.'
-		);
+		expect(w.stranded()[0]).toMatchObject({ why: 'it paused: the daily limit' });
 		const kinds = (w.logbook.read('10') ?? [])
 			.slice(4)
 			.map((e) => (e.kind === 'signal' ? `${e.signal} ${e.on ? 'on' : 'off'}` : e.kind));

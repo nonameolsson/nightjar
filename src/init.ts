@@ -72,6 +72,7 @@ import { DEFAULT_MARK, DEFAULT_SIGNAL_NAMES, SIGNALS } from './signals.js';
 import type { FeatureWriter, ItemId, Tracker } from './tracker.js';
 import type { FeatureOutcome } from './build.js';
 import { endsWithFooter, withoutFooter } from './footer.js';
+import { isHandBackComment } from './hand-back.js';
 import { linksFor } from './ui-links.js';
 import { packageVersion, releaseOf } from './version.js';
 
@@ -1361,8 +1362,6 @@ function waitStop(given: AbortSignal | undefined): { signal: AbortSignal; end: (
 	return { signal: stop.signal, end: () => process.removeListener('SIGINT', abort) };
 }
 
-const NEXT_STEP = '**Next step**';
-
 // The names this repo's Signals are made under where a live run of the same owner builds owner-wide (docs/adr/0026): those of that run's Home repo, whose factory.json every repo of the owner must agree with on them. The run lock (docs/adr/0022) names the Home repo only while its run lives. Null where no run holds the lock, it is this repo's own, another owner's or not owner-wide, or the Home repo's factory.json cannot be read, which is said.
 async function homeSignalNames(o: InitOptions, adapters: Adapters): Promise<SignalSetup | null> {
 	const { committedFile, repoName } = adapters;
@@ -1402,12 +1401,12 @@ async function homeSignalNames(o: InitOptions, adapters: Adapters): Promise<Sign
 	return { signals: home.signals, mark: home.mark };
 }
 
-// The last comment Nightjar posted on the item with a Next step, without its signature; null when there is none.
+// The last Hand-back comment Nightjar posted on the item, without its signature and its hidden mark; null when there is none.
 async function lastStep(tracker: Tracker, id: ItemId): Promise<string | null> {
 	const comments = await tracker.comments(id);
-	const step = comments.findLast((c) => c.body.includes(NEXT_STEP) && endsWithFooter(c.body));
+	const step = comments.findLast((c) => isHandBackComment(c.body) && endsWithFooter(c.body));
 	if (step === undefined) return null;
-	return withoutFooter(step.body);
+	return withoutFooter(step.body).replace(/^<!--.*-->\n/, '');
 }
 
 // After a build that opened no pull request: the Next step Nightjar posted on each Ticket it handed back, else on the Feature, and how to give the Go again.

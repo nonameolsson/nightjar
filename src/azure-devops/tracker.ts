@@ -7,6 +7,9 @@ import {
 	type Signal,
 	type SignalNames
 } from '../signals.js';
+import { unfoldedWriteUp } from '../exploration-fold.js';
+import { unfoldedDetails } from '../hand-back.js';
+import { unfoldedEarlier } from '../status-note.js';
 import { rankOrder } from '../ticket-making.js';
 import type {
 	Account,
@@ -657,13 +660,16 @@ export class AzureBoardsTracker implements Tracker, FeatureWriter, SweepMaker {
 			url: this.api.at(
 				`${this.project}/_apis/wit/workItems/${n}/comments?format=markdown&${COMMENTS_API}`
 			),
-			body: { text: body }
+			// a work item's comment has no documented fold: a Hand-back comment's Details come last, and an Exploration's write-up stands under its heading
+			body: { text: unfoldedWriteUp(unfoldedDetails(body)) }
 		});
 		return this.api.at(`${this.project}/_workitems/edit/${n}`);
 	}
 
 	// The note is found among the first page of comments, as `comments` reads them, by the signed-in person's identity id; an edit goes through the comment update call.
-	async statusNote(id: ItemId, body: string): Promise<void> {
+	async statusNote(id: ItemId, note: string): Promise<void> {
+		// a work item's comment folds nothing
+		const body = unfoldedEarlier(note);
 		const n = String(workItem(id));
 		const got = await this.api.parse(
 			`read the comments on work item ${n}`,

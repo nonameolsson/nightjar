@@ -31,19 +31,26 @@ It goes one level deep: what those issues refer to is not followed. A reference 
 
 ## What it posts
 
-One comment on the issue, with:
+One comment on the issue. It opens with the likely cause in a sentence or two, or says that none was found and what was ruled out.
 
-- the cause, or what was ruled out when it was not found;
-- how to reproduce it;
+Then comes what you can do:
+
+- **Have the fix built.** Make the issue a Feature with Tickets, assign it to yourself and give it the [Go](learn/signals-and-the-go.md), and Nightjar builds it into a draft pull request.
+- **Explore again.** Reply on the issue with where to look, then add the explore Signal again. The next Exploration reads your reply.
+
+The comment offers to have the fix built only when it proposes one.
+
+The rest is folded under one line that you open:
+
+- how to reproduce the bug;
 - the probable fix and its side effects;
-- its confidence, whether the fix is reversible, and its blast radius;
-- a Next step.
+- how confident it is, whether the fix is reversible, and its blast radius.
 
 Then Nightjar takes the explore and working Signals off and throws the worktree away.
 
 ## When there is no answer
 
-- **The Session fails or gives no readable answer.** Nightjar still takes both Signals off, and the comment says why.
+- **The Session fails or gives no readable answer.** Nightjar still takes both Signals off. The comment says why, and how to explore the issue again.
 - **Your plan's usage limit stops it.** That is a pause, not an answer. Nightjar posts no comment and takes only the working Signal off, so [`--watch`](reference/cli.md#nightjar-build) explores the issue again once the limit resets.
 - **Your Claude login fails.** Nightjar posts no comment and takes only the working Signal off, as for a limit. A [`--watch`](reference/cli.md#nightjar-build) run ends too, and explores the issue once you sign in and start it again: see [Keep the login](unattended.md#keep-the-login).
 - **The run dies.** The working Signal stays on, as it does for a build.

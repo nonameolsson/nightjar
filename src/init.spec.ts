@@ -19,6 +19,7 @@ import { APP_OFFER } from './init.js';
 import { runNightjar, type Host } from './main.js';
 import { runLockPath } from './run-lock.js';
 import type { Prompter } from './prompter.js';
+import { QUESTIONS_MARK } from './prompt.js';
 import { recap } from './recap.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import { packageVersion, releaseOf } from './version.js';
@@ -2489,8 +2490,10 @@ describe('nightjar init on a terminal', () => {
 			expect(await tour(polls(assign, giveGo), { FAKE_CLAUDE_QUESTIONS: '1' })).toBe(0);
 			expect((await tracked().standing('2')).signals).toContain('needsInfo');
 			const said = github.said(2).at(-1) ?? '';
-			const step = said.slice(0, said.indexOf('\n\n---\n_Built by '));
-			expect(step).toContain('**Next step**');
+			// the mark that counts the question rounds is hidden on the Tracker, so the terminal leaves it out
+			expect(said.startsWith(`${QUESTIONS_MARK}\n`)).toBe(true);
+			const step = said.slice(QUESTIONS_MARK.length + 1, said.indexOf('\n\n---\n_Built by '));
+			expect(step).toContain('**Answer 1 question about this Ticket**');
 			const at = out.indexOf('nightjar: Nightjar handed back the Ticket #2, and said on it:');
 			expect(at).toBeGreaterThan(out.indexOf(ansiRecap()));
 			expect(out.slice(at + 1, -1)).toEqual(

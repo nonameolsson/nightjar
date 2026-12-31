@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	acceptanceCriteria,
+	bodyFaults,
 	criteriaOf,
 	inCode,
 	takesOf,
@@ -194,6 +195,17 @@ describe('withoutModelAndTakesLines', () => {
 		expect(withoutModelAndTakesLines('model: opus\ntakes: 3\nDo it. It takes: 3 days')).toBe(
 			'Do it. It takes: 3 days'
 		);
+	});
+});
+
+describe('bodyFaults', () => {
+	it('names what each fault of a body is, beside the sentence that says it', () => {
+		const body = '**Model:**\nJust do it.';
+		expect(bodyFaults(body).map((f) => f.gap)).toEqual([
+			{ kind: 'criteria' },
+			{ kind: 'emptyLine', name: 'Model' }
+		]);
+		expect(bodyFaults(body).map((f) => f.fault)).toEqual(ticketFaults(body));
 	});
 });
 

@@ -25,7 +25,7 @@ A Workflow can add:
 
 It adds to the build, and changes none of it. The Tickets, the check, the Review and the draft all still run. No Workflow can loosen [the sandbox](one-build.md#the-sandbox-what-the-agent-can-reach) either: a Session still cannot commit or push, and reaches no network. The one exception is [`localNetwork`](../reference/factory-json.md#workflowsnamelocalnetwork), which lets a Workflow's Steps reach your app on localhost and nothing else ([Serve the app and reach localhost](../running-app.md#serve-the-app-and-reach-localhost)).
 
-A Feature with no `**Workflow:**` line builds on [`defaultWorkflow`](../reference/factory-json.md#defaultworkflow), when you set one. Otherwise it builds as usual. A line that names no Workflow stops the Feature before it builds: it gets [`needs-info`](../reference/signals.md#needs-info), with a comment that lists the Workflows you have.
+A Feature with no `**Workflow:**` line builds on [`defaultWorkflow`](../reference/factory-json.md#defaultworkflow), when you set one. Otherwise it builds as usual. A line that names no Workflow stops the Feature before it builds: it gets [`needs-info`](../reference/signals.md#needs-info), with a comment that says which Workflow name to write in the line's place.
 
 <details>
 <summary>A Workflow that writes a note, not code</summary>

@@ -207,7 +207,7 @@ export type ReleaseState = 'in release' | 'not yet' | 'no release branch';
 export interface MergedPull {
 	readonly head: string;
 	readonly mergeCommit: string;
-	// its web address and when it merged, as an ISO time; optional, so a Code host module written before them still loads. A Go handed back over a merged branch that cannot take its base in links the pull request and dates it from them.
+	// its web address and when it merged, as an ISO time; optional, so a Code host module written before them still loads. A Go handed back over a merged branch that cannot take its base in links the pull request by its address.
 	readonly url?: string;
 	readonly mergedAt?: string;
 }

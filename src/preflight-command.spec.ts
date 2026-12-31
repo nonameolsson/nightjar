@@ -182,11 +182,19 @@ describe('nightjar preflight', () => {
 	});
 
 	it('lists its questions, numbered, and exits 1', async () => {
-		const b = bench(answering({ answer: 'questions', questions: ['Which parser?', 'GFM too?'] }));
+		const b = bench(
+			answering({
+				answer: 'questions',
+				questions: [
+					{ question: 'Which parser?', recommendation: 'marked' },
+					{ question: 'GFM too?' }
+				]
+			})
+		);
 		expect(await runPreflightOnly(b.deps, b.setup, '1')).toBe(1);
 		const text = b.errors.join('\n');
 		expect(text).toContain('#1 Documents: questions');
-		expect(text).toContain('1. Which parser?');
+		expect(text).toContain('1. Which parser? Suggested: marked');
 		expect(text).toContain('2. GFM too?');
 	});
 

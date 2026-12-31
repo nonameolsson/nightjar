@@ -1068,6 +1068,7 @@ async function runBuild(
 		sleep: wait,
 		signal: stop.signal,
 		signals: config.signals,
+		check: config.check,
 		...(config.issueStatus ? { issueStatus: true } : {}),
 		...(pullChecks === null ? {} : { pullChecks }),
 		...(conflicts === null ? {} : { conflicts }),

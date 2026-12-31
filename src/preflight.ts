@@ -185,7 +185,9 @@ export async function preflight(ctx: PreflightContext): Promise<PreflightEnd> {
 				kind: 'preflight',
 				answer,
 				...(got.answer.answer === 'questions'
-					? { questions: got.answer.questions.map((q) => q.slice(0, LOGGED_QUESTION_CHARS)) }
+					? {
+							questions: got.answer.questions.map((q) => q.question.slice(0, LOGGED_QUESTION_CHARS))
+						}
 					: {}),
 				...(got.answer.answer === 'out of reach' ? { reason: got.answer.reason } : {}),
 				session: got.sessionId

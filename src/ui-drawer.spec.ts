@@ -8,8 +8,12 @@ import { featureMarker, markConflictsHandedOver } from './build.js';
 import type { Pull } from './code-host.js';
 import { FakeCodeHost } from './fakes/code-host.js';
 import { FakeTracker } from './fakes/tracker.js';
+import { nextOf, noteWords, reviewWords, severalWords, tripwireWords } from './hand-back.js';
 import { fileLogbook, type Decision } from './logbook.js';
 import { fileSpend, ledgerPath } from './ledger.js';
+import { REVIEW_READY } from './review-choices.js';
+import { inline } from './markdown.js';
+import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import { readFactory } from './status-reader.js';
 import { StatusFile } from './status.js';
 import { renderPanels } from './ui.js';
@@ -350,6 +354,83 @@ describe('the move of a step', () => {
 	});
 });
 
+describe('a hand-back whose comment says what to do', () => {
+	const pull = { id: 7, url: 'https://github.com/o/app/pull/7' };
+	const facts = {
+		tickets: { built: 4, total: 4 },
+		lone: false,
+		pull,
+		signals: DEFAULT_SIGNAL_NAMES
+	};
+	const choices = [
+		{ letter: 'A', label: 'Keep it', consequence: 'Nothing changes.', recommended: true }
+	];
+	const guarded = { kind: 'path', file: 'package.json', content: 'abc', guard: 'check' } as const;
+	const stops = [
+		{
+			stop: 'a guarded file',
+			words: tripwireWords(facts, [guarded], null),
+			step: { cause: 'tripwire', tripwires: [{ file: 'package.json', content: 'abc' }] },
+			open: []
+		},
+		{
+			stop: 'a question from the Review',
+			words: reviewWords(facts, {
+				issues: [{ fix: 'person', choices }],
+				end: { kind: 'person' },
+				atLimit: false
+			}),
+			step: { cause: 'review', issues: [0] },
+			open: [{ text: 'keep it?', fix: 'person', choices, question: 'comment:1' }]
+		},
+		{
+			stop: 'a Review that still asks for changes',
+			words: reviewWords(facts, {
+				issues: [{ fix: 'agent' }],
+				end: { kind: 'exhausted', rounds: 3 },
+				atLimit: false
+			}),
+			step: { cause: 'review', issues: [0] },
+			open: [{ text: 'the token is logged', fix: 'agent' }],
+			// with only the Go left, the card says so in one line, and the drawer keeps the options
+			card: REVIEW_READY
+		},
+		{
+			stop: 'a note to read',
+			words: noteWords({ lone: false, pull }),
+			step: { cause: 'note', workflow: 'exploration' },
+			open: []
+		}
+	] as const;
+
+	it.each(stops)(
+		'says each sentence of the comment in the drawer, and every option on the card or that only the Go is left: $stop',
+		async ({ words, step, open, ...stop }) => {
+			const next = nextOf(words);
+			statusFile().happened({
+				kind: 'needs-info',
+				feature: '5',
+				ticket: null,
+				why: 'it stopped',
+				next: [...next],
+				cause: step.cause,
+				open: [...open],
+				steps: [step]
+			});
+			const t = tracker();
+			mine(t, '5', 'Handed', 'needsInfo');
+			const html = page(await read(t));
+			const drawer = drawerOf(html, '5');
+			for (const line of next) expect(drawer).toContain(`<p class="dline">${inline(line)}</p>`);
+			const card = board(html);
+			const listed = words.kind === 'options' ? next : next.slice(0, 1);
+			if ('card' in stop) expect(card).toContain(stop.card);
+			else for (const line of listed) expect(card).toContain(inline(line));
+			expect(card).not.toContain('**');
+		}
+	);
+});
+
 describe('why the build stopped', () => {
 	const log = 'The check `npm test` is red.\n FAIL  src/a.spec.ts\n  got <b> `x\n';
 
@@ -382,6 +463,46 @@ describe('the steps of the box', () => {
 	const choices = [
 		{ letter: 'A', label: 'Keep it', consequence: 'Nothing changes.', recommended: true }
 	];
+
+	it('says for each of several steps the line its comment has for it, and how to restart', async () => {
+		const open = [{ text: 'keep it?', fix: 'person', choices, question: 'comment:1' }] as const;
+		const words = severalWords(
+			{
+				tickets: { built: 1, total: 1 },
+				lone: false,
+				pull: { id: 7, url: 'https://github.com/o/app/pull/7' },
+				signals: DEFAULT_SIGNAL_NAMES,
+				review: { issues: [{ fix: 'person', choices }], end: { kind: 'person' } }
+			},
+			[{ cause: 'review' }, { cause: 'note' }],
+			'human'
+		);
+		const next = nextOf(words);
+		statusFile().happened({
+			kind: 'needs-info',
+			feature: '5',
+			ticket: null,
+			why: 'it stopped',
+			next: [...next],
+			cause: 'review',
+			open: [...open],
+			steps: [
+				{ cause: 'review', issues: [0] },
+				{ cause: 'note', workflow: 'exploration' }
+			]
+		});
+		const t = tracker();
+		mine(t, '5', 'Handed', 'needsInfo');
+		const html = page(await read(t));
+		const drawer = drawerOf(html, '5');
+		// the page's own Give the Go stands where the comment says how to restart
+		for (const line of words.lines) {
+			expect(drawer).toContain(`<p class="dline">${inline(line)}</p>`);
+		}
+		const card = board(html);
+		expect(card).toContain(inline(words.lines[0] ?? ''));
+		expect(card).not.toContain('**');
+	});
 	const review = {
 		text: 'keep `quick.spec.ts`, or loosen it?',
 		fix: 'person',

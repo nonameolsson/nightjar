@@ -88,9 +88,9 @@ const noteOf = (sentence: fc.Arbitrary<string>, state: fc.Arbitrary<NoteState> =
 			until: date,
 			sentence,
 			cause,
-			faults: fc.array(text, { maxLength: 3 }),
+			shown: text,
 			tickets: fc.array(ticket, { maxLength: 3 }),
-			pull: fc.option(fc.record({ url, yourMove: fc.boolean() })),
+			pull: fc.option(fc.record({ url })),
 			next: fc.option(fc.array(nextLine, { maxLength: 3 })),
 			steps: fc.array(step, { maxLength: 3 }),
 			earlier,
@@ -133,7 +133,7 @@ describe('the commit a Status note names', () => {
 				expect(sha.startsWith(named(body)[0] ?? 'none')).toBe(true);
 				expect(without(body)).toBe(statusNoteText(note));
 				const above = body.slice(0, body.search(PARAGRAPH));
-				expect(above).toContain(`**${STATE_WORDS[note.state]}**`);
+				expect(above).toContain(`**${STATE_WORDS[note.state]}`);
 				// the headline and its hidden lines alone
 				expect(above).not.toContain('\n\n');
 			})

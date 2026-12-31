@@ -791,18 +791,26 @@ describe('Your settings, changed while a run goes', () => {
 		return got;
 	};
 	const until = (check: () => void) => vi.waitFor(check, { timeout: 50_000, interval: 50 });
+	// how many waits of the run stand now; with one Slot, which holds a Feature until it pauses, that is the Pause's
+	let asleep = 0;
+	// A build says it paused before it lets go of its Feature. A setting changed in between ends the Pause as it begins, and the run may then wait for its next poll, which no spec here ends: so a spec that changes one to end a Pause waits for the run to sleep first.
+	const sleeping = () => until(() => expect(asleep).toBeGreaterThan(0));
 	// every wait of the run lasts until the spec, or a changed setting, ends it
 	const watch = (...flags: string[]) => {
+		asleep = 0;
 		const stopRun = new AbortController();
 		const ended = run(['--watch', ...flags], {
 			now: () => NOON,
 			bootedAt: 0,
 			stopRun: stopRun.signal,
-			sleep: (_ms, signal) =>
-				new Promise<void>((done) => {
-					if (signal?.aborted === true) done();
+			sleep: async (_ms, signal) => {
+				if (signal?.aborted === true) return;
+				asleep += 1;
+				await new Promise<void>((done) => {
 					signal?.addEventListener('abort', () => done(), { once: true });
-				})
+				});
+				asleep -= 1;
+			}
 		});
 		return async () => {
 			stopRun.abort();
@@ -823,6 +831,7 @@ describe('Your settings, changed while a run goes', () => {
 		feature('One escape', 'Some words about it.');
 		const stop = watch();
 		await until(() => expect(read().run).toMatchObject({ pause: { limit: 'daily' } }));
+		await sleeping();
 		expect(sessions()).toEqual([]);
 
 		write('{ "dailyUsd": -1 }');
@@ -834,7 +843,8 @@ describe('Your settings, changed while a run goes', () => {
 		expect(said()[0]).toContain('dailyUsd: a dollar amount above 0');
 
 		write(json({ dailyUsd: 100, usageReserve: 10, parallel: 2, assignee: 'zed@contoso.com' }));
-		await until(() => expect(draftsOn('fabrikam-app')).toHaveLength(1));
+		// a run that never goes on shows in what it said
+		await until(() => expect(draftsOn('fabrikam-app'), out.join('\n')).toHaveLength(1));
 		expect(read()).toMatchObject({
 			settingsFault: null,
 			spend: { dailyUsd: 100 },
@@ -904,6 +914,7 @@ describe('Your settings, changed while a run goes', () => {
 		feature('One escape', 'Some words about it.');
 		const stop = watch();
 		await until(() => expect(read().run).toMatchObject({ pause: { limit: 'reserve' } }));
+		await sleeping();
 		write(json({ usageReserve: 10 }));
 		await until(() => expect(draftsOn('fabrikam-app')).toHaveLength(1));
 		expect(read().usageReserve).toBe(10);
@@ -925,6 +936,7 @@ describe('Your settings, changed while a run goes', () => {
 		await until(() => expect(read().run).toMatchObject({ pause: { limit: 'overage' } }));
 		// the Build says it paused first, and the login's Pause is stored once it ended
 		await until(() => expect(existsSync(file)).toBe(true));
+		await sleeping();
 		expect(draftsOn('fabrikam-app')).toEqual([]);
 		write(json({ useOverage: true }));
 		await until(() => expect(draftsOn('fabrikam-app')).toHaveLength(1));
@@ -1046,7 +1058,7 @@ describe('a Stop from the Fleet', () => {
 			expect.objectContaining({ kind: 'signal', signal: 'human', on: true })
 		);
 		// the run's stop told the Build it came from the Fleet, so its Status note says to take needs a person off
-		expect(commented()).toContain('remove `ready-for-human` and add `factory-go`');
+		expect(commented()).toContain('swap the label `ready-for-human` for `factory-go`');
 
 		// the freed Slot took the next Feature, which built into its draft
 		expect(ado.tagsOf(next)).not.toContain('factory-go');

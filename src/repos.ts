@@ -5,6 +5,7 @@ import type { SiblingRepo } from './adapters.js';
 import type { Deps, Setup } from './build.js';
 import type { CodeHost, NightjarDraft } from './code-host.js';
 import { CONFIG_FILE, ConfigError, loadConfig, loadRules, type Config } from './config.js';
+import type { Unusable } from './hand-back.js';
 import { firstLine, run, type Env } from './git.js';
 import { SIGNALS } from './signals.js';
 import { BRANCH_PREFIX } from './worktree.js';
@@ -189,22 +190,25 @@ export class RunRepos {
 	private async fetched(full: string): Promise<RepoWork> {
 		const sibling = this.o.sibling;
 		if (sibling === undefined) throw new Error(`this run builds in ${this.o.home.name} alone`);
-		const refused = (reason: string): RepoWork => ({
+		const refused = (why: string, unusable: Unusable): RepoWork => ({
 			...this.home,
-			setup: { ...this.home.setup, refused: reason }
+			setup: { ...this.home.setup, refused: { why, unusable } }
 		});
 		const typed = full.split('/').at(-1) ?? full;
 		// the Code host's own spelling names the clone, the record and the ledger's lines, so two lines that differ in case name one repo
 		const spelled = await this.spelling(typed);
 		if (spelled === null) {
 			const project = full.split('/').slice(0, -1).join('/');
+			const unseen: Unusable = { kind: 'unseenRepo', named: full };
 			if (this.home.config.codeHost.type === 'github') {
 				return refused(
-					`its \`**Repo:**\` line names \`${full}\`, and GitHub has no repo \`${typed}\` of \`${project}\` that gh's login can see; name a repo of that owner`
+					`its \`**Repo:**\` line names \`${full}\`, and GitHub has no repo \`${typed}\` of \`${project}\` that gh's login can see; name a repo of that owner`,
+					unseen
 				);
 			}
 			return refused(
-				`its \`**Repo:**\` line names \`${full}\`, and Azure Repos has no repo \`${typed}\` in \`${project}\`; name a repo of that project`
+				`its \`**Repo:**\` line names \`${full}\`, and Azure Repos has no repo \`${typed}\` in \`${project}\`; name a repo of that project`,
+				unseen
 			);
 		}
 		const repo = sibling(spelled);
@@ -212,7 +216,8 @@ export class RunRepos {
 		await this.fetch(repo, root);
 		if (!existsSync(join(root, CONFIG_FILE))) {
 			return refused(
-				`its repo \`${repo.repoName}\` has no committed ${CONFIG_FILE}, which says how a build there is checked and set up; commit one to that repo (\`nightjar init\` in a clone of it writes one)`
+				`its repo \`${repo.repoName}\` has no committed ${CONFIG_FILE}, which says how a build there is checked and set up; commit one to that repo (\`nightjar init\` in a clone of it writes one)`,
+				{ kind: 'repoWithoutConfig', repo: repo.repoName }
 			);
 		}
 		let config: Config;
@@ -223,13 +228,15 @@ export class RunRepos {
 		} catch (fault) {
 			if (!(fault instanceof ConfigError)) throw fault;
 			return refused(
-				`the ${CONFIG_FILE} of its repo \`${repo.repoName}\` cannot be used: ${why(fault)}`
+				`the ${CONFIG_FILE} of its repo \`${repo.repoName}\` cannot be used: ${why(fault)}`,
+				{ kind: 'repoConfig', repo: repo.repoName, said: why(fault) }
 			);
 		}
 		const differs = disagreement(this.o.home.config, config, repo.repoName);
 		if (differs !== null) {
 			return refused(
-				`its repo \`${repo.repoName}\` does not agree with the Home repo \`${this.o.home.name}\`: ${differs}. A run takes its Tracker, featureType, trusted logins and Signal names from its Home repo, so every repo it builds in must name the same`
+				`its repo \`${repo.repoName}\` does not agree with the Home repo \`${this.o.home.name}\`: ${differs}. A run takes its Tracker, featureType, trusted logins and Signal names from its Home repo, so every repo it builds in must name the same`,
+				{ kind: 'repoDiffers', repo: repo.repoName, home: this.o.home.name, said: differs }
 			);
 		}
 		recordRepo(this.o.homeDir, { name: repo.repoName, root });

@@ -25,7 +25,7 @@ import { recordSent, type SentReply } from './ui-reply.js';
 import { copyCommand } from './session-copy.js';
 import type { SessionWhere } from './session-where.js';
 import { folderFor, worktreesFor } from './worktree.js';
-import { featureAfterRunStep, ticketStep } from './next-step.js';
+import { nextOf, ticketQuestionWords } from './hand-back.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { styleOf } from './fakes/page-style.js';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
@@ -1613,15 +1613,19 @@ describe('nightjar ui events', () => {
 		await nextPanels(reader);
 		// the files the spec just wrote may still bring one
 		await new Promise((done) => setTimeout(done, 1000));
-		const before = drawings;
-		// two slow looks at the least
-		await new Promise((done) => setTimeout(done, 4500));
-		expect(drawings).toBe(before);
+		// two slow looks at the least in each stretch: one that drew would leave no stretch quiet, while a file event macOS delivers late under load spoils only its own
+		let drawn = -1;
+		for (let stretch = 0; stretch < 3 && drawn !== 0; stretch += 1) {
+			const before = drawings;
+			await new Promise((done) => setTimeout(done, 4500));
+			drawn = drawings - before;
+		}
+		expect(drawn).toBe(0);
 		// no file says the run's process died: the slow look finds it
 		alive = false;
 		expect(await nextPanels(reader)).toContain('stopped');
 		await reader.cancel();
-	}, 15_000);
+	}, 25_000);
 
 	it('serves the page with the script that opens /events and ticks its own clocks', async () => {
 		await open();
@@ -1889,17 +1893,24 @@ describe('nightjar ui board', () => {
 			feature: '3',
 			ticket: '8',
 			why: 'it asked 1 question, round 1',
-			next: ticketStep(DEFAULT_SIGNAL_NAMES, 'answer')
+			next: nextOf(
+				ticketQuestionWords({
+					lone: false,
+					signals: DEFAULT_SIGNAL_NAMES,
+					feature: '#3',
+					questions: [{ question: 'Which file?', recommendation: 'marks.ts' }]
+				})
+			)
 		});
 		file.happened({
 			kind: 'needs-info',
 			feature: '3',
 			ticket: null,
 			why: '1 Ticket waits',
-			next: featureAfterRunStep(DEFAULT_SIGNAL_NAMES, {
-				waiting: [{ id: '8', title: 'Facets', why: 'needs info' }],
-				red: false
-			})
+			next: [
+				'Answer the questions on Ticket #8.',
+				'Here, swap the label `needs-info` for `factory-go`. Nightjar then continues from the branch.'
+			]
 		});
 		for (let t = 1; t <= 10; t++)
 			file.happened({ kind: 'built', feature: '9', ticket: String(100 + t) });
@@ -1931,10 +1942,10 @@ describe('nightjar ui board', () => {
 		);
 		expect(card).toContain(
 			// the questions are in the Tracker comment, not on the card, so the step says where they are
-			'<p class="first"><span>Next step</span> Reply on the Tracker to the questions in Nightjar&#39;s comment.</p><details class="next" data-key="next-3-8"><summary>1 more step</summary><ol start="2"><li>Then hand it back: on this Ticket, remove <code>needs-info</code> and add <code>ready-for-agent</code>;'
+			'<p class="first"><span>Next step</span> Reply on the Tracker to the questions in Nightjar&#39;s comment.</p><details class="next" data-key="next-3-8"><summary>1 more step</summary><ol start="2"><li>Then swap the label <code>needs-info</code> for <code>ready-for-agent</code> on this Ticket,'
 		);
 		// the Feature's own Next step comes after the Tickets it speaks of
-		const deal = card.indexOf('<span>Next step</span> Deal with #8 above');
+		const deal = card.indexOf('<span>Next step</span> Answer the questions on Ticket #8.');
 		expect(deal).toBeGreaterThan(card.indexOf('Facets'));
 		const row = rest.split('<tr ').find((r) => r.includes('Webhooks')) ?? '';
 		expect(row).toContain('needs info: 1 Ticket waits');
@@ -2109,6 +2120,40 @@ describe('nightjar ui board', () => {
 		expect(drawerOf('5')).toContain('<p class="dline">Answer the questions on the Tracker.</p>');
 		expect(cardOf('Imports')).not.toContain('Another Feature');
 		expect(drawerOf('5')).not.toContain('Another Feature');
+	});
+
+	it('lists every option of a hand-back on its card, as the first alone reads as the only move, with its choice in bold and its pull request linked', () => {
+		const pull = 'https://github.com/o/app/pull/7';
+		const file = status();
+		file.doing({ kind: 'idle', nextPollAt: at.toISOString() });
+		file.happened({
+			kind: 'needs-info',
+			feature: '3',
+			ticket: null,
+			why: 'its branch trips 1 Tripwire',
+			next: [`**Keep it:** review and merge [#7](${pull}).`, '**Undo it:** revert `a.json`.'],
+			cause: 'tripwire'
+		});
+		const page = renderPanels(
+			root,
+			readFactory(root, { alive: () => true, now: () => at }),
+			NO_LINKS,
+			{
+				last: {
+					queue: [],
+					waiting: [{ kind: 'feature', id: '3', title: 'Webhooks', why: 'needs a person' }],
+					trackerCannotList: false,
+					shelf: { features: [], total: 0 },
+					person: 'ann',
+					at: at.toISOString()
+				},
+				fault: null
+			}
+		);
+		const card = page.split('<div class="table">')[0] ?? '';
+		expect(card).toMatch(
+			/<span>Next step<\/span><\/p><ol><li><strong>Keep it:<\/strong> review and merge <a class="ext" href="https:\/\/github\.com\/o\/app\/pull\/7"[^>]*>#7<\/a>\.<\/li><li><strong>Undo it:<\/strong> revert <code>a\.json<\/code>\.<\/li><\/ol>/
+		);
 	});
 
 	describe("a hand-back's steps on its card", () => {

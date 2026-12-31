@@ -17,6 +17,8 @@ describe('SecretRefused', () => {
 		const fault = new SecretRefused('GitHub', spots);
 		expect(fault.name).toBe('SecretRefused');
 		expect(fault.spots).toEqual(spots);
+		// the Hand-back comment names the Code host from here
+		expect(fault.host).toBe('GitHub');
 		expect(fault.message).toBe(
 			"GitHub's push protection refused the push: it holds a secret (src/a.ts:3, .env)"
 		);

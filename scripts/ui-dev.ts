@@ -33,11 +33,16 @@ import { repoLine, sameRepo } from '../src/repo-line.js';
 import type { RecordedRepo } from '../src/repo-record.js';
 import { SHELF_MAX } from '../src/tracker.js';
 import {
-	preflightOutOfReachStep,
-	preflightQuestionsStep,
-	secretFoundStep,
-	tripwireStep
-} from '../src/next-step.js';
+	nextOf,
+	noteWords,
+	outOfReachWords,
+	preflightQuestionWords,
+	reviewWords,
+	secretFoundWords,
+	severalWords,
+	tripwireWords,
+	type BuiltFacts
+} from '../src/hand-back.js';
 import { DEFAULT_SIGNAL_NAMES } from '../src/signals.js';
 import type { Cause, HandBackStep } from '../src/cause.js';
 import type { OpenIssue } from '../src/status-shape.js';
@@ -1395,7 +1400,34 @@ if (reviewing) {
 		ticket: null,
 		why: 'Its Review still asks for changes.',
 		...handedNow,
-		...(scenario === 'steps' ? { cause: 'review' as const, ...stepped } : {})
+		...(scenario === 'steps'
+			? {
+					cause: 'review' as const,
+					...stepped,
+					// each step's line of the comment, then how to restart
+					next: [
+						...nextOf(
+							severalWords(
+								{
+									tickets: { built: 1, total: 1 },
+									lone: false,
+									pull: { id: 305, url: 'https://github.com/o/app/pull/305' },
+									signals: DEFAULT_SIGNAL_NAMES,
+									review: {
+										issues: [
+											{ fix: 'agent' },
+											{ fix: 'person', choices: [...handedReview.open[1].choices] }
+										],
+										end: { kind: 'person' }
+									}
+								},
+								handBackSteps,
+								'human'
+							)
+						)
+					]
+				}
+			: {})
 	});
 }
 // the Feature of `review-approved`, `review-ran-out` and `review-fix-failed`: its draft opened, and, where the Review handed it back, what the build recorded
@@ -1508,24 +1540,58 @@ await tracker.statusNote(
 		'machine'
 	)
 );
+// what a hand-back's comment says of the build behind the draft `id`
+const builtInto = (id: number): BuiltFacts => ({
+	tickets: { built: 1, total: 1 },
+	lone: false,
+	pull: { id, url: `https://github.com/o/app/pull/${String(id)}` },
+	signals: DEFAULT_SIGNAL_NAMES
+});
+// the Next step of a Review that still asks for changes after its rounds
+const reviewNext = (id: number) => [
+	...nextOf(
+		reviewWords(builtInto(id), {
+			issues: [{ fix: 'agent' }, { fix: 'agent' }],
+			end: { kind: 'exhausted', rounds: 3 },
+			atLimit: false
+		})
+	)
+];
 await tracker.statusNote(
 	'264',
-	waitingNote('264', 'Its Review still asks for changes.', [
-		"Read the issues above and fix the ones that are right on the branch, or review the pull request: the Review is Nightjar's own and can be wrong.",
-		'To have Nightjar build the Feature on its branch again, remove `ready-for-human` and add `factory-go` on this Feature (keep it assigned to you). A new build gets its Review rounds again.'
-	])
+	waitingNote('264', 'Its Review still asks for changes.', reviewNext(305))
 );
+// the Next step of a Feature the Preflight had a question about, in its comment's own sentences
+const questionsNext = () => [
+	...nextOf(
+		preflightQuestionWords({
+			lone: false,
+			signals: DEFAULT_SIGNAL_NAMES,
+			questions: [{ question: 'Which CRM is meant?', recommendation: 'The one sales uses' }]
+		})
+	)
+];
+// the Next step of a Feature the Preflight found out of reach, in its comment's own sentences
+const outOfReachNext = () => [
+	...nextOf(
+		outOfReachWords({
+			lone: false,
+			signals: DEFAULT_SIGNAL_NAMES,
+			reason: 'It needs a paid API key that the build has no access to.'
+		})
+	)
+];
 if (scenario === 'preflight-stopped') {
 	// the Preflight's Status notes and Tracker Signals: questions give needs info, out of reach gives needs a person
 	tracker
 		.add({ id: '285', title: 'Sync with the CRM', assignees: ['ann'], signals: ['needsInfo'] })
 		.add({ id: '286', title: 'Live chat widget', assignees: ['ann'], signals: ['human'] });
 	// the Next steps a run writes, whose "above" and "here" the card words for itself
-	const questions = [...preflightQuestionsStep(DEFAULT_SIGNAL_NAMES)];
+	const questions = questionsNext();
 	const asks = 'Preflight: questions. Nightjar built nothing, as the Feature leaves these open.';
 	const reach =
 		'Preflight: out of reach. Nightjar built nothing, as its Sessions cannot build this Feature.';
-	const fixes = [...preflightOutOfReachStep(DEFAULT_SIGNAL_NAMES)];
+	const fixes = outOfReachNext();
 	await tracker.statusNote('285', waitingNote('285', asks, questions));
 	await tracker.statusNote('286', waitingNote('286', reach, fixes));
 	file.happened({
@@ -1570,7 +1636,7 @@ if (scenario === 'causes') {
 		'needsInfo',
 		'question',
 		'Preflight: questions. Nightjar built nothing, as the Feature leaves these open.',
-		[...preflightQuestionsStep(DEFAULT_SIGNAL_NAMES)]
+		questionsNext()
 	);
 	await handBack(
 		'511',
@@ -1578,12 +1644,16 @@ if (scenario === 'causes') {
 		'human',
 		'outOfReach',
 		'Preflight: out of reach. Nightjar built nothing, as its Sessions cannot build this Feature.',
-		[...preflightOutOfReachStep(DEFAULT_SIGNAL_NAMES)]
+		outOfReachNext()
 	);
-	await handBack('512', 'Team invites', 'human', 'review', 'Its Review still asks for changes.', [
-		"Read the issues above and fix the ones that are right on the branch: the Review is Nightjar's own and can be wrong.",
-		'Then give the Go again.'
-	]);
+	await handBack(
+		'512',
+		'Team invites',
+		'human',
+		'review',
+		'Its Review still asks for changes.',
+		reviewNext(612)
+	);
 	await handBack(
 		'513',
 		'Saved views',
@@ -1616,7 +1686,7 @@ if (scenario === 'causes') {
 		'human',
 		'note',
 		'The Feature is a note: Nightjar wrote its findings, not code.',
-		['Read the note on the pull request.']
+		[...nextOf(noteWords(builtInto(616)))]
 	);
 	await handBack(
 		'518',
@@ -1624,7 +1694,15 @@ if (scenario === 'causes') {
 		'human',
 		'tripwire',
 		'1 Tripwire holds it for a person: its branch changes a guarded file or adds a guarded line that neither the Feature nor its Tickets name.',
-		[...tripwireStep(DEFAULT_SIGNAL_NAMES)]
+		[
+			...nextOf(
+				tripwireWords(
+					builtInto(618),
+					[{ kind: 'path', file: 'package.json', content: null, guard: 'check' }],
+					null
+				)
+			)
+		]
 	);
 	await handBack(
 		'519',
@@ -1633,10 +1711,13 @@ if (scenario === 'causes') {
 		'secretFound',
 		"Nightjar could not push `factory/519-export-api`: the Code host's push protection found a secret in `src/export/client.ts:12`.",
 		[
-			...secretFoundStep(
-				DEFAULT_SIGNAL_NAMES,
-				'factory/519-export-api',
-				'factory/519-export-api-attempt-secret'
+			...nextOf(
+				secretFoundWords({
+					host: 'GitHub',
+					spots: [{ file: 'src/export/client.ts', line: 12 }],
+					branch: 'factory/519-export-api',
+					signals: DEFAULT_SIGNAL_NAMES
+				})
 			)
 		]
 	);
@@ -1691,7 +1772,10 @@ if (scenario === 'blocked') {
 		waitingNote(
 			'550',
 			'Waits on Features #471, whose draft pull request #340 is open, and #480, which has no Go and no pull request yet. Nightjar built nothing for this Feature.',
-			['Merge #340, then give the Go again.', 'Give #480 the Go.']
+			[
+				'Review and merge #340.',
+				'Add the label `go` to Feature #480. Review and merge what Nightjar then opens.'
+			]
 		)
 	);
 	// what the hand-back recorded, so its Waiting on you card says "Another Feature has to merge first" (and not "answer what it asked"), its Next step worded for the card
@@ -1701,9 +1785,9 @@ if (scenario === 'blocked') {
 		ticket: null,
 		why: 'its Tickets wait on other Features: #471, #480',
 		next: [
-			'Merge #340, then give the Go again.',
-			'Give #480 the Go.',
-			'Then hand it back: on this Feature, remove `needs-info` and add `go` (keep it assigned to you). Nightjar builds the Feature again.'
+			'Review and merge #340.',
+			'Add the label `go` to Feature #480. Review and merge what Nightjar then opens.',
+			'Swap the label `needs-info` for `go` here. Nightjar then builds both Tickets.'
 		],
 		cause: 'question',
 		blocking: ['471', '480']

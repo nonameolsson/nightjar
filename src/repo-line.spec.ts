@@ -8,6 +8,7 @@ import {
 	oneRepo,
 	otherRepo,
 	repoLine,
+	repoNamed,
 	repoOf,
 	reposOf,
 	skipWhy,
@@ -80,6 +81,12 @@ describe('the **Repo:** line', () => {
 		for (const bad of ['a b', 'a/b/c/d', 'a//b', '/a', 'a/']) {
 			expect(repoOf(`**Repo:** ${bad}`), bad).toHaveProperty('fault');
 		}
+	});
+
+	it('gives what the line names as written, a repo name or not', () => {
+		expect(repoNamed('**Repo:** `a b`')).toBe('a b');
+		expect(repoNamed('**Repo:**')).toBe('');
+		expect(repoNamed('A Feature.')).toBe('');
 	});
 });
 

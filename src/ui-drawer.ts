@@ -2,7 +2,7 @@
 import { causeMove, type Cause, type HandBackStep } from './cause.js';
 import { escape, html, joinHtml, withCode, type Html } from './html.js';
 import { inline } from './markdown.js';
-import { HAND_BACK, pageStepLine } from './next-step.js';
+import { HAND_BACK, handsBack, pageStepLine, SWAP_BACK } from './next-step.js';
 import { AXIS_NAMES } from './prompt.js';
 import type { GuardedChange } from './guarded-change.js';
 import type { HandBack, OpenIssue, SteppedTripwire } from './status-shape.js';
@@ -37,6 +37,10 @@ export interface MoveBox {
 }
 
 const line = (inner: Html): Html => html`<p class="dline">${inner}</p>`;
+
+// A Next step's lines, one under the other
+export const linesHtml = (lines: readonly string[]): Html =>
+	joinHtml(lines.map((l) => line(inline(l))));
 
 function stepHtml(step: DrawerStep, n: number): Html {
 	const { state = 'todo', beside = html``, body = html``, acts = html`` } = step;
@@ -90,7 +94,7 @@ export function nextLines(back: HandBack | undefined, shown: boolean): string[] 
 	return (back?.next ?? [])
 		.filter(
 			(l) =>
-				!l.startsWith(HAND_BACK) &&
+				!handsBack(l) &&
 				!l.startsWith('Your move is at the top of the pull request') &&
 				!/^then give the go again\.$/i.test(l)
 		)
@@ -99,8 +103,20 @@ export function nextLines(back: HandBack | undefined, shown: boolean): string[] 
 
 // How the recorded Next step says to hand the Feature back by its Signals, for a page with no button to do it; null where it says nothing of it
 export function handBackLine(back: HandBack | undefined): string | null {
-	const said = (back?.next ?? []).find((l) => l.includes(HAND_BACK));
-	return said === undefined ? null : said.slice(said.indexOf(HAND_BACK));
+	const said = (back?.next ?? []).find((l) => l.startsWith(SWAP_BACK) || l.includes(HAND_BACK));
+	if (said === undefined) return null;
+	return said.startsWith(SWAP_BACK) ? said : said.slice(said.indexOf(HAND_BACK));
+}
+
+// The line a Hand-back comment of several steps has for each of them, by its Cause, as the recorded Next step keeps them in the steps' order; empty where the Next step was not worded so.
+export function stepLines(back: HandBack | undefined): ReadonlyMap<Cause, string> {
+	const next = back?.next ?? [];
+	const steps = back?.steps ?? [];
+	const worded =
+		steps.length > 1 &&
+		next.length === steps.length + 1 &&
+		next.at(-1)?.startsWith(SWAP_BACK) === true;
+	return new Map(worded ? steps.map((step, i) => [step.cause, next[i] ?? '']) : []);
 }
 
 // The longest line of a recorded reason a step says whole
@@ -144,7 +160,11 @@ export interface InPlace {
 const plural = (n: number, one: string, many: string) => `${String(n)} ${n === 1 ? one : many}`;
 
 // A Review's step: the person's Choices to pick on the Feature page, their issues to settle, or, where a Session can fix every one, how many there are; null where the hand-back recorded none, so its step says its Cause's move
-function reviewStep(step: HandBackStep, at: StepAt): DrawerStep | null {
+function reviewStep(
+	step: HandBackStep,
+	at: StepAt,
+	sentences: readonly string[]
+): DrawerStep | null {
 	const issues = stepIssues(step, at.open);
 	if (issues.length === 0) return null;
 	const person = personsOf(step, at.open);
@@ -152,9 +172,12 @@ function reviewStep(step: HandBackStep, at: StepAt): DrawerStep | null {
 	if (person.length === 0)
 		return {
 			name: escape(`Settle ${plural(issues.length, 'Open issue', 'Open issues')}`),
-			body: line(
-				html`Fix ${issues.length === 1 ? 'it' : 'them'} on the branch, or leave ${issues.length === 1 ? 'it' : 'them'} to the next build.`
-			),
+			body:
+				sentences.length > 0
+					? linesHtml(sentences)
+					: line(
+							html`Fix ${issues.length === 1 ? 'it' : 'them'} on the branch, or leave ${issues.length === 1 ? 'it' : 'them'} to the next build.`
+						),
 			state
 		};
 	if (at.inPlace !== undefined)
@@ -165,20 +188,27 @@ function reviewStep(step: HandBackStep, at: StepAt): DrawerStep | null {
 		};
 	const picks = person.some((i) => (i.choices?.length ?? 0) > 0);
 	const [first] = person;
+	const said = state === 'done' ? [] : sentences;
+	const reply = picks || said.length > 0 ? '' : ' Reply in each Review thread.';
+	const what = line(
+		person.length === 1 && first !== undefined
+			? issueText(first.text)
+			: html`${escape(stepWhy(step, at.open))}${reply}`
+	);
 	return {
 		name: withCode(stepName(step, at.open)),
-		body: line(
-			person.length === 1 && first !== undefined
-				? issueText(first.text)
-				: html`${escape(stepWhy(step, at.open))}${picks ? '' : ' Reply in each Review thread.'}`
-		),
+		body: html`${what}${linesHtml(said)}`,
 		acts: picks ? html`<a class="act" href="${at.page}">Pick a Choice</a>` : html``,
 		state
 	};
 }
 
 // A Tripwire's step: each guarded file with its change, and Keep this change and Undo it where the page takes the call
-function tripwireStep(step: HandBackStep, at: StepAt): DrawerStep | null {
+function tripwireStep(
+	step: HandBackStep,
+	at: StepAt,
+	sentences: readonly string[]
+): DrawerStep | null {
 	const files = stepFiles(step);
 	if (files.length === 0) return null;
 	const many = files.length > 1;
@@ -201,9 +231,12 @@ function tripwireStep(step: HandBackStep, at: StepAt): DrawerStep | null {
 		const shown = tripwire === undefined ? html`` : (at.inPlace?.change(tripwire) ?? html``);
 		return html`<div class="dfile">${line(html`${many ? html`<code>${escape(f)}</code>` : settled ? '' : 'The branch changes a guarded file that neither the Feature nor any of its Tickets names.'}${change}`)}${shown}${callHtml(f, at.go)}${told(f)}</div>`;
 	};
+	// what the comment says, but for a page whose buttons settle the step where it stands, and for a step that is settled
+	const settles = at.inPlace !== undefined && post !== undefined;
+	const said = state === 'todo' && !settles ? sentences : [];
 	const end =
-		post !== undefined
-			? html``
+		post !== undefined || said.length > 0
+			? linesHtml(said)
 			: line(
 					html`Undo the change on the branch if you do not want it, or name the file in the Feature, which lifts its Tripwire.`
 				);
@@ -251,18 +284,24 @@ export function changeHtml(file: string, change: GuardedChange, whole: boolean):
 	return html`<div class="gchange"><p class="dline">${escape(words)}</p>${drawn}${left}</div>`;
 }
 
-// One Hand-back step in the words the row behind the drawer says it. `said` is what the page knows of this step alone (the recorded reason, the Next step's own lines), which takes the place of its Cause's move; a step that points at Open issues or guarded files says those.
+// One Hand-back step in the words the row behind the drawer says it. `said` is what the page knows of this step alone (the recorded reason, the Next step's own lines), which takes the place of its Cause's move; a step that points at Open issues or guarded files says those, then the `sentences` of its Hand-back comment.
 export function causeStep(
 	step: HandBackStep,
 	at: StepAt,
-	said: { readonly name?: string; readonly reason?: Html; readonly lines?: readonly string[] } = {},
+	said: {
+		readonly name?: string;
+		readonly reason?: Html;
+		readonly lines?: readonly string[];
+		readonly sentences?: readonly string[];
+	} = {},
 	acts: Html = html``
 ): DrawerStep {
+	const { sentences = [] } = said;
 	const own =
 		step.cause === 'review'
-			? reviewStep(step, at)
+			? reviewStep(step, at, sentences)
 			: step.cause === 'tripwire'
-				? tripwireStep(step, at)
+				? tripwireStep(step, at, sentences)
 				: null;
 	if (own !== null) return own;
 	const lines =
@@ -278,7 +317,7 @@ export function causeStep(
 	return {
 		name: said.name === undefined ? withCode(stepName(step, at.open)) : escape(said.name),
 		...(step.cause === 'conflict' ? { beside: html` ${factChip('conflict')}` } : {}),
-		body: joinHtml([said.reason ?? html``, ...lines.map((l) => line(inline(l)))]),
+		body: html`${said.reason ?? ''}${linesHtml(lines)}`,
 		acts
 	};
 }

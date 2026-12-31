@@ -184,10 +184,10 @@ describe.each(adapters)('the %s Logbook', (_name, make) => {
 		expect(logbook.read('1')).toMatchObject([{ kind: 'owed', what: 'note', note: { steps } }]);
 	});
 
-	it('gives back the Ticket contract faults an owed Status note lists', () => {
+	it('gives back the sentence an owed Status note shows', () => {
 		const logbook = make();
 		const note = noteFor(logbook, '1', () => new Date(2026, 9, 30, 9, 3));
-		const faults = ['It has no "Acceptance criteria" heading with a checklist under it.'];
+		const shown = 'add acceptance criteria to this issue';
 		note({
 			kind: 'owed',
 			what: 'note',
@@ -200,11 +200,11 @@ describe.each(adapters)('the %s Logbook', (_name, make) => {
 				next: ["Edit the issue's body."],
 				session: null,
 				cause: 'contract',
-				faults
+				shown
 			}
 		});
 		expect(logbook.read('1')).toMatchObject([
-			{ kind: 'owed', what: 'note', note: { cause: 'contract', faults } }
+			{ kind: 'owed', what: 'note', note: { cause: 'contract', shown } }
 		]);
 	});
 

@@ -20,11 +20,10 @@ import {
 	type MergesDeps,
 	type MergesPass
 } from './merges.js';
-import { mergedStep, nextStepText } from './next-step.js';
 import { RateLimit } from './rate-limit.js';
 import { DEFAULT_SIGNAL_NAMES, type Signal } from './signals.js';
 import { MERGED_DAYS } from './standing.js';
-import { headline, mergedSentence, readStatusNote, statusNoteText } from './status-note.js';
+import { mergedSentence, readStatusNote, statusNoteText } from './status-note.js';
 import type { Tracker } from './tracker.js';
 
 const NOW = new Date('2026-11-02T09:00:00.000Z');
@@ -108,11 +107,9 @@ describe('lookForMerges', () => {
 			state: 'merged',
 			sentence: mergedSentence(MERGED_AT)
 		});
-		expect(note).toContain(headline('merged', mergedSentence(MERGED_AT)));
-		expect(note).toContain('2026-11-01');
-		expect(note).toContain(`**Pull request**: ${pull.url}`);
+		expect(note).toContain('\n**Merged on 1 November.** Nothing is left to do.\n');
+		expect(note).toContain(`2 of 2 Tickets built · [Pull request #100](${pull.url})`);
 		expect(note).toContain('- #8 Parse the config: built\n- #9 Wire it in: built');
-		expect(note).toContain(nextStepText(mergedStep()));
 		// the run before it moves under Earlier runs, as any new state's does
 		expect(read.earlier).toEqual([
 			{ at: '2026-10-30', state: 'paused', sentence: 'The daily limit was reached.' },

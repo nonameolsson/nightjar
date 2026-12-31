@@ -7,12 +7,13 @@ import { runCheck, type RunCheck } from './check.js';
 import type { Ready } from './checks.js';
 import { codingAgent, pauseFacts, type CodingAgent, type ExploreOutcome } from './coding-agent.js';
 import { DEFAULT_EXPLORE, serveReadyMs } from './config.js';
+import { foldedWriteUp } from './exploration-fold.js';
 import { footer } from './footer.js';
 import { fingerprinter, type Fingerprinter, type FingerprintSetup } from './fingerprint.js';
 import type { Env } from './git.js';
 import { fileSpend, ledgerPath } from './ledger.js';
 import { DAILY_LIMIT, localMidnightAfter, type LimitFacts } from './limit.js';
-import { exploreFailedStep, exploredStep, nextStepText, type NextStep } from './next-step.js';
+import { exploreFailedStep, exploredStep, type NextStep } from './next-step.js';
 import { leasePorts } from './ports.js';
 import { fenced, type EarlierWriteUp, type ExploreAnswer } from './prompt.js';
 import { say, why } from './say.js';
@@ -48,18 +49,19 @@ export async function cannotExplore(
 	return null;
 }
 
-// Text the Session wrote reaches the comment as text: an HTML comment in it could hide a line or forge a marker Nightjar reads.
-const safe = (text: string) => text.replace(/<!--/g, '&lt;!--');
+// Text the Session wrote reaches the comment as text: an HTML comment in it could hide a line or forge a marker Nightjar reads, and a fold's tag could end the fold early or hide what follows in one of its own.
+const safe = (text: string) =>
+	text.replace(/<!--/g, '&lt;!--').replace(/<(?=\/?(?:details|summary)\b)/gi, '&lt;');
 
 const codeName = (text: string) => `\`${text.replace(/`/g, '')}\``;
 
 const bullets = (items: readonly string[], none: string) =>
 	items.length === 0 ? none : items.map((i) => `- ${safe(i)}`).join('\n');
 
-const comment = (body: string, step: NextStep, marked: boolean) =>
-	`${body}\n\n${nextStepText(step)}${footer('explore')}${marked ? `\n\n${EXPLORATION_MARKER}` : ''}`;
+const listed = (step: NextStep, mark: (at: number) => string) =>
+	step.map((line, i) => `${mark(i)} ${line}`).join('\n');
 
-// The write-up, in its settled order: the cause (or what was ruled out), the reproduction, the probable fix, its side effects, one line on how sure and how wide, the Next step, and the marker.
+// The write-up, in its settled order (docs/adr/0073): the cause (or what was ruled out), then what the person can do, then folded the reproduction, the probable fix, its side effects and one line on how sure and how wide; last the marker.
 export function explorationText(a: ExploreAnswer, signals: SignalNames): string {
 	const cause =
 		a.cause === null
@@ -75,19 +77,23 @@ export function explorationText(a: ExploreAnswer, signals: SignalNames): string 
 			: `\n\nA failing test that shows it:\n\n${fenced(a.reproduction.failingTest)}`;
 	const radius = a.blastRadius.length === 0 ? 'none named' : a.blastRadius.map(codeName).join(', ');
 	const facts = `**Confidence:** ${a.confidence} · **Reversible:** ${a.reversible ? 'yes' : 'no'} · **Blast radius:** ${radius}`;
-	const body = [
-		cause,
+	const rest = [
 		`### Reproduction\n\n${steps}${test}`,
 		`### Probable fix\n\n${a.fix === '' ? 'None proposed.' : safe(a.fix)}`,
 		`### Side effects\n\n${bullets(a.sideEffects, 'None found.')}`,
 		facts
 	].join('\n\n');
-	return comment(body, exploredStep(signals), true);
+	const body = [
+		cause,
+		`### What you can do\n\n${listed(exploredStep(signals, a.fix !== ''), () => '-')}`,
+		foldedWriteUp(rest)
+	].join('\n\n');
+	return `${body}${footer('explore')}\n\n${EXPLORATION_MARKER}`;
 }
 
-// The comment on an Exploration that gave no answer, saying why; no write-up, so no marker.
+// The comment on an Exploration that gave no answer: what to do, why, and the steps; no write-up, so no marker.
 export const noAnswerText = (reason: string, signals: SignalNames): string =>
-	comment(`The Exploration gave no answer: ${reason}.`, exploreFailedStep(signals), false);
+	`**Explore this issue again**\n\nNightjar found no answer, because ${safe(reason)}.\n\n${listed(exploreFailedStep(signals), (i) => `${String(i + 1)}.`)}${footer('explore')}`;
 
 // Why an Exploration's Session gave no answer, for the comment, and its ledger line.
 function ended(got: ExploreOutcome): {
@@ -102,13 +108,13 @@ function ended(got: ExploreOutcome): {
 			};
 		case 'failed':
 			return {
-				reason: `its Session failed: ${got.why}`,
+				reason: `the agent failed: ${got.why}`,
 				line: { outcome: `failed: ${got.why}`, failure: got.failure }
 			};
 		case 'paused':
-			return { reason: `its Session paused: ${got.why}`, line: { outcome: `paused: ${got.why}` } };
+			return { reason: `the agent paused: ${got.why}`, line: { outcome: `paused: ${got.why}` } };
 		case 'aborted':
-			return { reason: 'a person stopped its Session', line: { outcome: 'stopped by a person' } };
+			return { reason: 'a person stopped the agent', line: { outcome: 'stopped by a person' } };
 	}
 }
 

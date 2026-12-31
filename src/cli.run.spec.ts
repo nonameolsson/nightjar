@@ -223,9 +223,11 @@ describe('nightjar FEATURE', () => {
 		expect(calls()).toMatch(/-X DELETE repos\/o\/r\/issues\/1\/labels\/agent-working/);
 		expect(calls()).toMatch(/-X POST repos\/o\/r\/issues\/1\/labels -f labels\[\]=factory-go/);
 		expect(calls()).not.toMatch(/labels\[\]=needs-info/);
+		// the Status note says it, and nothing else is posted (docs/adr/0073)
 		expect(calls()).toMatch(
-			/-X POST repos\/o\/r\/issues\/1\/comments -f body=\*\*Paused\*\* until \w+ \d{1,2} \w+ \d\d:\d\d: Nightjar stopped on a passing fault while setting up the Feature \(try 1 of 3\): gh could not list the sub-issues/
+			/\*\*Paused until \w+ \d{1,2} \w+ \d\d:\d\d:\*\* Nightjar stopped on a passing fault while setting up the Feature \(try 1 of 3\): gh could not list the sub-issues/
 		);
+		expect(calls()).not.toMatch(/comments -f body=\*\*Paused\*\*/);
 		const status = z
 			.object({ recent: z.array(z.object({ kind: z.string() })) })
 			.parse(JSON.parse(readFileSync(join(root, '.factory', 'status.json'), 'utf8')));
@@ -514,7 +516,7 @@ describe('nightjar FEATURE with a setup command and reserved ports', () => {
 		const { env, nightjar, calls } = world(true, { setup: 'echo no network; exit 3' });
 		nightjar(['1']);
 		expect(calls()).toMatch(
-			/-X POST repos\/o\/r\/issues\/1\/comments -f body=\*\*Waiting on you\*\*: Nightjar built nothing: the setup command `echo no network; exit 3` failed[\s\S]*no network/
+			/-X POST repos\/o\/r\/issues\/1\/comments -f body=\*\*Fix `echo no network; exit 3` on the machine that runs Nightjar\*\*[\s\S]*<summary>Details<\/summary>[\s\S]*no network/
 		);
 		expect(existsSync(join(tree(env), 'built.txt'))).toBe(false);
 	});

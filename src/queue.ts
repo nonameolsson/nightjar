@@ -1,6 +1,5 @@
 // --once, --watch, nightjar <id> and doctor: which Feature to build next, which conflicting or red draft pull request the revisit passes fix first, and what happens to a Feature whose build fails on a fault.
 import {
-	askAPerson,
 	askForReview,
 	featureOfBody,
 	handedEnd,
@@ -13,6 +12,7 @@ import {
 	payOwedWrites,
 	payRateLimit,
 	rateLimitPause,
+	sayWords,
 	type ConflictFixOutcome,
 	type FeatureOutcome,
 	type Pause,
@@ -39,8 +39,7 @@ import {
 	faultLine,
 	passingFault,
 	placeText,
-	revisitFix,
-	SetupFailure
+	revisitFix
 } from './fault.js';
 import { footer, withoutTermLinks } from './footer.js';
 import { noResetWaitMs, pauseWords, type LimitFacts } from './limit.js';
@@ -51,9 +50,11 @@ import {
 	type LoginPause,
 	type LoginPauses
 } from './login-pause.js';
-import { faultStep, feedbackLimitStep, retryStep, strandedStep } from './next-step.js';
+import { feedbackLimitWords, nextOf, PICKS_PAST_LIMIT, strandedWords } from './hand-back.js';
+import { handedInLog, leftOf } from './handed-tickets.js';
+import { RETRY_NOTE } from './next-step.js';
 import { nextTryOf, passingNext, type PassingNext } from './passing-retry.js';
-import { NEEDS_A_PERSON, NEEDS_INFO } from './plan.js';
+import { NEEDS_A_PERSON, NEEDS_INFO, waiting } from './plan.js';
 import { draftPlace, type DraftPlace } from './handed-draft.js';
 import { noteFor, type Logbook, type LogbookEntry, type Note } from './logbook.js';
 import { owedOf } from './owed.js';
@@ -80,13 +81,7 @@ import {
 	type RepoReach
 } from './repo-line.js';
 import { DEFAULT_SIGNAL_NAMES, featureSignals, type Signal, type SignalNames } from './signals.js';
-import {
-	readStatusNote,
-	retryCommentText,
-	strandedSentence,
-	untilText,
-	type NoteState
-} from './status-note.js';
+import { readStatusNote, strandedSentence, type NoteState } from './status-note.js';
 import { pidAlive } from './status-reader.js';
 import { tickSteps } from './step-ticks.js';
 import { strandedOf, unendedBuildOf, type UnendedBuild } from './stranded.js';
@@ -213,6 +208,8 @@ export interface QueueDeps {
 	readonly newer?: Newer;
 	// factory.json's Signal names, for the Next step of a Feature handed back on a fault
 	readonly signals?: SignalNames;
+	// factory.json's `check`, which the comment of a Stranded Feature may name
+	readonly check?: string;
 	// factory.json's `issueStatus`: true has each Status note the queue writes with a state, a hand-back or a pause, also mirror the Feature's Standing to the Tracker's own status, as the build loop's do (docs/adr/0043)
 	readonly issueStatus?: boolean;
 	// the revisit pass, when factory.json turns it on and the Code host can list Nightjar's drafts
@@ -237,7 +234,7 @@ export interface QueueDeps {
 	readonly pid?: number;
 	// the pid status.json named when this run began, the run's before it: it judges a run whose Logbook start names no process
 	readonly lastPid?: number | null;
-	// whether the head of the local branch `branch` is on the remote, which the comment on a Stranded Feature says; left out, it says nothing was pushed
+	// whether the head of the local branch `branch` is on the remote, which the Logbook says of a Stranded Feature; left out, it says nothing was pushed
 	readonly branchPushed?: (branch: string) => Promise<boolean>;
 	// the head of the local branch `branch` when it holds a commit `base` does not, which the Status note of a Stranded Feature names; left out, it names none
 	readonly branchHead?: (branch: string, base: string) => Promise<string | undefined>;
@@ -539,17 +536,13 @@ export async function handBack(
 	const reason = why(fault);
 	const at = fault instanceof BuildFault ? fault : null;
 	const cause = faultCause(fault, at?.place ?? null);
-	// a setup rerun that failed names the worktree and the command that repair it
-	const inner = at === null ? fault : at.fault;
-	const repair = inner instanceof SetupFailure ? inner.repair : undefined;
-	const next =
-		deps.signals === undefined
-			? undefined
-			: faultStep(deps.signals, {
-					passing: passingFault(fault),
-					...(at === null ? {} : { place: at.place.kind }),
-					...(repair === undefined ? {} : { repair })
-				});
+	const ask = faultAsk({
+		fault,
+		place: at?.place ?? null,
+		pull: at?.pull ?? null,
+		signals: deps.signals ?? DEFAULT_SIGNAL_NAMES,
+		...(ranOut === undefined ? {} : { ranOut })
+	});
 	deps.say(`${idMark(id)} failed: ${reason}`);
 	deps.status.happened({
 		kind: 'failed',
@@ -557,21 +550,16 @@ export async function handBack(
 		title,
 		why: reason,
 		...(startedAt === undefined ? {} : { startedAt }),
-		...(next === undefined ? {} : { next }),
+		next: nextOf(ask.words),
 		cause
 	});
+	sayWords(deps.say, id, ask.words);
 	// a Rate limit on the Tracker is owed as a refusal is, with every write after it: the hand-back has no pause to leave them to, and the next tick makes them
 	await letGo(
 		deps,
 		{ id },
-		handedEnd(deps.tracker, id, 'needsInfo', {
-			ask: faultAsk({
-				fault,
-				place: at?.place ?? null,
-				pull: at?.pull ?? null,
-				next: next ?? [],
-				...(ranOut === undefined ? {} : { ranOut })
-			}),
+		handedEnd(deps.tracker, 'needsInfo', {
+			ask,
 			cause,
 			tickets: at?.tickets ?? [],
 			session: at?.session ?? null,
@@ -582,7 +570,7 @@ export async function handBack(
 	);
 }
 
-// A build that stopped on a passing fault, tried again (docs/adr/0038): the Logbook's `retry` entry, which holds the run off the Feature until its next try, then the Status note saying Paused until then with the Cause passing fault, the Go back on, and a comment naming the Cause, the fault, the try and the time of the next, working off last, as a Pause lets go. A write the Tracker refuses is owed, as a hand-back's is.
+// A build that stopped on a passing fault, tried again (docs/adr/0038): the Logbook's `retry` entry, which holds the run off the Feature until its next try, then the Status note saying Paused until then with the Cause passing fault, the fault, the try and the time of the next, the Go back on, and working off last, as a Pause lets go. No comment is posted, as nothing waits on a person (docs/adr/0073). A write the Tracker refuses is owed, as a hand-back's is.
 export async function retryLater(
 	deps: QueueDeps,
 	feature: Named,
@@ -594,11 +582,6 @@ export async function retryLater(
 	const reason = faultLine(fault);
 	const where = at === null ? '' : ` ${placeText(at.place)}`;
 	const attempt = `try ${String(next.attempt)} of ${String(next.of)}`;
-	const step = retryStep(deps.signals ?? DEFAULT_SIGNAL_NAMES, {
-		at: untilText(next.until),
-		attempt: next.attempt,
-		of: next.of
-	});
 	deps.say(
 		`${idMark(id)} stopped on a passing fault (${attempt}): ${reason}; the Go is back on, and the run tries it again at ${clock(new Date(next.until))}`
 	);
@@ -626,20 +609,14 @@ export async function retryLater(
 				state: 'paused',
 				until: next.until,
 				sentence,
+				shown: `${sentence} ${RETRY_NOTE}`,
 				cause: 'passing',
 				tickets: at?.tickets ?? [],
 				pull: pull === null ? null : { url: pull },
-				next: step,
+				next: null,
 				session,
 				...(at?.commit === undefined ? {} : { commit: at.commit })
-			},
-			comment: retryCommentText({
-				sentence,
-				until: next.until,
-				next: step,
-				...(pull === null ? {} : { pull }),
-				logbook: { feature: id, session }
-			})
+			}
 		},
 		note,
 		{ owesRateLimit: true }
@@ -748,7 +725,7 @@ export async function cannotClaim(
 	return `${idMark(id)} is skipped: ${other}. ${fix}`;
 }
 
-// Takes in the Features this machine's runs left Stranded (docs/adr/0024), before the run takes any work: each gets needs info, a Status note saying the run that took it ended without an outcome, and a comment, which notifies the person, naming the last thing that run recorded and whether anything was pushed, working off last (`letGo`); then a `stranded` entry ends that run. Only a Feature whose latest local Build (`unendedBuildOf`) was never let go is read from the Tracker, so one no run on this machine took is never touched; `strandedOf` judges the rest. A Rate limit is thrown, for the run to pause on; another fault on one Feature is said, and the others are still taken in.
+// Takes in the Features this machine's runs left Stranded (docs/adr/0024), before the run takes any work: each gets needs info, a Status note saying the run that took it ended without an outcome, and a comment, which notifies the person and says to restart it, working off last (`letGo`); then a `stranded` entry ends that run. Only a Feature whose latest local Build (`unendedBuildOf`) was never let go is read from the Tracker, so one no run on this machine took is never touched; `strandedOf` judges the rest. A Rate limit is thrown, for the run to pause on; another fault on one Feature is said, and the others are still taken in.
 export async function takeInStranded(deps: QueueDeps): Promise<void> {
 	const { logbook } = deps;
 	if (logbook?.features === undefined) return;
@@ -832,27 +809,34 @@ async function takeIn(
 	const built = new Set(
 		entries.flatMap((e) => (e.kind === 'ticketBuilt' && e.ticket !== undefined ? [e.ticket] : []))
 	);
-	const tickets = noteTickets(feature, await tracker.tickets(id), built);
+	const all = await tracker.tickets(id);
+	const tickets = noteTickets(feature, all, built);
 	const pull = entries.findLast((e) => e.kind === 'pullOpened');
 	const session = run.entries.findLast((e) => e.session !== undefined)?.session ?? null;
-	const next = strandedStep(deps.signals ?? DEFAULT_SIGNAL_NAMES);
-	const left =
-		run.branch === null
-			? 'Nothing was pushed.'
-			: pushed
-				? `Its branch \`${run.branch}\` was pushed as the run left it.`
-				: `Nothing it left on \`${run.branch}\` since that branch's last push was pushed: it stays on the machine that ran it, and the next build goes on from it there.`;
+	const left = waiting(all, built);
+	// the Tickets handed back before the run ended got no comment of their own, so this one names them
+	const words = strandedWords({
+		signals: deps.signals ?? DEFAULT_SIGNAL_NAMES,
+		lone: feature.lone === true,
+		tickets: { built: tickets.filter((t) => t.state === 'built').length, total: tickets.length },
+		waiting: left,
+		handed: leftOf(left, handedInLog(entries), all),
+		// the next build reads what Tickets wait on outside the Feature
+		waits: [],
+		check: { command: deps.check ?? 'check', branch: run.branch ?? 'the branch' },
+		name: (n) => tracker.reference(n).text
+	});
+	const next = nextOf(words);
 	const log = noteFor(o.logbook, id, deps.now);
 	const commit = run.branch === null ? undefined : await localHead(deps, entries, run.branch);
 	await letGo(
 		deps,
 		{ id },
-		handedEnd(deps.tracker, id, 'needsInfo', {
+		handedEnd(deps.tracker, 'needsInfo', {
 			ask: {
 				sentence: strandedSentence(stranded.startedAt),
-				cause: `It stopped before it said how the Feature stands, and the next run found it still taken. The last thing it recorded: ${stranded.reason}. ${left}`,
 				...(pull?.kind === 'pullOpened' ? { pull: { url: pull.url } } : {}),
-				next
+				words
 			},
 			cause: 'stranded',
 			tickets,
@@ -878,6 +862,7 @@ async function takeIn(
 	deps.say(
 		`${idMark(id)}: the run that took it at ${clock(new Date(stranded.startedAt))} ended without an outcome (${stranded.reason}); handed back with needs info`
 	);
+	sayWords(deps.say, id, words);
 }
 
 // The Features waiting on the person, each with the Signal it carries; the last answer when the Tracker fails, so a bad poll does not empty the panel.
@@ -1571,7 +1556,7 @@ const PICKS_LIMIT = 'Nightjar did not act on the Choices';
 const limitWhy = (a: AskedFeature) =>
 	`its pull request has had its ${String(a.limit)} automatic Feedback rounds`;
 
-// Whether the Feature was told already that its pull request is at the limit. Needs a person says so for a request for changes. Picks wait on a Review that left a person's issue, which gives the Feature needs a person before any limit, so for them only the limit's words say so: in its Status note, which the next build rewrites, or in any comment on a Tracker that keeps no note.
+// Whether the Feature was told already that its pull request is at the limit. Needs a person says so for a request for changes. Picks wait on a Review that left a person's issue, which gives the Feature needs a person before any limit, so for them only the limit's words say so: in its Status note's sentence, which the next build rewrites, or in the headline of any comment on a Tracker that keeps no note.
 async function limitSaid(deps: QueueDeps, a: AskedFeature): Promise<boolean> {
 	if (!a.signals.includes('human')) return false;
 	if (!a.start.picks) return true;
@@ -1585,7 +1570,10 @@ async function limitSaid(deps: QueueDeps, a: AskedFeature): Promise<boolean> {
 	// read without the links to the Words page the words carry, such as on "Choices"
 	return read.some((c) => {
 		const words = withoutTermLinks(c.body);
-		return words.includes(PICKS_LIMIT) && words.includes(a.open.pull.url);
+		return (
+			(words.includes(PICKS_LIMIT) || words.includes(PICKS_PAST_LIMIT)) &&
+			words.includes(a.open.pull.url)
+		);
 	});
 }
 
@@ -1603,32 +1591,36 @@ async function feedbackLimit(deps: QueueDeps, a: AskedFeature): Promise<void> {
 	}
 	const because = limitWhy(a);
 	deps.say(`${idMark(id)}: ${startedBy(a)}, and ${because}; handed to a person`);
-	const next = deps.signals === undefined ? [] : feedbackLimitStep(deps.signals);
+	const words = feedbackLimitWords({
+		pull: a.open.pull,
+		signals: deps.signals ?? DEFAULT_SIGNAL_NAMES,
+		limit: a.limit,
+		picks: a.start.picks
+	});
 	try {
-		await deps.tracker.addSignal(id, 'human');
 		const feature = await deps.tracker.feature(id);
 		const tickets = await deps.tracker.tickets(id);
 		// as the Code host lists it: this machine's branch may lack what a person pushed since
 		const { headCommit } = a.open;
-		await askAPerson(
+		await letGo(
 			deps,
 			feature,
-			{
+			handedEnd(deps.tracker, 'human', {
 				ask: {
 					sentence: a.start.picks
 						? `${PICKS_LIMIT} ${author} picked on its pull request.`
 						: `Nightjar did not answer the changes ${author} asked for on its pull request.`,
-					cause: `${because.charAt(0).toUpperCase()}${because.slice(1)}, and only a Go starts another.`,
 					pull: { url },
-					next
+					words
 				},
 				cause: 'changes',
 				tickets: noteTickets(feature, tickets, builtOn(a.open.commits)),
 				session: null,
 				...(headCommit === undefined ? {} : { commit: headCommit })
-			},
+			}),
 			noteOf(deps, id)
 		);
+		sayWords(deps.say, id, words);
 	} catch (fault) {
 		if (fault instanceof RateLimit) throw fault;
 		deps.say(`could not hand ${idMark(id)} to a person: ${why(fault)}`);

@@ -26,7 +26,7 @@ The entries follow the order of the Learn Articles, so a word sits with the Arti
 
 - **Signal**: a mark on a Feature or Ticket: a label on GitHub, a tag on Azure DevOps. You and Nightjar steer a build with them. See [Signals and the Go](learn/signals-and-the-go.md).
 - **Go**: the Signal you put on a Feature to say "build this". See [Signals and the Go](learn/signals-and-the-go.md#the-go-build-this).
-- **hand back**: what Nightjar does when it puts needs info or needs a person on a Feature and stops, so the Feature waits on you. See [Signals and the Go](learn/signals-and-the-go.md#needs-info-and-needs-a-person-nightjar-hands-it-back).
+- **hand back**: what Nightjar does when it puts needs info or needs a person on a Feature and stops, so the Feature waits on you. One new comment says what to do and why. See [Signals and the Go](learn/signals-and-the-go.md#needs-info-and-needs-a-person-nightjar-hands-it-back).
 - **Trusted comment**: a comment on a Feature or Ticket from an author Nightjar trusts, so it reaches the Coding agent. No other comment does. See [Signals and the Go](learn/signals-and-the-go.md#trusted-comments-whose-answer-reaches-the-agent).
 
 ## One build, start to finish
@@ -38,12 +38,12 @@ The entries follow the order of the Learn Articles, so a word sits with the Arti
 - **fix round**: a Session that goes back to the work while the check is red, with the check's report. See [One build, start to finish](learn/one-build.md#fix-rounds-and-quick-rounds).
 - **quick round**: like a fix round, but for your quick command, such as a typecheck, which runs before the check. See [One build, start to finish](learn/one-build.md#fix-rounds-and-quick-rounds).
 - **Assumption**: a choice a Session made where its Ticket left the answer open, and built on rather than asking. The draft lists each one. See [One build, start to finish](learn/one-build.md#assumptions-where-the-agent-guessed).
-- **Status note**: the one comment Nightjar keeps on a Feature and updates as it goes: what it is doing and what you should do next. See [One build, start to finish](learn/one-build.md#the-status-note-where-it-stands).
+- **Status note**: the one comment Nightjar keeps on a Feature and updates as it goes: where the Feature stands, and a link to the comment that waits on you. See [One build, start to finish](learn/one-build.md#the-status-note-where-it-stands).
 - **Base merge**: the merge of the base into a Feature's branch that a run makes before its first Ticket, when the branch is behind it. See [When the base has moved on](run.md#when-the-base-has-moved-on).
 
 ## Why a build stopped: the Cause
 
-- **Cause**: why Nightjar handed a Feature back to you, such as a red check or a Tripwire. The Status note names it, with what to do next. See [Why a build stopped: the Cause](learn/the-cause.md).
+- **Cause**: why Nightjar handed a Feature back to you, such as a red check or a Tripwire. The page names it, with what to do next. See [Why a build stopped: the Cause](learn/the-cause.md).
 - **Stranded**: a Feature whose run ended without a word, so it still looks like it is being built. The next run hands it back to you. See [Why a build stopped: the Cause](learn/the-cause.md#stranded-a-run-that-ended-without-a-word).
 - **already done**: a Ticket that an earlier Ticket of the Feature already built, so it adds a commit with no change in it once the check is green. See [Why a build stopped: the Cause](learn/the-cause.md#already-done-a-ticket-an-earlier-one-built).
 
@@ -72,7 +72,7 @@ The entries follow the order of the Learn Articles, so a word sits with the Arti
 - **Usage reserve**: the part of each Usage limit window you keep for your own use of Claude, which Nightjar pauses before it spends. See [What it may spend, and when it waits](learn/spending-and-waiting.md#the-usage-reserve-room-you-keep-for-yourself).
 - **Login pool**: the Claude logins you list for your runs to use, the one you prefer first. See [Run unattended](unattended.md#use-more-than-one-claude-login).
 - **Passing fault**: a Session that stopped for a reason that says nothing about its work, such as an overloaded model. Nightjar tries the work again on its own. See [What it may spend, and when it waits](learn/spending-and-waiting.md#a-passing-fault-a-session-tries-again).
-- **Retry**: Nightjar trying a build again on its own when it stopped because GitHub or the network could not be reached. It waits, tells you on the Feature, and after a few such stops in a row hands the Feature to you with needs info. See [What it may spend, and when it waits](learn/spending-and-waiting.md#a-retry-the-build-tries-again-later).
+- **Retry**: Nightjar trying a build again on its own when it stopped because GitHub or the network could not be reached. It waits and says so on the Status note, with no comment, and after a few such stops in a row hands the Feature to you with needs info. See [What it may spend, and when it waits](learn/spending-and-waiting.md#a-retry-the-build-tries-again-later).
 
 ## Talk back on the draft
 

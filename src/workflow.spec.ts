@@ -144,6 +144,27 @@ describe('chooseWorkflow', () => {
 		);
 		expect(got.kind === 'refused' && got.why).toContain('no such skill');
 	});
+
+	it('says of a refusal what was named and what could be written in its place', () => {
+		expect(chooseWorkflow(settings, '**Workflow:** nope')).toMatchObject({
+			unusable: { kind: 'workflow', named: 'nope', known: ['design-review'] }
+		});
+		const broken = chooseWorkflow(
+			{
+				workflows: { ...settings.workflows, other: flow },
+				brokenWorkflows: { 'design-review': 'no such skill' }
+			},
+			'**Workflow:** design-review'
+		);
+		expect(broken).toMatchObject({
+			unusable: {
+				kind: 'brokenWorkflow',
+				named: 'design-review',
+				said: 'no such skill',
+				others: ['other']
+			}
+		});
+	});
 });
 
 describe('templateWorkflowFault', () => {

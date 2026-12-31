@@ -1,10 +1,18 @@
 // A fault that stops a build (docs/adr/0012): where in the build it happened, whether giving the Go again is likely to help, and what the Status note and the comment that asks a person say of it. Its stack trace goes only to the Logbook, never to the Tracker.
 import type { Cause } from './cause.js';
-import type { NextStep } from './next-step.js';
+import {
+	faultWords,
+	passingWords,
+	setupWords,
+	withAlso,
+	type Ask,
+	type HandBackWords
+} from './hand-back.js';
 import { PassingFault } from './passing-fault.js';
 import { why } from './say.js';
 import { PASSING_LINE } from './session.js';
-import type { NoteTicket, WaitingComment } from './status-note.js';
+import type { SignalNames } from './signals.js';
+import type { NoteTicket } from './status-note.js';
 import type { ItemId } from './tracker.js';
 import { GitFailure } from './worktree.js';
 
@@ -75,6 +83,8 @@ export interface FaultRun {
 	readonly pull: string | null;
 	// the head of the Feature's branch, left out where it holds no commit of its own
 	readonly commit?: string;
+	// what the run asked of the person before the fault, such as a Ticket it handed back, a line each (`alsoAsked`); the fault's comment is the only one to say it
+	readonly also?: readonly string[];
 }
 
 // A fault that escaped a build, with where it happened. Its message is the fault's own, so whatever says the fault says the same as before.
@@ -84,6 +94,7 @@ export class BuildFault extends Error {
 	readonly session: string | null;
 	readonly pull: string | null;
 	readonly commit: string | undefined;
+	readonly also: readonly string[];
 
 	constructor(
 		readonly fault: unknown,
@@ -96,6 +107,7 @@ export class BuildFault extends Error {
 		this.session = run.session;
 		this.pull = run.pull;
 		this.commit = run.commit;
+		this.also = run.also ?? [];
 	}
 }
 
@@ -154,35 +166,88 @@ export const faultLine = (fault: unknown): string => {
 	return short(first.trim().replace(/\.$/, ''));
 };
 
-// What the comment that asks a person, and the Status note, say of a fault: the place and the fault's first line in the headline, then whether giving the Go again is likely to help. The rest of what the fault said is quoted only when no pull request is there to point to.
+// Where a fault happened in plain words, after "Nightjar stopped", as a Hand-back comment says it.
+function plainPlace(place: FaultPlace): string {
+	switch (place.kind) {
+		case 'setup':
+			return 'while setting up';
+		case 'preflight':
+			return 'while reading the Feature before the build';
+		case 'ticket':
+			return `while building Ticket #${place.ticket}`;
+		case 'step':
+			return `in an extra step ${place.ticket === null ? 'after all Tickets' : `after Ticket #${place.ticket}`}`;
+		case 'review':
+			return 'in the Review';
+		case 'reviewRound':
+			return 'while fixing what the Review found';
+		case 'feedback':
+			return 'while acting on your comments';
+		case 'pull':
+			return 'while pushing the branch and opening the pull request';
+		case 'pullFix':
+			return 'while fixing failing CI jobs';
+		case 'conflictFix':
+			return 'while resolving a merge conflict';
+	}
+}
+
+const alsoOf = (fault: unknown) => (fault instanceof BuildFault ? fault.also : []);
+
+// The words of the Hand-back comment a fault's Feature gets: a failed setup rerun names the worktree and the command that repair it, a passing fault says a restart is enough, and any other names the fault. The rest of what the fault said is given only when no pull request is there, but a setup rerun's output, which is the machine's and no pull request holds.
+function faultHandBack(
+	o: Parameters<typeof faultAsk>[0],
+	reason: string,
+	signals: SignalNames
+): HandBackWords {
+	const revisit = revisitFix(o.place?.kind) !== null;
+	const inner = o.fault instanceof BuildFault ? o.fault.fault : o.fault;
+	const rest = withoutStack(why(o.fault)).trim().split('\n').slice(1).join('\n').trim();
+	if (inner instanceof SetupFailure && inner.repair !== undefined) {
+		const built = (o.fault instanceof BuildFault ? o.fault.tickets : []).filter(
+			(t) => t.state === 'built'
+		);
+		return setupWords({
+			signals,
+			command: inner.repair.command,
+			folder: inner.repair.folder,
+			built: built.length,
+			output: rest,
+			revisit
+		});
+	}
+	if (passingFault(o.fault)) {
+		return passingWords({
+			signals,
+			revisit,
+			also: alsoOf(o.fault).length > 0,
+			...(o.ranOut === undefined ? {} : { tries: o.ranOut })
+		});
+	}
+	return faultWords({
+		signals,
+		revisit,
+		where: o.place === null ? '' : plainPlace(o.place),
+		reason,
+		...(rest === '' || o.pull !== null ? {} : { output: rest })
+	});
+}
+
+// What the comment that asks a person, and the Status note, say of a fault: the Status note's sentence has the place and the fault's first line, and the comment is a Hand-back comment from its parts, whose Next step is the one said everywhere.
 export function faultAsk(o: {
 	readonly fault: unknown;
 	// null when the fault escaped from outside any build, so its place is not known
 	readonly place: FaultPlace | null;
 	readonly pull: string | null;
-	readonly next: NextStep;
+	readonly signals: SignalNames;
 	// the tries the run made, each stopped on a passing fault, when they ran out (docs/adr/0038)
 	readonly ranOut?: number;
-}): Omit<WaitingComment, 'logbook'> {
+}): Ask {
 	const reason = faultLine(o.fault);
 	const where = o.place === null ? '' : ` ${placeText(o.place)}`;
-	const fix = revisitFix(o.place?.kind);
-	const again = fix === null ? 'giving the Go again' : `another ${fix}`;
-	const cause =
-		o.ranOut !== undefined
-			? `This looks like a passing fault, such as the network or a service being down, but the tries ran out: Nightjar tried this Feature ${String(o.ranOut)} times in a row, and each stopped on one. Once the network or the service is back, ${again} is likely to work.`
-			: passingFault(o.fault)
-				? `This looks like a passing fault, such as the network or a service being down for a moment, so ${again} is likely to work.`
-				: `This fault will probably happen again, so fix what it names before ${again}.`;
-	const more = withoutStack(why(o.fault)).trim().split('\n').slice(1);
-	const rest = more.join('\n').trim();
-	// a failed setup rerun's output is the machine's, which no pull request holds
-	const own = (o.fault instanceof BuildFault ? o.fault.fault : o.fault) instanceof SetupFailure;
 	return {
 		sentence: `Nightjar stopped on a fault${where}${reason === '' ? '' : `: ${reason}`}.`,
-		cause,
-		...(rest === '' ? {} : { output: rest, ...(own ? { quoteOutput: true } : {}) }),
 		...(o.pull === null ? {} : { pull: { url: o.pull } }),
-		next: o.next
+		words: withAlso(faultHandBack(o, reason, o.signals), alsoOf(o.fault))
 	};
 }

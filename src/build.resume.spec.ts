@@ -163,8 +163,8 @@ const CONFLICT_FIX_BLOCK = /^### Conflict fix \d+: /gm;
 
 const blocksOf = (body: string, heading: RegExp): number => body.match(heading)?.length ?? 0;
 
-// The comment the Stranded take-in leaves on a Feature whose run ended without an outcome (`strandedSentence`): the one comment a run that died has and an unbroken run has not.
-const isStrandedAsk = (body: string): boolean => body.includes('ended without an outcome.');
+// The comment the Stranded take-in leaves on a Feature whose run ended without an outcome: the one comment a run that died has and an unbroken run has not.
+const isStrandedAsk = (body: string): boolean => body.startsWith('**Restart this Feature**');
 
 // Where a run ended, as a person reads it on the Tracker and the Code host. The Stranded ask is counted apart (`strandedAsks`) and left out of what each item said, so the rest compares with an unbroken run.
 function ending(w: World) {

@@ -133,6 +133,14 @@ describe('a build', () => {
 		expect(sent[0]?.prompt).toContain('- `assumptions[]`: at most 300 characters');
 	});
 
+	it('asks its Session for short questions in plain words, each with a suggested answer', async () => {
+		const { sent, session } = fakeSession(done({ outcome: 'built', summary: 'Built it' }));
+		await codingAgent(SETUP, session).build(buildRequest());
+		expect(sent[0]?.prompt).toContain(
+			'each question at most 40 words, in plain words, with the answer you recommend.'
+		);
+	});
+
 	it('carries the models its Session reported on the outcome, whether it built or failed', async () => {
 		const models = [
 			{
@@ -2465,6 +2473,12 @@ describe('the Preflight', () => {
 		expect(prompt).toContain('`make check`');
 		expect(prompt).toContain('"out of reach"');
 		expect(prompt).not.toContain('# The Workflow');
+		expect(prompt).toContain(
+			'at most 40 words, in plain words, with the answer you recommend in its "recommendation"'
+		);
+		expect(sent[0]?.schema).toMatchObject({
+			properties: { questions: { items: { required: ['question', 'recommendation'] } } }
+		});
 	});
 
 	it('says the repo has no setup when it names none', async () => {
@@ -2523,8 +2537,20 @@ describe('the Preflight', () => {
 	it.each([
 		[{ answer: 'buildable', questions: ['x'], reason: 'y' }, { answer: 'buildable' }],
 		[
+			{
+				answer: 'questions',
+				questions: [
+					{ question: ' Which file? ', recommendation: ' marks.ts ' },
+					{ question: '', recommendation: 'none' }
+				],
+				reason: ''
+			},
+			{ answer: 'questions', questions: [{ question: 'Which file?', recommendation: 'marks.ts' }] }
+		],
+		// an answer from before it held a suggested answer for each question
+		[
 			{ answer: 'questions', questions: [' Which file? ', ''], reason: '' },
-			{ answer: 'questions', questions: ['Which file?'] }
+			{ answer: 'questions', questions: [{ question: 'Which file?' }] }
 		],
 		[
 			{ answer: 'out of reach', questions: [], reason: 'It needs a browser.' },

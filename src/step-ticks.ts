@@ -1,5 +1,6 @@
 // The Status note's step list, kept live (docs/adr/0066): what each Hand-back step of a hand-back says there, which steps Nightjar has since learned are done (a pick read back, a Keep or Undo recorded), and the note edited in place to tick them, which notifies no one. The build writes the list; the page and `--watch` tick it.
 import { stepsOf, type Cause } from './cause.js';
+import type { OpenStep } from './hand-back.js';
 import type { LogbookEntry } from './logbook.js';
 import { tickedNote, tickedSteps, type NoteStep } from './status-note.js';
 import type { HandBackStep, OpenIssue, SteppedTripwire } from './status-shape.js';
@@ -45,24 +46,29 @@ function readLinks(step: HandBackStep, open: readonly OpenIssue[], pull: string)
 	return [onPull(pull)];
 }
 
-// The steps of a hand-back as its Status note lists them: `open` is what the Review left, `pull` the draft's address, and `done` the Causes of the steps it lists as ticked.
+// The steps of a hand-back as its Status note lists them: `open` is what the Review left, `pull` the draft's address, `said` the line the Hand-back comment has for each step, in the same order, and `done` the Causes of the steps it lists as ticked.
 export const noteStepsOf = (
 	steps: readonly HandBackStep[],
 	o: {
 		readonly feature: ItemId;
 		readonly pull: string;
 		readonly open?: readonly OpenIssue[];
+		readonly said?: readonly string[];
 		readonly done?: ReadonlySet<Cause>;
 	}
 ): NoteStep[] =>
-	steps.map((step) => ({
-		cause: step.cause,
-		title: stepName(step, o.open),
-		why: stepWhy(step, o.open),
-		act: pageOf(o.feature),
-		read: readLinks(step, o.open ?? [], o.pull),
-		...(o.done?.has(step.cause) === true ? { done: true as const } : {})
-	}));
+	steps.map((step, i) => {
+		const said = o.said?.[i];
+		return {
+			cause: step.cause,
+			title: stepName(step, o.open),
+			why: stepWhy(step, o.open),
+			...(said === undefined ? {} : { said }),
+			act: pageOf(o.feature),
+			read: readLinks(step, o.open ?? [], o.pull),
+			...(o.done?.has(step.cause) === true ? { done: true as const } : {})
+		};
+	});
 
 interface Handed {
 	readonly steps: readonly HandBackStep[];
@@ -163,26 +169,25 @@ export interface Settling {
 	readonly picked: () => Promise<ReadonlySet<string>>;
 	// whether the Feature or one of its Tickets names the file, which lifts its Tripwire
 	readonly named: (file: string) => boolean;
-	// asked only when the calls, the picks and the names leave a step open
+	// asked only when the calls, the picks and the names leave a step open, maybe more than once
 	readonly branch: () => Promise<BranchNow>;
 }
 
-// Which steps of a hand-back still wait on a person, and which a person has done, before the build a Go asks for (docs/adr/0066). Only a step Nightjar can see done waits: a Review's person's issues that have Choices, each done by a pick or by a change of its file, and a Tripwire's files, each done by Keep or Undo, by a change of the file, or by naming it. A change that a Conflict fix made beside the hand-back is not the person's, so it settles neither (docs/adr/1601). Any other step is for the build to tell, so it is in neither list; nor is a Review whose issues with Choices are all done while one with none is left, as Nightjar cannot see that one settled.
-export async function settledSteps(
-	handed: NonNullable<ReturnType<typeof handedSteps>>,
-	o: Settling
-): Promise<{ readonly waiting: HandBackStep[]; readonly done: Set<Cause> }> {
-	const waiting: HandBackStep[] = [];
-	const done = new Set<Cause>();
+const pickableOf = (step: HandBackStep, open: readonly OpenIssue[]): OpenIssue[] =>
+	personsOf(step, open).filter((i) => i.question !== undefined);
+
+// What a person has not yet done of what a hand-back asks, on the branch as it stands, which is read once and only when asked for. A change that a Conflict fix made beside the hand-back is not the person's (docs/adr/1601).
+function stillAsked(handed: NonNullable<ReturnType<typeof handedSteps>>, o: Settling) {
 	let read: Promise<BranchNow> | undefined;
 	const branch = () => (read ??= o.branch());
 	const { fixes, head } = handed;
 	// whether a person changed a Review issue's file since the hand-back
 	const changedSince = async (file: string) => {
 		const now = await branch();
-		if (!now.since.has(file) || head === undefined) return false;
+		if (!now.since.has(file)) return false;
+		if (fixes.length === 0) return true;
 		return (
-			fixes.length === 0 ||
+			head !== undefined &&
 			!(await changedByFixesAlone(now, file, await now.contentAt(head, file), fixes))
 		);
 	};
@@ -194,28 +199,65 @@ export async function settledSteps(
 		// a file the branch no longer changes stands as its base has it, so it changed too
 		return now.changed.some((c) => c.file === t.file && c.content === t.content);
 	};
-	const some = async <T>(items: readonly T[], holds: (item: T) => Promise<boolean>) => {
-		for (const item of items) if (await holds(item)) return true;
-		return false;
+	const keep = async <T>(items: readonly T[], holds: (item: T) => Promise<boolean>) => {
+		const kept: T[] = [];
+		for (const item of items) if (await holds(item)) kept.push(item);
+		return kept;
 	};
-	for (const step of handed.steps) {
-		let left: boolean;
-		if (step.cause === 'review') {
-			const persons = personsOf(step, handed.open);
-			const pickable = persons.filter((i) => i.question !== undefined);
-			if (pickable.length === 0) continue;
+	return {
+		// of a Review's issues that have Choices, those no pick and no change of their file has answered
+		async unanswered(pickable: readonly OpenIssue[]): Promise<OpenIssue[]> {
 			const picked = await o.picked();
 			const unpicked = pickable.filter((i) => !picked.has(i.question ?? ''));
-			left = await some(
-				unpicked,
-				async (i) => i.path === undefined || !(await changedSince(i.path))
-			);
-			if (!left && pickable.length < persons.length) continue;
-		} else if (step.cause === 'tripwire') {
+			return keep(unpicked, async (i) => i.path === undefined || !(await changedSince(i.path)));
+		},
+		// of a Tripwire step's files, those nobody has kept, undone, changed or named
+		async uncalledFiles(step: HandBackStep): Promise<string[]> {
 			const uncalled = (step.tripwires ?? []).filter(
 				(t) => !handed.called.has(t.file) && !o.named(t.file)
 			);
-			left = await some(uncalled, stillTrips);
+			const left = await keep(uncalled, stillTrips);
+			return [...new Set(left.map((t) => t.file))];
+		}
+	};
+}
+
+// What each step that waits (`settledSteps`) still asks, as the comment on a refused Go says it.
+export async function openStepsOf(
+	waiting: readonly HandBackStep[],
+	handed: NonNullable<ReturnType<typeof handedSteps>>,
+	o: Settling
+): Promise<OpenStep[]> {
+	const asked = stillAsked(handed, o);
+	return Promise.all(
+		waiting.map(async (step): Promise<OpenStep> =>
+			step.cause === 'tripwire'
+				? { cause: 'tripwire', files: await asked.uncalledFiles(step) }
+				: {
+						cause: 'review',
+						questions: (await asked.unanswered(pickableOf(step, handed.open))).length
+					}
+		)
+	);
+}
+
+// Which steps of a hand-back still wait on a person, and which a person has done, before the build a Go asks for (docs/adr/0066). Only a step Nightjar can see done waits: a Review's person's issues that have Choices, each done by a pick or by a change of its file, and a Tripwire's files, each done by Keep or Undo, by a change of the file, or by naming it. A change that a Conflict fix made beside the hand-back is not the person's, so it settles neither (docs/adr/1601). Any other step is for the build to tell, so it is in neither list; nor is a Review whose issues with Choices are all done while one with none is left, as Nightjar cannot see that one settled.
+export async function settledSteps(
+	handed: NonNullable<ReturnType<typeof handedSteps>>,
+	o: Settling
+): Promise<{ readonly waiting: HandBackStep[]; readonly done: Set<Cause> }> {
+	const waiting: HandBackStep[] = [];
+	const done = new Set<Cause>();
+	const asked = stillAsked(handed, o);
+	for (const step of handed.steps) {
+		let left: boolean;
+		if (step.cause === 'review') {
+			const pickable = pickableOf(step, handed.open);
+			if (pickable.length === 0) continue;
+			left = (await asked.unanswered(pickable)).length > 0;
+			if (!left && pickable.length < personsOf(step, handed.open).length) continue;
+		} else if (step.cause === 'tripwire') {
+			left = (await asked.uncalledFiles(step)).length > 0;
 		} else continue;
 		if (left) waiting.push(step);
 		else done.add(step.cause);

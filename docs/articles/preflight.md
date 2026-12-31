@@ -23,7 +23,7 @@ You can do this before [the Go](learn/signals-and-the-go.md), and the Feature ne
 | Answer | What it means | What to do |
 | --- | --- | --- |
 | **buildable** | The build has what it needs. | Give the Go. |
-| **questions** | The Tickets leave something open. | Answer the numbered questions in the Tickets. |
+| **questions** | The Tickets leave something open. | Answer the numbered questions in the Tickets. Each comes with a suggested answer. |
 | **out of reach** | The sandbox lacks something the build needs. | Read the reason. It says where the fix usually goes. |
 
 In a script, read the exit code: 0 means buildable, and 1 means anything else. You also get 1 when the Preflight gives no answer, when `setup` fails, or when the day's limit is spent.
@@ -35,7 +35,8 @@ Set [`preflight.enabled`](reference/factory-json.md#preflightenabled) to `true` 
 Each build then runs the Preflight after `setup`, before it builds the first Ticket. If a Ticket is already built, the build skips it.
 
 - **buildable**: the build goes on to the Tickets.
-- **questions** or **out of reach**: the Feature comes back to you, with nothing built. [The Ticket contract](../ticket-contract.md#signals-through-a-build) says which label it gets.
+- **questions**: Nightjar posts them as one comment on the Feature, each with a suggested answer. Reply there, then give the Go again.
+- **out of reach**: the Feature comes back to you, with nothing built. [The Ticket contract](../ticket-contract.md#signals-through-a-build) says which label it gets.
 - **No answer**: the build goes on, and the draft says why there was no answer.
 
 ## What it does

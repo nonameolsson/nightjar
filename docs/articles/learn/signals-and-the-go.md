@@ -55,22 +55,92 @@ When Nightjar cannot go on, it **hands back** the work to you. It takes working 
 - **needs info**: it has a question, or it got stuck. Answer it, and Nightjar goes on.
 - **needs a person**: a person must decide or finish this. Nightjar has done what it can.
 
-It comments on the Ticket to say why. When the run ends with a Ticket waiting, the Feature carries needs info too, so you see it from the Feature.
+A question is posted on the Ticket. Any other reason is in the Feature's one comment, which names the Ticket. When questions are all the run waits on, the Feature gets no comment, and its [Status note](one-build.md#the-status-note-where-it-stands) links to the Ticket's. When the run ends with a Ticket waiting, the Feature carries needs info too, so you see it from the Feature.
+
+A [Retry](spending-and-waiting.md#a-retry-the-build-tries-again-later) and a [Pause](spending-and-waiting.md#a-pause-the-run-waits-and-loses-nothing) hand nothing back, as you have nothing to do.
 
 Nightjar never takes needs info or needs a person off. You do, when you hand the work back to Nightjar. Until then no run builds the Feature.
 
 ## The Next step
 
-Every comment Nightjar leaves for you ends with a **Next step**: numbered lines that say what to do. Your task comes first. The last line says how to hand the work back: which Signal to take off, which to put on, and the Go to give again.
+A comment that hands work back opens with your move, then says why Nightjar stopped in a sentence or two. Then come your steps, or your options side by side, each with what it leads to. A label is named only in the step that changes it. The comment is short: at most 80 words of Nightjar's own.
 
 ```text
-**Next step**
+**Make Ticket #44 smaller, or let Nightjar try again**
 
-1. Answer the questions above in a comment here.
-2. Then hand it back: on this Ticket, remove `needs-info` and add `ready-for-agent`; then on its Feature, remove `needs-info` and add `factory-go` (keep it assigned to you). Nightjar goes on from the branch.
+Nightjar worked on it for 60 minutes, its time limit, and did not finish. The other Ticket is built. The unfinished work is saved on the local branch `factory/42-dark-theme-attempt-44`.
+
+1. Split the Ticket or make it clearer. Skip this if you only want another try.
+2. On #44, swap the label `needs-info` for `ready-for-agent`.
+3. Here, swap the label `needs-info` for `factory-go`. Nightjar then continues from the branch.
 ```
 
-The Next step uses the Signal names your repo set, so you can follow it word for word.
+Those steps are the **Next step**. The terminal and [`nightjar ui`](../reference/cli.md#nightjar-ui) say the same sentences. They use the Signal names your repo set, so you can follow them word for word.
+
+A question about a Ticket is posted on that Ticket. Each one is numbered, with the answer Nightjar suggests beside it, so you can often just agree:
+
+```text
+**Answer 1 question about this Ticket**
+
+Nightjar has not built it yet, because the Ticket can be read in two ways.
+
+1. Should the theme be saved per device or per account? *Suggested: per device, as no account settings exist yet.*
+
+Reply here. Then swap the label `needs-info` for `ready-for-agent` on this Ticket, and `needs-info` for `factory-go` on Feature #12. Nightjar then builds it with your answer.
+
+Why Nightjar stops for this
+```
+
+A Ticket that is still unclear after its [last question round](../limits.md) gets a comment with two options: make the Ticket clear, or build it yourself. The [Preflight](../preflight.md) asks its questions the same way, on the Feature.
+
+### When the draft waits on you
+
+A build can finish its Tickets and still need you: for a [Tripwire](trusting-the-check.md#a-tripwire-the-branch-changed-what-judges-it), for what [the Review](the-review.md) left, or for a note to read. The comment then opens with your move. It says why Nightjar stopped, and what each option leads to:
+
+```text
+**Decide: keep or undo the change to `package.json`**
+
+All 4 Tickets are built and the check passes. Nightjar stopped because no Ticket asked for this change, and a change to this file can weaken the checks.
+
+- **Keep it:** review and merge #7. Nothing else is needed.
+- **Undo it:** revert the file on the branch, then swap the label `ready-for-human` for `factory-go`. Nightjar then continues from there.
+
+Why Nightjar stops for this
+```
+
+The last line links to the page that explains this kind of stop. The Status note says the same headline, linked to the comment.
+
+When Nightjar cannot finish work on an open draft, the comment has the same shape. So it is for red CI, a merge conflict, your own push while it worked, or a refused secret. It names the job or the branch you need. For red CI:
+
+```text
+**Fix the failing CI job on #7**
+
+The code is built, but the job `site` fails on GitHub. Nightjar tried 2 times and could not fix it.
+
+- **Fix it yourself:** push to the branch, then merge when CI is green.
+- **Let Nightjar rebuild:** swap the label `ready-for-human` for `factory-go`.
+
+Why Nightjar stops for this
+```
+
+When a build asks more than one thing of you, the comment lists each step in order, and [the Status note ticks them off](one-build.md#when-it-asks-you-more-than-one-thing).
+
+A red check, a failed setup, another fault and a Stranded Feature have the same shape. The comment says what to fix, or that a restart is enough. For a setup command that fails before the first Ticket:
+
+```text
+**Fix `npm ci` on the machine that runs Nightjar**
+
+The command failed before any Ticket was started, so nothing is built yet.
+
+1. Run `npm ci` there and fix what it reports.
+2. Swap the label `needs-info` for `factory-go`. Nightjar then starts again.
+
+Details
+
+Why Nightjar stops for this
+```
+
+**Details** holds the last lines of the output, folded. It is there only when no pull request holds that output. A failed setup that ran again is the exception, as no pull request has what it printed. Azure DevOps cannot fold text, so there **Details** comes last, under its own heading.
 
 ## Trusted comments: whose answer reaches the agent
 
@@ -93,7 +163,9 @@ Here is the Feature from [Features and Tickets](features-and-tickets.md#a-featur
 | Nightjar takes it again, and builds #44 | working | ready, working |
 | The run ends with the draft pull request | none | ready |
 
-You answer on #44: "Per device: keep it in the browser." You have write access, so your comment is trusted. Then you follow the Next step: needs info off #44 and ready back on, needs info off #42 and the Go back on.
+The question is all that run waits on, so #42 gets no comment. Its Status note links to the one on #44.
+
+You answer on #44: "Per device: keep it in the browser." You have write access, so your comment is trusted. Then you do what the comment says: needs info off #44 and ready back on, needs info off #42 and the Go back on.
 
 The next run goes on from the branch. #43 is already built, so it builds only #44.
 

@@ -16,6 +16,7 @@ import { keepsWork, type CutState } from './cut.js';
 import type { FixStop } from './fix-stop.js';
 import { DAILY_LIMIT } from './limit.js';
 import type { Env } from './git.js';
+import type { Refusal } from './hand-back.js';
 import { runSession } from './session-runner.js';
 import { readTemplate } from './template.js';
 import type { Allowance, LogEntry } from './spend.js';
@@ -54,8 +55,8 @@ export function workflowLine(body: string): string | undefined {
 export type Chosen =
 	| { readonly kind: 'none' }
 	| { readonly kind: 'workflow'; readonly name: string; readonly workflow: WorkflowConfig }
-	// the Feature cannot be built; `why` is said on it
-	| { readonly kind: 'refused'; readonly why: string };
+	// the Feature cannot be built; `why` is recorded on it, and `unusable` is what the comment says to change
+	| ({ readonly kind: 'refused' } & Refusal);
 
 export interface WorkflowSettings {
 	readonly workflows?: Readonly<Record<string, WorkflowConfig>>;
@@ -79,12 +80,22 @@ export function chooseWorkflow(settings: WorkflowSettings, body: string): Chosen
 			known.length === 0 ? 'factory.json names none' : known.map((n) => `\`${n}\``).join(', ');
 		return {
 			kind: 'refused',
-			why: `its \`**Workflow:**\` line names \`${asked ?? ''}\`, which is no Workflow. The Workflows known: ${list}.`
+			why: `its \`**Workflow:**\` line names \`${asked ?? ''}\`, which is no Workflow. The Workflows known: ${list}.`,
+			unusable: { kind: 'workflow', named: asked ?? name ?? '', known }
 		};
 	}
 	const broken = settings.brokenWorkflows?.[name];
 	if (broken !== undefined) {
-		return { kind: 'refused', why: `the Workflow \`${name}\` cannot run: ${broken}` };
+		return {
+			kind: 'refused',
+			why: `the Workflow \`${name}\` cannot run: ${broken}`,
+			unusable: {
+				kind: 'brokenWorkflow',
+				named: name,
+				said: broken,
+				others: known.filter((n) => settings.brokenWorkflows?.[n] === undefined)
+			}
+		};
 	}
 	return { kind: 'workflow', name, workflow };
 }

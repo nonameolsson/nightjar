@@ -1,6 +1,6 @@
 // Why a run would hand a Feature back as it takes it, read ahead of the run over the fakes.
 import { describe, expect, it } from 'vitest';
-import { handBackWhy } from './claim.js';
+import { claimStop, handBackWhy, unbuildable } from './claim.js';
 import { FakeCodeHost } from './fakes/code-host.js';
 import { FakeTracker } from './fakes/tracker.js';
 import type { RepoReach } from './repo-line.js';
@@ -26,6 +26,24 @@ const feature = (children: readonly string[], body?: string) =>
 		children: [...children],
 		...(body === undefined ? {} : { body })
 	});
+
+describe('what a stop at claim says to change', () => {
+	it('puts each gap of the Ticket contract on the item that has it', async () => {
+		const tracker = feature(['41']).add({ id: '41', title: 'Model' });
+		const [one] = await tracker.assignedFeatures('ann');
+		if (one === undefined) throw new Error('no Feature in the Queue');
+		const stop = claimStop(one, await tracker.tickets('40'), [], (id) => `#${id}`);
+		expect(stop).toMatchObject({ kind: 'contract', gaps: [{ on: '41', gap: { kind: 'ready' } }] });
+	});
+
+	it('names the line that cannot be used, with what it was written as', () => {
+		const unusable = (body: string) => unbuildable({ id: '40', body })?.unusable;
+		expect(unusable('**Base:** a..b')).toEqual({ kind: 'base', named: 'a..b' });
+		expect(unusable('**Repo:**')).toEqual({ kind: 'noRepo' });
+		expect(unusable('**Repo:** not a repo')).toEqual({ kind: 'badRepo', named: 'not a repo' });
+		expect(unbuildable({ id: '40', body: 'Nothing to say.' })).toBeNull();
+	});
+});
 
 describe('handBackWhy', () => {
 	it('is null for a Feature a run would build, and writes nothing', async () => {

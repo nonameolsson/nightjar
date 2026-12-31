@@ -246,7 +246,7 @@ describe('intake', () => {
 		expect(readStatusNote(first, clock.toISOString()).current).toBeNull();
 		expect(waitingOfNote(first, clock.toISOString())).toBeNull();
 		expect(first).toContain(
-			`**Earlier runs**\n\n- ${today()} · Happened again, 1 time since 2026-11-03 12:00.`
+			`<summary>Earlier runs: 1</summary>\n\n- ${today()} · Happened again, 1 time since 2026-11-03 12:00.`
 		);
 		const firstDay = today();
 		later(1);
@@ -292,7 +292,7 @@ describe('intake', () => {
 		later(1);
 		await post(event('k-1'), signed(event('k-1'), { id: 'msg_2' }));
 		const note = tracker.note(id) ?? '';
-		expect(note).toContain('**Building**: Ticket 1 of 1: Look into it');
+		expect(note).toContain('**Building:** Ticket 1 of 1: Look into it');
 		expect(note).toContain(
 			`- 2026-10-30 · **Stopped**: A person.\n- ${today()} · Happened again, 1 time since 2026-11-03 12:00.`
 		);
@@ -1889,7 +1889,9 @@ describe('intake over an alertmanager Source', () => {
 		expect(note).toMatch(
 			/^<!-- nightjar:status -->\nNightjar has not built this Feature yet; it waits for the Go\.\n/
 		);
-		expect(note).toContain(`**Earlier runs**\n\n- ${today()} · Resolved at ${localTime(clock)}.`);
+		expect(note).toContain(
+			`<summary>Earlier runs: 1</summary>\n\n- ${today()} · Resolved at ${localTime(clock)}.`
+		);
 		// the group still firing gets nothing
 		expect(tracker.note(cart?.id ?? '')).toBeUndefined();
 		await poll();
@@ -1996,7 +1998,7 @@ describe('intake over an alertmanager Source', () => {
 		am.fire();
 		await poll();
 		const note = tracker.note(id) ?? '';
-		expect(note).toContain('**Building**: Ticket 1 of 1: Look into it');
+		expect(note).toContain('**Building:** Ticket 1 of 1: Look into it');
 		expect(note).toContain(
 			`- 2026-10-30 · **Stopped**: A person.\n- ${today()} · Resolved at ${localTime(clock)}.`
 		);

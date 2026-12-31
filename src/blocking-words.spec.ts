@@ -7,7 +7,6 @@ import {
 	blockingLine,
 	blockingNextStep,
 	blockingStateWords,
-	blockingSteps,
 	blockingStop,
 	type BlockedTicket
 } from './blocking-words.js';
@@ -158,8 +157,8 @@ describe('blockingStop', () => {
 	});
 });
 
-describe('blockingSteps and blockingIds', () => {
-	it('gives each wait its Next step once, as a sentence, and each Blocking Feature its id once', () => {
+describe('blockingIds', () => {
+	it('gives each Blocking Feature its id once', () => {
 		const draft: BlockedTicket = {
 			...WAITS,
 			ticket: { id: '512', title: 'Ours too' },
@@ -168,11 +167,6 @@ describe('blockingSteps and blockingIds', () => {
 			pull: PULL
 		};
 		const lone: BlockedTicket = { ...WAITS, blocker: '490', feature: null, state: 'no-feature' };
-		expect(blockingSteps([WAITS, WAITS, draft, lone], ref)).toEqual([
-			'Give #471 the Go.',
-			'Merge #520, then give the Go again.',
-			'Close #490, then give the Go again.'
-		]);
 		expect(blockingIds([WAITS, WAITS, draft, lone])).toEqual(['471', '480', '490']);
 	});
 });

@@ -258,11 +258,13 @@ import {
 	failedChecksHtml,
 	goStep,
 	handBackLine,
+	linesHtml,
 	moveBoxHtml,
 	moveHeadline,
 	conflictLink,
 	nextLines,
 	reasonHtml,
+	stepLines,
 	trackHtml,
 	withoutGo,
 	type MoveBox,
@@ -289,6 +291,8 @@ import {
 import { clock, pullsRead, trackerRead } from './ui-reads.js';
 import { PAGE_STYLE_LINK, PAGE_STYLE_PATH } from './stylesheet.js';
 import { STYLE } from './ui-style.js';
+import { isOption } from './hand-back.js';
+import { inline } from './markdown.js';
 import { pageStepLine, saysBranchMoved } from './next-step.js';
 import { strandedOf, type Stranded } from './stranded.js';
 import { requestWake } from './stop-request.js';
@@ -2532,12 +2536,12 @@ function nextStepHtml(
 	rest: 'fold' | 'none' | 'open' = 'fold'
 ): Html {
 	if (back?.next === undefined || back.next.length === 0) return html``;
-	const line = (l: string) => withCode(pageStepLine(l, { shown }));
+	const line = (l: string) => inline(pageStepLine(l, { shown }));
 	const [first = '', ...later] = back.next;
 	const items = (from: number, ls: readonly string[]) =>
 		html`<ol${from === 1 ? html`` : html` start="${from}"`}>${joinHtml(ls.map((l) => html`<li>${line(l)}</li>`))}</ol>`;
-	// listed open, every line is numbered under the heading, as the comment numbers them
-	if (rest === 'open' && later.length > 0)
+	// listed open, every line is numbered under the heading, as the comment numbers them; options always are, as the first alone reads as the only move
+	if ((rest === 'open' || isOption(first)) && later.length > 0)
 		return html`<div class="nexts"><p class="first"><span>Next step</span></p>${items(1, back.next)}</div>`;
 	const more =
 		later.length === 0 || rest === 'none'
@@ -3232,8 +3236,11 @@ function askedMove(
 		blocked === null
 			? reasonHtml(why, card.id, stranded ? 'Last recorded: ' : '', here !== undefined)
 			: html``;
-	// the recorded lines are the whole hand-back's, so a lone step says them and several say their Causes' moves
+	// the recorded lines are the whole hand-back's, so a lone step says them; of several, each says its own line of the comment, else its Cause's move
 	const recorded = asked.length > 1 ? [] : nextLines(handed, reason !== '');
+	const own = asked.length > 1 ? stepLines(handed) : new Map<Cause, string>();
+	// a Next step in the Hand-back comment's own sentences, with no step of its own for the Signals, which a step with issues or files says too
+	const sentences = handBackLine(handed) === null ? recorded : [];
 	const lines = [
 		...(stranded ? [`${remedyText(back, u, links)} The next run repairs it by itself.`] : []),
 		...(blocked === null ? [] : [withoutGo(blocked)]),
@@ -3259,20 +3266,23 @@ function askedMove(
 	const pressAlone = goAlone(cause) && asked.length === 1;
 	const steps = pressAlone
 		? []
-		: moves.map((step) =>
-				causeStep(
+		: moves.map((step) => {
+				const line = own.get(step.cause);
+				const said = line === undefined ? [] : [line];
+				return causeStep(
 					step,
 					at,
 					step === asked[0]
 						? {
 								...(step.cause === 'unknown' && reason === '' ? { name: unrecordedName(u) } : {}),
 								reason: html`${reason}${tickets}`,
-								lines
+								lines: [...lines, ...said],
+								sentences: [...sentences, ...said]
 							}
-						: {},
+						: { lines: said, sentences: said },
 					actsOf(step)
-				)
-			);
+				);
+			});
 	const read = card.state === 'pull' ? card.open : card.pullState?.open;
 	// a conflict that waits its turn in the Merge order is no step yet
 	const conflicts =
@@ -3319,11 +3329,13 @@ function askedMove(
 								: 'A new build works on the same branch and gets its Review rounds again.'),
 		...(pressAlone
 			? { before: reason }
-			: sessions.length === 0 || here === undefined
+			: sessions.length === 0
 				? {}
-				: {
-						before: html`${asked[0] === sessions[0] ? reason : ''}<p class="dline">The Review left ${escape(issues)} a Session can fix. There is nothing for you to settle in ${allSessions === 1 ? 'it' : 'them'}.</p>`
-					}),
+				: here === undefined
+					? { before: linesHtml(sentences) }
+					: {
+							before: html`${asked[0] === sessions[0] ? reason : ''}<p class="dline">The Review left ${escape(issues)} a Session can fix.${sentences.length > 0 ? '' : ` There is nothing for you to settle in ${allSessions === 1 ? 'it' : 'them'}.`}</p>${linesHtml(sentences)}`
+						}),
 		after: notRunning(halt)
 	});
 	return {

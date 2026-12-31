@@ -433,7 +433,7 @@ describe('a run with a Login pool', () => {
 				);
 				expect(github.labelsOf(1)).toEqual(['nightjar', 'factory-go']);
 				// the Status note opens with them
-				expect(JSON.stringify(github.calls)).toContain(`**Paused**: N${words.slice(1)}.`);
+				expect(JSON.stringify(github.calls)).toContain(`**Paused:** N${words.slice(1)}.`);
 				expectPrivate();
 			}
 		);

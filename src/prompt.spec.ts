@@ -17,6 +17,7 @@ import {
 	SURVEY_SCHEMA,
 	TESTS_SCHEMA,
 	buildPrompt,
+	EXPLORE_SCHEMA,
 	explorePrompt,
 	readSurveyAnswer,
 	surveyPrompt,
@@ -30,7 +31,6 @@ import {
 	type RetroContext,
 	type RetroFailureCounts,
 	judgePrompt,
-	questionList,
 	questionRounds,
 	quickPrompt,
 	quickSection,
@@ -55,11 +55,27 @@ import {
 	type ReviewIssue
 } from './prompt.js';
 import type { ProofResult } from './proof.js';
-import { waitingCommentText } from './status-note.js';
+import { handBackCommentText, ticketQuestionWords } from './hand-back.js';
+import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import { readQuestion, threadText } from './review-threads.js';
 import { PAYLOAD_HEADING } from './template.js';
 import type { Comment, Feature } from './tracker.js';
 import type { VerifierResult } from './verifier.js';
+
+describe('explorePrompt', () => {
+	it('asks for the cause in one or two plain sentences, in the prompt and in the answer’s shape', () => {
+		const prompt = explorePrompt({
+			issue: { id: '42', title: 'Drafts vanish', body: 'b' },
+			comments: [],
+			referenced: [],
+			allowed: [],
+			check: 'npm test',
+			base: 'origin/main'
+		});
+		expect(prompt).toContain('`cause`: the root cause in one or two plain sentences');
+		expect(EXPLORE_SCHEMA.properties.cause.description).toContain('one or two plain sentences');
+	});
+});
 
 describe("the Retro prompt's failed Tool calls by class", () => {
 	const context = (failureCounts: RetroFailureCounts): RetroContext => ({
@@ -971,19 +987,16 @@ describe('the Verifier’s answer', () => {
 
 describe('question rounds', () => {
 	it('counts its own question comments and nothing else', () => {
-		const asked = waitingCommentText(
-			{
-				mark: QUESTIONS_MARK,
-				sentence: 'Nightjar has questions about this Ticket.',
-				cause: questionList([{ question: 'Q', recommendation: 'R' }]),
-				next: [],
-				logbook: { feature: '1', session: null }
-			},
-			'question'
-		);
+		const words = ticketQuestionWords({
+			lone: false,
+			signals: DEFAULT_SIGNAL_NAMES,
+			feature: '#1',
+			questions: [{ question: 'Q?', recommendation: 'R' }]
+		});
+		const asked = handBackCommentText({ mark: QUESTIONS_MARK, mention: 'ann', words }, 'question');
 		const comments = [comment(asked), comment('my answer'), comment(`quoting: ${asked}`)];
 		expect(questionRounds(comments)).toBe(1);
-		expect(asked).toContain('1. Q\n   - Recommended: R');
+		expect(asked).toContain('1. Q? *Suggested: R.*');
 	});
 });
 

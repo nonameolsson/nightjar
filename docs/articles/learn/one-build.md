@@ -124,57 +124,79 @@ You are not at the terminal. So Nightjar keeps one comment on the Feature, the *
 Here is the note on #42 while its second Ticket builds:
 
 ```text
-**Building**: Ticket 2 of 2: Add the toggle to settings
+**Building:** Ticket 2 of 2: Add the toggle to settings
 
-**Tickets**
+1 of 2 Tickets built
 
 - #43 Add a dark theme: built
 - #44 Add the toggle to settings: building
+
+Logbook: nightjar ui → #42 (on the machine that ran it)
 ```
 
 From the top, it holds:
 
 - **The headline**: a word for where the Feature stands, such as **Building**, **Waiting on you** or **Pull request**, and one sentence.
 - **The commit** it was written for, once a run has ended on one.
+- **How many Tickets are built**, and a link to the pull request once there is one.
 - **The Tickets**, each built, building or waiting.
-- **The pull request**, once there is one.
-- **The Next step**, when there is something for you to do ([The Next step](signals-and-the-go.md#the-next-step)).
-- **Earlier runs**: one line for each earlier Build, with the headline it ended on.
+- **Earlier runs**, folded: one line for each earlier Build, with the reason it ended on.
+- **The Logbook line**: where to read [what the run did](watching.md#the-logbook-what-nightjar-did).
 
 The note changes as the Build goes:
 
 | When | The headline |
 | --- | --- |
-| Nightjar takes #42 | **Building**: Ticket 1 of 2: Add a dark theme |
-| #43 is committed and #44 starts | **Building**: Ticket 2 of 2: Add the toggle to settings |
-| The draft opens | **Pull request**: Nightjar built 2 of 2 Tickets into a draft pull request. |
-| You merge it, and the next run sees it | **[Merged](talk-back.md#merged-the-wait-is-over)**, with a link to the pull request |
+| Nightjar takes #42 | **Building:** Ticket 1 of 2: Add a dark theme |
+| #43 is committed and #44 starts | **Building:** Ticket 2 of 2: Add the toggle to settings |
+| The draft opens | **Pull request:** Nightjar built 2 of 2 Tickets into a draft pull request. Review it, then mark it ready and merge it. |
+| The run [pauses](spending-and-waiting.md#a-pause-the-run-waits-and-loses-nothing) on a limit | **Paused until** a time: which limit, and that you have nothing to do. |
+| You merge it, and the next run sees it | **[Merged](talk-back.md#merged-the-wait-is-over) on 26 December.** Nothing is left to do. |
 
-When the draft opens, the note gains the pull request's link, and a Next step: review it, and merge it when it is right. It also names the commit it was written for:
+When the draft opens, the note gains the pull request's link. It also names the commit it was written for:
 
 ```text
-**Pull request**: Nightjar built 2 of 2 Tickets into a draft pull request.
+**Pull request:** Nightjar built 2 of 2 Tickets into a draft pull request. Review it, then mark it ready and merge it.
 
 Written for `d7c8d4c`. If the pull request has a newer commit, some of this may already be settled.
+
+2 of 2 Tickets built · Pull request #45
 ```
 
 The note changes only when Nightjar writes it. You or a teammate may push a fix with no run, and the note then still says what it said. Compare its commit with the newest one on the pull request. A **Waiting on you**, **Paused**, **Stopped** or **Pull request** note has this line once the Feature's branch holds a commit.
 
-When Nightjar needs you, the headline says **Waiting on you**, with why and the Next step. But an edit sends no notification. So Nightjar also posts a new comment that says the same, and that one reaches you.
+When Nightjar needs you, the headline says **Waiting on you** and what to do. But an edit sends no notification. So Nightjar also posts one new comment that says [what to do and why](signals-and-the-go.md#the-next-step), and the headline links to it:
+
+```text
+**Waiting on you:** keep or undo the change to `package.json`
+```
+
+The note gives only the move. The why and the steps are in the comment.
+
+There is one comment for each stop. A Ticket that failed gets none of its own: the Feature's comment names it, why it failed, and the branch that holds its work. Only a question about a Ticket is posted on that Ticket. When questions are all the Feature waits on, the Feature gets no comment, and the note links to the Ticket's.
 
 ### When it asks you more than one thing
 
 A Build can leave you more than one [step](../the-go.md#when-a-build-leaves-you-more-than-one-move), such as a Review question and a Tripwire. The note then holds the live list:
 
 ```text
-**Waiting on you**: 2 steps, then the Go
+**Waiting on you:** do 2 things before Nightjar can go on
 
 Written for `d7c8d4c`. If the pull request has a newer commit, some of this may already be settled.
+
+2 of 2 Tickets built · Pull request #45
+
+- #43 Add a dark theme: built
+- #44 Add the toggle to settings: built
 
 **Next step**
 
 1. ☐ Pick a Choice: The Review left 1 issue that only you can settle. Act on it on the page · Decision 1
 2. ☐ Keep or undo `package.json`: The branch changes a guarded file that no Ticket named. Act on it on the page · Change to `package.json`
+
+The page links open `nightjar ui` on the machine that ran Nightjar. Then swap the label `ready-for-human` for `factory-go`. Nightjar then continues with your answers.
+
+Logbook: nightjar ui → #42 (on the machine that ran it)
 ```
 
 Each step says why it waits, and has two links:
@@ -182,20 +204,33 @@ Each step says why it waits, and has two links:
 - **Act on it on the page** opens the Feature's page in [`nightjar ui`](../reference/cli.md#nightjar-ui). The box on top names the first step, and its button takes you to it.
 - The other shows the same thing on your Tracker or pull request: the Review thread, the Decision comment, or the file's change.
 
-Under the list, the note says how to give the Go.
+Under the list, the note says how to give the Go. This is the one note that lists steps.
 
 Nightjar ticks a step (☑) once it learns that you did it:
 
 - A Review step, once each of your issues has a pick, or an answer you sent from the page.
 - A Tripwire step, once each file has your Keep or Undo.
 
-The page ticks as you press. [`--watch`](../reference/cli.md#nightjar-build) ticks a pick you made on the pull request. Once every step is ticked, the headline says **Ready for the Go**.
+The page ticks as you press. [`--watch`](../reference/cli.md#nightjar-build) ticks a pick you made on the pull request. Once every step is ticked, the headline says **restart this Feature, as every step is done**.
 
 Any other step stays open until the next Build. So does a Review issue with no Choices, unless you answer it on the page. The boxes are Nightjar's to tick, so you cannot click them.
 
 A Go given while a step is still open starts no build ([A Go while a step is still open](../the-go.md#a-go-while-a-step-is-still-open)). Nightjar then also ticks a step whose file you changed on the branch, or named in the Feature or a Ticket.
 
-You still get one comment for the whole hand-back. It says how many steps wait, and points at the note.
+You still get one comment for the whole hand-back. It lists every step in order, then says how to restart:
+
+```text
+**Do 2 things before Nightjar can go on**
+
+Both Tickets are built, and the pull request is #45.
+
+1. **Answer the Review's question** in the pull request. Your answer can change the code, so do this first.
+2. **Keep or undo the change to `package.json`.** No Ticket asked for it.
+
+Then swap the label `ready-for-human` for `factory-go`. Nightjar then continues with your answers.
+
+Why Nightjar stops for this
+```
 
 The page links use port 4545. If your page runs on another port, change it in the address.
 
