@@ -200,6 +200,7 @@ import {
 } from './evidence.js';
 import type { Failure } from './session.js';
 import {
+	besideWords,
 	blockedWords,
 	alsoAsked,
 	branchMovedWords,
@@ -5925,6 +5926,7 @@ const signalsBeside = (signals: SignalNames, back: HandedBack | undefined): Sign
 // How a Conflict fix of a draft that was handed back lets go of the Feature when it leaves a new step: no Signal, as the hand-back's was never taken off, so one the person took off stays off and a Go they gave stays on. What the Tracker shows now says the rest: with the Go on, a build comes next and nothing is asked; with the hand-back's Signal off, the comment alone; else the Status note lists every step too, those the person has settled ticked (`stepsLeft`).
 async function letGoBeside(
 	deps: Deps,
+	setup: Pick<Setup, 'signals'>,
 	of: Pick<HandingOver, 'feature' | 'note' | 'session'> & {
 		readonly tree: Pick<Worktree, 'built'>;
 		readonly back: HandedBack;
@@ -5947,20 +5949,18 @@ async function letGoBeside(
 	// a step the person has settled is not asked again, and keeps its tick
 	const entries = deps.logbook.read(id) ?? [];
 	const left = stepsLeft(back.steps, { added: o.added, entries, written: written?.body });
-	const earlier = left.open.map((s) => stepName(s, open)).join(', ');
-	const { words } = o.ask;
-	const comment = askText(
-		earlier === ''
-			? o.ask
-			: {
-					words: {
-						...words,
-						why: `${words.why} What the Feature was handed back with before is still open too: ${earlier}.`
-					}
-				},
-		o.added[0]?.cause ?? cause,
-		tracker.owner
-	);
+	const fix = new Set(o.added.map((s) => s.cause));
+	const waits = withSteps(left.open, o.added).map((step) => ({
+		cause: step.cause,
+		name: stepName(step, open),
+		fromFix: fix.has(step.cause) && !left.open.some((s) => s.cause === step.cause)
+	}));
+	const words = besideWords(o.ask.words, waits, {
+		pull,
+		signals: signalsBeside(setup.signals, back)
+	});
+	const asks: Ask = { ...o.ask, words };
+	const comment = askText(asks, o.added[0]?.cause ?? cause, tracker.owner);
 	if (!signals.includes(back.signal)) {
 		await letGo(deps, feature, { signal: null, note: null, comment }, note, {
 			commentAlone: true
@@ -5977,7 +5977,7 @@ async function letGoBeside(
 				? read.sentence
 				: o.ask.sentence;
 	const asking: Asking = {
-		ask: { ...o.ask, sentence },
+		ask: { ...asks, sentence },
 		cause,
 		tickets:
 			listed.length > 0
@@ -6025,6 +6025,7 @@ async function letGoOfRevisit(
 		const commit = await noteCommit(tree);
 		await letGoBeside(
 			deps,
+			setup,
 			{
 				feature,
 				note,
@@ -6216,6 +6217,7 @@ async function handOver(
 		const tree = { built: () => Promise.resolve(new Set(of.built)) };
 		await letGoBeside(
 			deps,
+			setup,
 			{ feature, note, tree, back, pull, session: of.session, commit: of.head },
 			{ ask: asks, added }
 		);

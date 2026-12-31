@@ -565,6 +565,43 @@ export function severalWords(
 	};
 }
 
+// The names of a Review's step (src/step-words.ts) without the glossary's terms, which a Hand-back comment leaves out
+const BESIDE_NAMES: Readonly<Record<string, string>> = {
+	'Pick a Choice': "Answer the Review's question",
+	'Settle your Open issues': "Settle the Review's issues"
+};
+
+// What a Conflict fix of a draft that was handed back leaves (docs/adr/1601): `words` are its own, `waits` each step still open with it, in order, by its name, `fromFix` where `words` alone ask it. The comment says why in the fix's words, then every open step, then how to restart.
+export function besideWords(
+	words: HandBackWords,
+	waits: readonly { readonly cause: Cause; readonly name: string; readonly fromFix: boolean }[],
+	{ pull, signals }: Pick<BuiltFacts, 'pull' | 'signals'>
+): HandBackWords {
+	const [only, ...more] = waits;
+	const options = words.kind === 'options';
+	// the last line of steps restarts the Feature or merges, which here comes after the other steps
+	const own = options ? [`${capital(noteMove(words.move))}.`] : words.lines.slice(0, -1);
+	// a question is asked on a Ticket or waits on another Feature, not on the pull request
+	const named = ({ cause, name }: (typeof waits)[number]) =>
+		cause === 'question' ? name : `${BESIDE_NAMES[name] ?? name} in ${pullLink(pull)}`;
+	// the fix's Tripwire joined the one step that waited
+	const joined = only?.fromFix === false && more.length === 0;
+	const restart = `${SWAP_BACK} ${code(signals.human)} for ${code(signals.go)}. Nightjar then continues from there.`;
+	return {
+		move: joined
+			? `Decide: ${named(only).replace(/^K/, 'k')}`
+			: more.length === 0
+				? words.move
+				: capital(thingsToDo(waits.length)),
+		why: joined
+			? 'Nightjar resolved a merge conflict, and that changed a guarded file too. No Ticket asked for these changes, and they can weaken the checks.'
+			: words.why,
+		kind: 'steps',
+		lines: waits.flatMap((w) => (w.fromFix ? own : [`${named(w)}.`])),
+		after: options || words.after === undefined ? restart : `${restart} ${words.after}`
+	};
+}
+
 // The swap that restarts a Feature a stop left with needs info; a Pull-check fix or a Conflict fix (`revisit`) needs no Go, so there needs info alone comes off.
 function restartStep(
 	{ signals }: Pick<BuiltFacts, 'signals'>,

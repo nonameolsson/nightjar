@@ -6,6 +6,7 @@ import type { BlockedTicket } from './blocking-words.js';
 import {
 	blockedWords,
 	branchMovedWords,
+	besideWords,
 	conflictWords,
 	contractWords,
 	feedbackLimitWords,
@@ -634,6 +635,34 @@ const STOPS: readonly (Row & { readonly cause: Cause })[] = [
 			})
 		}))
 	),
+	{
+		stop: 'a Conflict fix that gave up on a draft that already waits',
+		cause: 'review',
+		words: besideWords(
+			conflictWords({
+				pull: PULL,
+				base: 'main',
+				tried: 1,
+				atLimit: false,
+				clean: false,
+				side: 'factory/1-a-attempt-conflicts'
+			}),
+			[
+				{ cause: 'review', name: 'Pick a Choice', fromFix: false },
+				{ cause: 'conflict', name: 'Resolve the conflict', fromFix: true }
+			],
+			{ pull: PULL, signals: DEFAULT_SIGNAL_NAMES }
+		)
+	},
+	{
+		stop: 'a Conflict fix that set off a Tripwire on a draft one already holds',
+		cause: 'tripwire',
+		words: besideWords(
+			tripwireWords(built(4), [guarded('package.json')], 'main'),
+			[{ cause: 'tripwire', name: 'Keep or undo `package.json`', fromFix: false }],
+			{ pull: PULL, signals: DEFAULT_SIGNAL_NAMES }
+		)
+	},
 	{
 		stop: 'feedback that was not answered, 3 left',
 		cause: 'changes',
@@ -1338,6 +1367,59 @@ describe('pullChecksWords', () => {
 		expect(words([SITE], 1, 'https://code.example/pull/7').why).toContain(
 			'fails on the pull request.'
 		);
+	});
+});
+
+describe('besideWords', () => {
+	const at = { pull: PULL, signals: DEFAULT_SIGNAL_NAMES };
+	const conflict = conflictWords({
+		pull: PULL,
+		base: 'main',
+		tried: 1,
+		atLimit: false,
+		clean: false,
+		side: 'factory/1-a-attempt-conflicts'
+	});
+	const restart =
+		'Then swap the label `ready-for-human` for `factory-go`. Nightjar then continues from there.';
+
+	it('asks every open step in order, the fix’s own last, with why in the fix’s words', () => {
+		const waits = [
+			{ cause: 'question', name: 'See to Feature #10 first', fromFix: false },
+			{ cause: 'review', name: 'Pick a Choice', fromFix: false },
+			{ cause: 'conflict', name: 'Resolve the conflict', fromFix: true }
+		] as const;
+		expect(besideWords(conflict, waits, at)).toEqual({
+			move: 'Do 3 things before Nightjar can go on',
+			why: conflict.why,
+			kind: 'steps',
+			lines: [
+				'See to Feature #10 first.',
+				`Answer the Review's question in ${LINK}.`,
+				'Merge `main` into the branch, resolve the conflict, and push.'
+			],
+			after: `${restart} ${conflict.after ?? ''}`
+		});
+	});
+
+	it('keeps the fix’s own move where nothing else is open', () => {
+		const waits = [{ cause: 'conflict', name: 'Resolve the conflict', fromFix: true }] as const;
+		expect(besideWords(conflict, waits, at).move).toBe(conflict.move);
+	});
+
+	it('says the fix changed a guarded file where its Tripwire joined the one step that waited', () => {
+		const waits = [
+			{ cause: 'tripwire', name: 'Keep or undo `package.json`', fromFix: false }
+		] as const;
+		const words = besideWords(
+			tripwireWords(built(4), [guarded('.github/workflows/check.yml')], null),
+			waits,
+			at
+		);
+		expect(words.move).toBe(`Decide: keep or undo \`package.json\` in ${LINK}`);
+		expect(words.why).toContain('Nightjar resolved a merge conflict');
+		expect(words.lines).toEqual([`Keep or undo \`package.json\` in ${LINK}.`]);
+		expect(words.after).toBe(restart);
 	});
 });
 

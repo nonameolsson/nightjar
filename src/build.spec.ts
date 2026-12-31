@@ -9824,8 +9824,16 @@ describe('the Conflict fix in --watch', () => {
 				open: [{ text: 'Keep or delete it?' }]
 			});
 			expect(world.tracker.said('1')).toHaveLength(before.said + 1);
-			expect(lastSaid(world)).toContain('Resolve the merge conflict');
-			expect(lastSaid(world)).toContain('is still open too: Pick a Choice, Keep or undo');
+			for (const line of [
+				'**Do 3 things before Nightjar can go on**',
+				"1. Answer the Review's question in ",
+				'2. Keep or undo `package.json` in ',
+				'3. Merge `main` into the branch, resolve the conflict, and push.',
+				'Then swap the label `ready-for-human` for `factory-go`.'
+			]) {
+				expect(lastSaid(world)).toContain(line);
+			}
+			expect(note()).toContain('**Waiting on you:** [do 3 things before Nightjar can go on](');
 			// each line the box had is there, with one more
 			const lines = before.yourMove.filter((l) => l.startsWith('> - '));
 			expect(yourMove()).toEqual(expect.arrayContaining(lines));
@@ -9855,8 +9863,9 @@ describe('the Conflict fix in --watch', () => {
 
 			expect(boxes()).toEqual(['review', 'tripwire', 'conflict']);
 			expect(note().match(/[☐☑]/g)).toEqual(['☐', '☑', '☐']);
-			expect(note()).toContain('[do 2 things before Nightjar can go on](');
-			expect(lastSaid(world)).toContain('is still open too: Pick a Choice.');
+			expect(lastSaid(world)).toContain('**Do 2 things before Nightjar can go on**');
+			expect(lastSaid(world)).toContain("1. Answer the Review's question in ");
+			expect(note()).toContain('**Waiting on you:** [do 2 things before Nightjar can go on](');
 			expect(lastSaid(world)).not.toContain('Keep or undo');
 		});
 
@@ -9901,6 +9910,10 @@ describe('the Conflict fix in --watch', () => {
 				}
 			]);
 			expect(says()).toContain('3 Tripwires hold it');
+			expect(lastSaid(world)).toContain('Nightjar resolved a merge conflict');
+			expect(lastSaid(world)).toContain(
+				'1. Keep or undo `.github/workflows/lint.yml` and `.github/workflows/check.yml` in '
+			);
 		});
 
 		it('still names the Feature that a waiting Ticket waits on once the fix gives up', async () => {
@@ -9922,7 +9935,7 @@ describe('the Conflict fix in --watch', () => {
 				{ cause: 'conflict' }
 			]);
 			expect(world.tracker.note('1')).toContain('See to Feature #10 first');
-			expect(lastSaid(world)).toContain('is still open too: See to Feature #10 first.');
+			expect(lastSaid(world)).toContain('1. See to Feature #10 first.');
 			expect(world.tracker.signalsOf('1')).toEqual(['needsInfo']);
 		});
 
@@ -9934,7 +9947,10 @@ describe('the Conflict fix in --watch', () => {
 			await run();
 			expect(boxes()).toEqual(['review', 'tripwire', 'conflict']);
 			expect(world.tracker.signalsOf('1')).toEqual(['human']);
-			expect(lastSaid(world)).toContain('You pushed to the branch');
+			expect(lastSaid(world)).toContain(
+				'You pushed to the branch while Nightjar was working on it'
+			);
+			expect(lastSaid(world)).toContain('3. Choose whose changes to continue from.');
 		});
 
 		describe.each([
