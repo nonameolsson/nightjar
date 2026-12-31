@@ -202,10 +202,17 @@ export function tripwireLine(t: Tripwire): string {
 // The draft's `## Tripwires` section, to its next heading or hidden mark.
 const SECTION = /\n\n## Tripwires\n\n[\s\S]*?(?=\n\n## |\n\n<!--|$)/;
 
-// The body of a draft a round pushed to, with the Tripwires that round found: its `## Tripwires` section made or replaced, before the Cost section when it is new, and the Publish mark saying one holds. A round that finds none leaves the body as it is.
-export function withTripwires(body: string, found: readonly Tripwire[]): string {
-	const section = tripwiresSection(found);
-	if (section === null) return body;
+// The body of a draft a round pushed to, with the Tripwires that round found: its `## Tripwires` section made or replaced, before the Cost section when it is new, and the Publish mark saying one holds. A round that finds none leaves the body as it is. With `beside`, the section's own Tripwires still wait on a person, so the found ones are added under them.
+export function withTripwires(body: string, found: readonly Tripwire[], beside = false): string {
+	const made = tripwiresSection(found);
+	if (made === null) return body;
+	const listed = beside ? SECTION.exec(body)?.[0].trim() : undefined;
+	const section =
+		listed === undefined
+			? made
+			: [listed, ...found.map(tripwireLine).filter((l) => !listed.split('\n').includes(l))].join(
+					'\n'
+				);
 	const cost = costStart(body);
 	const placed = SECTION.test(body)
 		? body.replace(SECTION, () => `\n\n${section}`)

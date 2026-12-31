@@ -35,7 +35,7 @@ export interface Links {
 	readonly canTakeBack?: (id: string) => boolean;
 	// the page takes a person's call on a Tripwire where the Feature is drawn, Keep this change or Undo it (docs/adr/0066); left out on a page that writes nothing
 	readonly canCall?: boolean;
-	// whether a Conflict fix may take the merge conflict of the pull request at `url`, once its Feature waits on nobody (docs/adr/0011); left out where the page cannot tell
+	// whether a Conflict fix takes the merge conflict of the pull request at `url` at its turn, as its Feature stands now (docs/adr/0079, docs/adr/1601), which a Feature page says; left out where the page cannot tell
 	readonly fixesConflict?: (url: string) => boolean;
 	// the page is of another repo, whose files do not say whether the run that builds in it is on
 	readonly otherRun?: boolean;
@@ -52,17 +52,13 @@ export const NO_LINKS: Links = {
 	signals: DEFAULT_SIGNAL_NAMES
 };
 
-// Which of `fixable`, the pull requests of the repo at `root` with a conflict a Conflict fix may still take, by url, it does take: none where its factory.json leaves `conflicts` off or cannot be read
-export function conflictFixes(root: string, fixable: readonly string[]): (url: string) => boolean {
-	const on = () => {
-		try {
-			return loadConfig(root).conflicts?.enabled === true;
-		} catch {
-			return false;
-		}
-	};
-	const taken = new Set(fixable.length > 0 && on() ? fixable : []);
-	return (url) => taken.has(url);
+// Whether the repo at `root` runs Conflict fixes: false where its factory.json leaves `conflicts` off or cannot be read
+export function conflictFixesOn(root: string): boolean {
+	try {
+		return loadConfig(root).conflicts?.enabled === true;
+	} catch {
+		return false;
+	}
 }
 
 // a link that opens elsewhere, in a new tab that cannot reach back to the page

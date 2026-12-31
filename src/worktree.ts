@@ -513,6 +513,8 @@ export interface Worktree {
 	branchEdits(): Promise<string[]>;
 	// The files the worktree now changes against `before`, a mark `head` gave: in the commits since and in the worktree, sorted. A Ticket's own files, which its Proof run reads.
 	filesSince(before: string): Promise<string[]>;
+	// The content id (git's blob id) of `file` as `commit` left it, or, on the side `before`, as its first parent had it; null where it was not there.
+	contentAt(commit: string, file: string, side?: 'before'): Promise<string | null>;
 	// What the branch's commits change against its base, as the Tripwire check reads it: each file, sorted, with the id of its content at the head (null for one deleted), and each line the diff adds. A file that stands as the base has it now is no change, though the branch was cut before the base wrote it: merging the branch would leave the base's file as it is.
 	branchChanges(): Promise<BranchChanges>;
 	// One commit that puts each of `files` back as its base has it (`baseCommit`), deleting one the base lacks, as a person's Undo it on a Tripwire asks (docs/adr/0066); its short id, or null when every file already stood as its base.
@@ -1319,6 +1321,17 @@ export class GitWorktree implements Worktree {
 		const tracked = await this.paths('diff', '--name-only', before);
 		const untracked = await this.paths('ls-files', '--others', '--exclude-standard');
 		return [...new Set([...tracked, ...untracked])].sort();
+	}
+
+	async contentAt(commit: string, file: string, side?: 'before'): Promise<string | null> {
+		const at = side === undefined ? commit : `${commit}^1`;
+		const got = await run(
+			'git',
+			['rev-parse', '--verify', '--quiet', `${at}:${file}`],
+			this.at.folder,
+			this.env
+		);
+		return got.ok ? got.out.trim() : null;
 	}
 
 	// The prefixes and quoting are set here, so a person's diff.noprefix or core.quotePath does not change what is parsed; renames are a delete and an add, so a renamed guarded file still counts.

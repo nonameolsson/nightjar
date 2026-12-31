@@ -38,6 +38,7 @@ import type { PersonConfig } from './person-config.js';
 import { loadConfig, type Config } from './config.js';
 import { dryRunReady, failures, printLines } from './doctor.js';
 import { featureMarker } from './build.js';
+import { fileLogbook } from './logbook.js';
 import { publishMark } from './publish.js';
 import { FakeCodeHost } from './fakes/code-host.js';
 import type { FakeGitHub } from './github/fake-github.js';
@@ -2054,6 +2055,37 @@ describe('nightjar doctor over the Conflict fix pass', () => {
 		expect(lines[0]?.detail).toMatch(/no conflicts.*will not run/);
 		const both = (await run(fromPartial<Adapters>({ codeHost: {} }), config)).lines ?? [];
 		expect(both[0]?.detail).toMatch(/no nightjarDrafts and no conflicts/);
+	});
+
+	it("reads from the repo's Logbook why a handed-back draft would get its Conflict fix, or none (docs/adr/1601)", async () => {
+		const config = on();
+		const tracker = new FakeTracker('ann');
+		const host = new FakeCodeHost();
+		const urls: string[] = [];
+		for (const id of ['20', '22']) {
+			tracker.add({ id, title: `Done ${id}`, assignees: ['ann'], signals: ['human'] });
+			await host.push(`/work/${id}`, `factory/${id}-done`);
+			const pull = await host.createDraft({
+				title: 'Done',
+				head: `factory/${id}-done`,
+				base: 'main',
+				body: `Nightjar built all of it.\n\n${featureMarker(id)}`
+			});
+			host.setConflict(pull, 'yes');
+			urls.push(pull.url);
+		}
+		const [first = '', second = ''] = urls;
+		const at = '2026-12-18T00:00:00Z';
+		const handed = { at, kind: 'handed', to: 'human', why: 'w' } as const;
+		const logbook = fileLogbook(m.root);
+		logbook.write({ ...handed, feature: '20', cause: 'review' });
+		logbook.write({ ...handed, feature: '22', cause: 'check' });
+		const adapters = fromPartial<Adapters>({ tracker, codeHost: host });
+		await dryRunOn({ adapters, assignee: 'ann', config });
+		expect(out).toEqual([
+			`nightjar: would resolve conflicts on #20 Done 20, on ${first}`,
+			`nightjar: would not resolve conflicts on #22 Done 22, on ${second}: it was handed back for Check failed`
+		]);
 	});
 
 	it('lists a conflicting draft as would resolve conflicts, and resolves nothing', async () => {

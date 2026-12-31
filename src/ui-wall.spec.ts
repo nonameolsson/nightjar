@@ -485,4 +485,17 @@ describe('the rule for a pull request in Your move', () => {
 		}
 		expect(pullCause({ back: waitsFor('conflict'), open, inOrder })).toBe('conflict');
 	});
+
+	it('leaves out a conflict Nightjar resolves on a handed-back draft, which waits on the person all the same', () => {
+		const card = {
+			answer: { next: 'you', waitsOnYou: true },
+			back: {},
+			open: { conflict: true },
+			conflictTurn: { handedBack: true }
+		} as const;
+		expect(asksOfYou(card)).toBe(true);
+		expect(pullCause(card)).toBe('unknown');
+		// one in line, at its turn, is said as before
+		expect(pullCause({ ...card, conflictTurn: { handedBack: false } })).toBe('conflict');
+	});
 });

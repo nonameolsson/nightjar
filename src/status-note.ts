@@ -54,6 +54,8 @@ export interface NoteStep {
 	readonly act: string;
 	// where the Tracker or the Code host shows it
 	readonly read: readonly { readonly text: string; readonly url: string }[];
+	// a person did it before the note was written, so it is ticked from the start and the headline does not count it
+	readonly done?: true;
 }
 
 // Everything a Status note says, in the order it says it.
@@ -332,7 +334,7 @@ const stepLine = (s: NoteStep, i: number): string => {
 		`[Act on it on the page](${s.act})`,
 		...s.read.map((r) => `[${r.text}](${r.url})`)
 	].join(' · ');
-	return `${String(i + 1)}. ${OPEN_BOX} **${s.title}**: ${s.why} ${links} <!-- nightjar:step ${s.cause} -->`;
+	return `${String(i + 1)}. ${s.done === true ? DONE_BOX : OPEN_BOX} **${s.title}**: ${s.why} ${links} <!-- nightjar:step ${s.cause} -->`;
 };
 
 // The Next step of a note with a step list: the list, then the step of `next` that hands the Feature back, which gives the Go.
@@ -341,6 +343,15 @@ function stepsSection(steps: readonly NoteStep[], next: NextStep | null): string
 	const after = `The page links open \`nightjar ui\` on the machine that ran Nightjar.${back === undefined ? '' : ` ${back}`}`;
 	return `**Next step**\n\n${steps.map(stepLine).join('\n')}\n\n${after}`;
 }
+
+// The Causes of the steps a Status note has ticked
+export const tickedSteps = (body: string): ReadonlySet<Cause> =>
+	new Set(
+		body.split(/\r?\n/).flatMap((line) => {
+			const [, box, , , cause] = STEP_LINE.exec(line) ?? [];
+			return box === DONE_BOX ? [causeOf(cause)] : [];
+		})
+	);
 
 // A Status note with each of `done`'s steps ticked and its headline counting what is left, "Ready for the Go" once none is; the note as it is when it is not Waiting on you, or holds no open step of `done`.
 export function tickedNote(body: string, done: ReadonlySet<Cause>): string {
@@ -378,7 +389,10 @@ export function statusNoteText(note: StatusNote, zone?: string): string {
 	const named = note.cause === undefined ? '' : `\n${causeLine(note.cause)}`;
 	const steps = note.state === 'waiting' && (note.steps?.length ?? 0) > 1 ? note.steps : undefined;
 	const kept = steps === undefined ? '' : `\n${whyLine(note.sentence)}`;
-	const sentence = steps === undefined ? note.sentence : stepsSentence(steps.length);
+	const sentence =
+		steps === undefined
+			? note.sentence
+			: stepsSentence(steps.filter((s) => s.done !== true).length);
 	const top =
 		note.state === undefined ? sentence : headline(note.state, sentence, note.until, zone);
 	const lead = [`${STATUS_MARKER}\n${top}${written}${named}${kept}`];

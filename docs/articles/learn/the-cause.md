@@ -86,6 +86,7 @@ Nothing is lost. Work that was not pushed stays on that machine, and the next Bu
 - The Tracker still shows it as taken: working is on it, the Status note says Building or Paused, or it carries no Signal.
 - The Go without working is not Stranded: the run takes that in as work.
 - A Feature another machine took is never Stranded here. Only that machine can tell.
+- A Feature that already waited on you is not Stranded when its run died in a [Conflict fix](talk-back.md#a-conflict-fix-nightjar-merges-your-base-in). The next run only takes working off, and your steps stay as they were.
 
 Why it was built this way: [ADR 0024](../../adr/0024-a-run-lets-go-of-a-feature-last-and-owes-what-it-could-not-write.md).
 

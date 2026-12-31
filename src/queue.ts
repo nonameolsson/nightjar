@@ -2,11 +2,11 @@
 import {
 	askAPerson,
 	askForReview,
-	conflictsHandedOver,
 	featureOfBody,
 	handedEnd,
 	handedOver,
 	letGo,
+	mayGetConflictFix,
 	mirrorQueued,
 	noteTickets,
 	pauseDetail,
@@ -54,6 +54,7 @@ import {
 import { faultStep, feedbackLimitStep, retryStep, strandedStep } from './next-step.js';
 import { nextTryOf, passingNext, type PassingNext } from './passing-retry.js';
 import { NEEDS_A_PERSON, NEEDS_INFO } from './plan.js';
+import { draftPlace, type DraftPlace } from './handed-draft.js';
 import { noteFor, type Logbook, type LogbookEntry, type Note } from './logbook.js';
 import { owedOf } from './owed.js';
 import {
@@ -408,6 +409,8 @@ export interface MergeLine {
 	// what the Code host says of a pull request that is no longer a draft; left out when it cannot say
 	readonly conflicts?: (pull: Pull) => Promise<ConflictState>;
 	readonly testMerges: TestMergesOf;
+	// the repo's own Logbook, which says why a handed-back Feature built there waits; left out, the run's
+	readonly logbook?: Pick<Logbook, 'read'>;
 }
 
 // The Conflict fix pass: one Conflict fix on the draft whose turn it is, by the Merge order of the repo it is in.
@@ -439,7 +442,7 @@ export function conflictsPass(
 	conflicts: { readonly enabled?: boolean | undefined } | undefined,
 	codeHost: CodeHost,
 	fix: ConflictsPass['fix'],
-	repo: { readonly name: string; readonly testMerges: TestMergesOf }
+	repo: { readonly name: string } & Pick<MergeLine, 'testMerges' | 'logbook'>
 ): ConflictsPass | null {
 	const pass = draftsPass(conflicts, codeHost, fix);
 	if (pass === null) return null;
@@ -449,7 +452,8 @@ export function conflictsPass(
 		repo: repo.name,
 		...(pulls === null ? {} : { pulls }),
 		...(said === undefined ? {} : { conflicts: said }),
-		testMerges: repo.testMerges
+		testMerges: repo.testMerges,
+		...(repo.logbook === undefined ? {} : { logbook: repo.logbook })
 	};
 	return { ...pass, line: () => line };
 }
@@ -804,6 +808,15 @@ async function takeIn(
 	const { id, entries, run } = of;
 	const { assignees, signals, parent } = await tracker.standing(id);
 	if (parent !== undefined || !assignees.some((a) => samePerson(a, deps.person))) return;
+	if (run.whileHandedBack) {
+		const pid = run.pid ?? deps.lastPid ?? null;
+		if ((pid !== null && o.alive(pid)) || !signals.includes('working')) return;
+		await letGo(deps, { id }, { signal: null, note: null }, noteFor(o.logbook, id, deps.now));
+		deps.say(
+			`${idMark(id)}: the run that took it at ${clock(new Date(run.startedAt))} for a Conflict fix ended without an outcome; working is off, and its hand-back stands`
+		);
+		return;
+	}
 	const note = signals.includes('working') ? null : await noteStateOf(deps, id, o.me);
 	const pushed =
 		run.branch === null || deps.branchPushed === undefined
@@ -1032,28 +1045,26 @@ const triedKey = (d: NightjarDraft) => `${String(d.pull.id)} ${d.headCommit}`;
 const isRed = ({ checks, body }: NightjarDraft) =>
 	!checks.pending && checks.failed.length > 0 && !handedOver(body);
 
-// A draft the Conflict fix pass takes at its turn: the Code host says it conflicts with its base, and the pass has not handed it to a person; the Pull-check pass's mark does not keep it off. One it cannot say of, or one only behind its base, is left alone.
-const isConflicting = (draft: NightjarDraft) =>
-	draft.conflicts === 'yes' && !conflictsHandedOver(draft.body);
-
 const byNumber = (a: { readonly pull: Pull }, b: { readonly pull: Pull }) => a.pull.id - b.pull.id;
 
-// The standing of the Feature `pull` names when it is assigned to the person and holds no Signal (a stray ready counts as none), else null; a fault in reading it is said, and is null too.
-async function freeStanding(
+// The standing of the Feature `pull` names when it is assigned to the person, else null; a fault in reading it is said, and is null too.
+async function ownStanding(
 	deps: Pick<QueueDeps, 'tracker' | 'person' | 'say'>,
 	feature: ItemId,
 	pull: Pull
 ): Promise<Standing | null> {
 	try {
 		const standing = await deps.tracker.standing(feature);
-		const mine = standing.assignees.some((a) => samePerson(a, deps.person));
-		return mine && featureSignals(standing.signals).length === 0 ? standing : null;
+		return standing.assignees.some((a) => samePerson(a, deps.person)) ? standing : null;
 	} catch (fault) {
 		if (fault instanceof RateLimit) throw fault;
 		deps.say(`could not read ${idMark(feature)} of ${pull.url}: ${why(fault)}`);
 		return null;
 	}
 }
+
+// Whether a Feature holds no Signal (a stray ready counts as none).
+const isFree = ({ signals }: Standing) => featureSignals(signals).length === 0;
 
 // The oldest draft a revisit pass may take: one `wanted` picks, no person engaged, its body naming a Feature assigned to the person that holds no Signal (a stray ready counts as none).
 async function nextDraft(
@@ -1073,7 +1084,8 @@ async function nextDraft(
 		const feature = featureOfBody(draft.body);
 		if (feature === undefined || (only !== undefined && feature !== only)) continue;
 		if (busy.has(feature)) continue;
-		if ((await freeStanding(deps, feature, draft.pull)) === null) continue;
+		const standing = await ownStanding(deps, feature, draft.pull);
+		if (standing === null || !isFree(standing)) continue;
 		return { draft, feature };
 	}
 	return null;
@@ -1103,10 +1115,26 @@ interface ConflictLimits {
 	readonly resolving: ReadonlySet<string>;
 }
 
-// A conflicting draft the pass would take, held back until `until` is merged.
+// A conflicting draft the pass would take, held back until `until` is merged, or, with `forFix`, until that handed-back draft has had its Conflict fix.
 interface HeldDraft extends RevisitedDraft {
 	readonly until: Pull;
+	readonly forFix?: true;
 }
+
+// What a held draft waits for, as the run and doctor say it.
+const untilWords = ({ until, forFix }: Pick<HeldDraft, 'until' | 'forFix'>) =>
+	forFix === true ? `until ${until.url} has had its Conflict fix` : `until ${until.url} is merged`;
+
+// Where a pull request's Feature stands for the Conflict fix pass, by the rule the page shares (`draftPlace`), with the Feature its body names; out too where that Feature is closed, in a Slot or another person's, and where the body names none.
+type LinePlace =
+	| (Exclude<DraftPlace, { readonly kind: 'out' }> & { readonly feature: ItemId })
+	| { readonly kind: 'out' };
+
+// `line` is the repo the pull request is in, whose Logbook says why its Feature was handed back.
+type PlaceOf = (
+	open: Pick<OpenPull, 'pull' | 'body'>,
+	line: Pick<MergeLine, 'logbook'>
+) => Promise<LinePlace>;
 
 // Whose turn it is in one repo: the draft to fix, null while a clean pull request is there to merge, and the drafts held back.
 interface ConflictTurn {
@@ -1130,34 +1158,26 @@ async function saidConflicting(
 	}
 }
 
-// Whose turn it is among the pull requests of `line`, whose drafts are `listed`: `standsInLine` gives the Feature of one that is in line, and `mayTake` picks the drafts the pass may take.
-async function turnOf(
+// One of `line`'s pull requests in the order its test merges give.
+interface Ordered {
+	readonly pull: Pull;
+	readonly branch: string;
+	readonly conflicting: boolean;
+}
+
+// The Merge order among `pulls`, from their test merges; `key` names what the memory keeps the merges under. Without git's answer it goes by what the Code host says, said once.
+async function orderOf(
 	deps: Pick<QueueDeps, 'say'>,
 	line: MergeLine,
-	listed: readonly NightjarDraft[],
-	standsInLine: (open: Pick<OpenPull, 'pull' | 'body'>) => Promise<ItemId | null>,
-	mayTake: (draft: NightjarDraft) => boolean,
-	memory: ConflictMemory
-): Promise<ConflictTurn> {
-	const drafts = new Map(listed.map((d) => [d.pull.id, d]));
-	const published = ((await line.pulls?.()) ?? []).filter((p) => !drafts.has(p.pull.id));
-	const inLine: { pull: Pull; branch: string; conflicting: boolean }[] = [];
-	const takeable: RevisitedDraft[] = [];
-	for (const open of [...listed, ...published].sort(byNumber)) {
-		const feature = await standsInLine(open);
-		if (feature === null) continue;
-		const { pull, branch } = open;
-		const draft = drafts.get(pull.id);
-		const conflicting =
-			draft === undefined ? await saidConflicting(deps, line, pull) : draft.conflicts === 'yes';
-		inLine.push({ pull, branch, conflicting });
-		if (draft !== undefined && mayTake(draft)) takeable.push({ draft, feature });
-	}
+	pulls: readonly Ordered[],
+	memory: ConflictMemory,
+	key: string
+) {
 	const answer = await line.testMerges(
-		inLine.map(({ pull, branch }) => ({ number: pull.id, branch })),
-		memory.merges.get(line.repo)
+		pulls.map(({ pull, branch }) => ({ number: pull.id, branch })),
+		memory.merges.get(key)
 	);
-	memory.merges.set(line.repo, answer);
+	memory.merges.set(key, answer);
 	if (answer.kind === 'fault') {
 		sayOnce(
 			deps,
@@ -1166,12 +1186,68 @@ async function turnOf(
 			`could not test-merge the open pull requests of ${line.repo}, so its Conflict fixes go by what the Code host says: ${answer.reason}`
 		);
 	}
-	const order = mergeOrder(
-		inLine.map(({ pull, conflicting }) => ({ number: pull.id, conflicting })),
+	return mergeOrder(
+		pulls.map(({ pull, conflicting }) => ({ number: pull.id, conflicting })),
 		answer
 	);
+}
+
+// The turn among the handed-back drafts that conflict, once no draft in line has one: the first of them by the Merge order's rules. The test merges run only where there is an order to find.
+async function handedBackTurn(
+	deps: Pick<QueueDeps, 'say'>,
+	line: MergeLine,
+	handed: readonly RevisitedDraft[],
+	memory: ConflictMemory
+): Promise<ConflictTurn> {
+	const pulls = handed.map(({ draft: { pull, branch } }) => ({ pull, branch, conflicting: true }));
+	const order =
+		pulls.length < 2 ? [] : await orderOf(deps, line, pulls, memory, `${line.repo} handed back`);
+	const first = order[0]?.number;
+	const fix = handed.find((t) => t.draft.pull.id === first) ?? handed[0] ?? null;
+	return {
+		repo: line.repo,
+		fix,
+		held:
+			fix === null
+				? []
+				: handed
+						.filter((t) => t !== fix)
+						.map((t) => ({ ...t, until: fix.draft.pull, forFix: true as const }))
+	};
+}
+
+// Whose turn it is among the pull requests of `line`, whose drafts are `listed`: `placeOf` says where each one's Feature stands, and `mayTake` picks the drafts the pass may take. Those in line come first (docs/adr/0079): only when none of them is clean or can be fixed is it a handed-back one's turn.
+async function turnOf(
+	deps: Pick<QueueDeps, 'say'>,
+	line: MergeLine,
+	listed: readonly NightjarDraft[],
+	placeOf: PlaceOf,
+	mayTake: (draft: NightjarDraft) => boolean,
+	memory: ConflictMemory
+): Promise<ConflictTurn> {
+	const drafts = new Map(listed.map((d) => [d.pull.id, d]));
+	const published = ((await line.pulls?.()) ?? []).filter((p) => !drafts.has(p.pull.id));
+	const inLine: Ordered[] = [];
+	const takeable: RevisitedDraft[] = [];
+	const handed: RevisitedDraft[] = [];
+	for (const open of [...listed, ...published].sort(byNumber)) {
+		const place = await placeOf(open, line);
+		const { pull, branch } = open;
+		const draft = drafts.get(pull.id);
+		if (place.kind === 'handedBack' && draft !== undefined && mayTake(draft))
+			handed.push({ draft, feature: place.feature, handedBack: place.back });
+		if (place.kind !== 'inLine') continue;
+		const { feature } = place;
+		const conflicting =
+			draft === undefined ? await saidConflicting(deps, line, pull) : draft.conflicts === 'yes';
+		inLine.push({ pull, branch, conflicting });
+		if (draft !== undefined && mayTake(draft)) takeable.push({ draft, feature });
+	}
+	if (inLine.length === 0) return handedBackTurn(deps, line, handed, memory);
+	const order = await orderOf(deps, line, inLine, memory, line.repo);
 	const turn = conflictFixTurn(order, new Set(takeable.map((t) => t.draft.pull.id)));
-	const first = turn.kind === 'none' ? undefined : inLine.find((p) => p.pull.id === turn.number);
+	if (turn.kind === 'none') return handedBackTurn(deps, line, handed, memory);
+	const first = inLine.find((p) => p.pull.id === turn.number);
 	const fix =
 		turn.kind === 'fix' ? takeable.find((t) => t.draft.pull.id === turn.number) : undefined;
 	return {
@@ -1180,41 +1256,57 @@ async function turnOf(
 		held:
 			first === undefined
 				? []
-				: takeable.filter((t) => t !== fix).map((t) => ({ ...t, until: first.pull }))
+				: [...takeable, ...handed]
+						.filter((t) => t !== fix)
+						.map((t) => ({ ...t, until: first.pull }))
 	};
 }
 
 // Whose turn it is in each repo with a conflicting draft the pass may take, the repo of the lowest number first. A repo with none, or with a Conflict fix running, costs no read but the listing and the standings the drafts themselves need.
 async function* conflictTurns(
-	deps: Pick<QueueDeps, 'tracker' | 'person' | 'say'>,
+	deps: Pick<QueueDeps, 'tracker' | 'person' | 'say' | 'logbook'>,
 	pass: ConflictsPass,
 	{ tried, busy, resolving }: ConflictLimits,
-	memory: ConflictMemory
+	memory: ConflictMemory,
+	placeOf: PlaceOf = linePlaces(deps, busy)
 ): AsyncGenerator<ConflictTurn> {
 	const listed = [...(await pass.drafts())].sort(byNumber);
-	const mayTake = (d: NightjarDraft) =>
-		isConflicting(d) && !d.personEngaged && !tried.has(triedKey(d));
-	// each Feature's standing is read once a look
-	const inLine = new Map<ItemId, boolean>();
-	const standsInLine = async ({ pull, body }: Pick<OpenPull, 'pull' | 'body'>) => {
-		const feature = featureOfBody(body);
-		if (feature === undefined || busy.has(feature)) return null;
-		let stands = inLine.get(feature);
-		if (stands === undefined) {
-			const standing = await freeStanding(deps, feature, pull);
-			stands = standing !== null && standing.closed !== true;
-			inLine.set(feature, stands);
-		}
-		return stands ? feature : null;
-	};
+	const mayTake = (d: NightjarDraft) => mayGetConflictFix(d) && !tried.has(triedKey(d));
 	const looked = new Set(resolving);
 	for (const draft of listed.filter(mayTake)) {
 		const line = pass.line(draft);
-		if (looked.has(line.repo) || (await standsInLine(draft)) === null) continue;
+		if (looked.has(line.repo)) continue;
+		const { kind } = await placeOf(draft, line);
+		if (kind !== 'inLine' && kind !== 'handedBack') continue;
 		looked.add(line.repo);
 		const own = listed.filter((d) => pass.line(d).repo === line.repo);
-		yield await turnOf(deps, line, own, standsInLine, mayTake, memory);
+		yield await turnOf(deps, line, own, placeOf, mayTake, memory);
 	}
+}
+
+// Where each pull request's Feature stands for one look, its standing read once; a handed-back one is judged by its Logbook on this machine, which costs the Tracker no read.
+function linePlaces(
+	deps: Pick<QueueDeps, 'tracker' | 'person' | 'say' | 'logbook'>,
+	busy: ReadonlySet<ItemId>
+): PlaceOf {
+	const read = new Map<ItemId, LinePlace>();
+	const placed = async (
+		feature: ItemId,
+		pull: Pull,
+		logbook: Pick<Logbook, 'read'> | undefined
+	): Promise<LinePlace> => {
+		const standing = await ownStanding(deps, feature, pull);
+		if (standing === null || standing.closed === true) return { kind: 'out' };
+		const place = draftPlace(standing.signals, () => logbook?.read(feature) ?? []);
+		return place.kind === 'out' ? place : { ...place, feature };
+	};
+	return async ({ pull, body }, line) => {
+		const feature = featureOfBody(body);
+		if (feature === undefined || busy.has(feature)) return { kind: 'out' };
+		const place = read.get(feature) ?? (await placed(feature, pull, line.logbook ?? deps.logbook));
+		read.set(feature, place);
+		return place;
+	};
 }
 
 // The draft the Conflict fix pass takes next and the repo it is in, or null when it is no draft's turn; each draft held back is said once per head commit and pull request it waits for. A fault is said, and the Queue goes on. A Rate limit is thrown, for the run to pause on.
@@ -1226,12 +1318,12 @@ async function findConflicting(
 ): Promise<(RevisitedDraft & { readonly repo: string }) | null> {
 	try {
 		for await (const { repo, fix, held } of conflictTurns(deps, pass, limits, memory)) {
-			for (const { draft, feature, until } of held) {
+			for (const { draft, feature, ...wait } of held) {
 				sayOnce(
 					deps,
 					memory.told,
-					`${draft.pull.url} ${draft.headCommit} ${until.url}`,
-					`${idMark(feature)}: ${draft.pull.url} conflicts with its base, and its Conflict fix waits until ${until.url} is merged`
+					`${draft.pull.url} ${draft.headCommit} ${wait.until.url}`,
+					`${idMark(feature)}: ${draft.pull.url} conflicts with its base, and its Conflict fix waits ${untilWords(wait)}`
 				);
 			}
 			if (fix !== null) return { ...fix, repo };
@@ -1262,7 +1354,14 @@ async function findDraft(
 	}
 }
 
-// One fix of a draft a revisit pass took, the fix `kind` names; a fault is said, the Feature is handed back naming the fix, and the fix is skipped. A Rate limit is no fault: the fix pauses, the draft is not marked taken, and it is taken again after the pause.
+// A Conflict fix that faulted on a Feature that was handed back takes working off and no more: the Feature waits on that hand-back as it did (docs/adr/1601), and the fault is in its Logbook.
+async function letGoAfterFault(deps: QueueDeps, id: ItemId): Promise<void> {
+	await letGo(deps, { id }, { signal: null, note: null }, noteOf(deps, id), {
+		owesRateLimit: true
+	});
+}
+
+// One fix of a draft a revisit pass took, the fix `kind` names; a fault is said, the Feature is handed back naming the fix, unless it was handed back already, and the fix is skipped. A Rate limit is no fault: the fix pauses, the draft is not marked taken, and it is taken again after the pause.
 async function fixDraft<O extends PullFixOutcome | ConflictFixOutcome>(
 	deps: QueueDeps,
 	pass: DraftsPass<O>,
@@ -1283,7 +1382,12 @@ async function fixDraft<O extends PullFixOutcome | ConflictFixOutcome>(
 		if (ended.kind !== 'paused') tried.add(triedKey(taken.draft));
 		// a fix whose push failed on a fault is handed back as a build is, so the Feature carries a Signal and a comment
 		if (ended.kind === 'faulted') {
-			await handBack(deps, { id: taken.feature, title: ended.title }, ended.fault);
+			if (taken.handedBack !== undefined) {
+				say(
+					`the ${revisitFix(kind) ?? ''} of ${taken.draft.pull.url} stopped on a fault: ${why(ended.fault)}`
+				);
+				await letGoAfterFault(deps, taken.feature);
+			} else await handBack(deps, { id: taken.feature, title: ended.title }, ended.fault);
 		}
 		return got;
 	} catch (fault) {
@@ -1291,6 +1395,10 @@ async function fixDraft<O extends PullFixOutcome | ConflictFixOutcome>(
 		tried.add(triedKey(taken.draft));
 		const reason = why(fault);
 		say(`the ${revisitFix(kind) ?? ''} of ${taken.draft.pull.url} stopped on a fault: ${reason}`);
+		if (taken.handedBack !== undefined) {
+			await letGoAfterFault(deps, taken.feature);
+			return { kind: 'skipped', why: reason };
+		}
 		// a fault from before the fix named itself is still the fix's
 		const at =
 			fault instanceof BuildFault
@@ -2353,7 +2461,8 @@ export const EXPLORE_NOT_SUPPORTED = 'explore: not supported';
 
 // doctor and init: the issues it would explore, the Gos on Tickets it would move, then the Features with the Go it would build, then those it would answer feedback on with no Go, when the Code host can list Nightjar's open pull requests. A Tracker without `explorations` is said to have no explore support.
 export async function dryRun(
-	deps: Pick<QueueDeps, 'tracker' | 'person' | 'say' | 'reach'> & {
+	// `logbook` says why a handed-back Feature waits, for the drafts a Conflict fix would take
+	deps: Pick<QueueDeps, 'tracker' | 'person' | 'say' | 'reach' | 'logbook'> & {
 		readonly codeHost?: CodeHost;
 		// why a run would hand a Feature back as it takes it, so it is listed under Not building and not as one it would build; left out, none is checked
 		readonly handBack?: NotBuildingDeps['handBack'];
@@ -2409,13 +2518,11 @@ export async function dryRun(
 			deps.say(`would hand ${idMark(id)} ${title} to a person: ${limitWhy(a)}`);
 		}
 	}
-	for (const { draft, feature, title, until } of resolving) {
+	for (const { draft, feature, title, wait, alone } of resolving) {
 		const on = `${idMark(feature)}${title === '' ? '' : ` ${title}`}, on ${draft.pull.url}`;
-		deps.say(
-			until === undefined
-				? `would resolve conflicts on ${on}`
-				: `would wait to resolve conflicts on ${on}, until ${until.url} is merged`
-		);
+		if (alone !== undefined) deps.say(`would not resolve conflicts on ${on}: ${alone}`);
+		else if (wait !== undefined) deps.say(`would wait to resolve conflicts on ${on}, ${wait}`);
+		else deps.say(`would resolve conflicts on ${on}`);
 	}
 	for (const { draft, feature, title } of publishing) {
 		deps.say(
@@ -2430,23 +2537,53 @@ export async function dryRun(
 	if (explorable === undefined) deps.say(EXPLORE_NOT_SUPPORTED);
 }
 
-// The draft a Conflict fix pass would take now, then those that wait for their turn with the pull request each waits for (`until`), on the terms the pass takes them, each with its Feature and that Feature's title when the Tracker gives it.
+// A conflicting draft as doctor lists it: one a Conflict fix would take now, one that waits for its turn (`wait` says for what), or a handed-back one that gets none (`alone` says why).
+interface Resolvable extends Pick<RevisitedDraft, 'draft' | 'feature'> {
+	readonly title: string;
+	readonly wait?: string;
+	readonly alone?: string;
+}
+
+// The draft a Conflict fix pass would take now, then those that wait for their turn, on the terms the pass takes them, then the handed-back ones it leaves alone, each with its Feature and that Feature's title when the Tracker gives it.
 async function resolvable(
-	deps: Pick<QueueDeps, 'tracker' | 'person' | 'say'>,
+	deps: Pick<QueueDeps, 'tracker' | 'person' | 'say' | 'logbook'>,
 	pass: ConflictsPass
-) {
+): Promise<Resolvable[]> {
 	const limits: ConflictLimits = { tried: new Set(), busy: new Set(), resolving: new Set() };
-	const found: (RevisitedDraft & { readonly title: string; readonly until?: Pull })[] = [];
-	for await (const { fix, held } of conflictTurns(deps, pass, limits, conflictMemory())) {
-		for (const one of [...(fix === null ? [] : [fix]), ...held]) {
-			const title = await deps.tracker.feature(one.feature).then(
-				(f) => f.title,
-				() => ''
-			);
-			found.push({ ...one, title });
-		}
+	const listed = await pass.drafts();
+	const placeOf = linePlaces(deps, limits.busy);
+	const found: Resolvable[] = [];
+	const add = async (
+		{ draft, feature }: Pick<RevisitedDraft, 'draft' | 'feature'>,
+		why: Pick<Resolvable, 'wait' | 'alone'> = {}
+	) => {
+		const title = await deps.tracker.feature(feature).then(
+			(f) => f.title,
+			() => ''
+		);
+		found.push({ draft, feature, title, ...why });
+	};
+	const once: ConflictsPass = { ...pass, drafts: () => Promise.resolve(listed) };
+	for await (const turn of conflictTurns(deps, once, limits, conflictMemory(), placeOf)) {
+		if (turn.fix !== null) await add(turn.fix);
+		for (const one of turn.held) await add(one, { wait: untilWords(one) });
+	}
+	for (const draft of [...listed].sort(byNumber)) {
+		if (draft.conflicts !== 'yes' || found.some((f) => f.draft === draft)) continue;
+		const place = await placeOf(draft, pass.line(draft));
+		if (place.kind !== 'handedBack' && place.kind !== 'leftAlone') continue;
+		await add({ draft, feature: place.feature }, { alone: aloneWhy(draft, place) });
 	}
 	return found;
+}
+
+// Why the Conflict fix pass leaves a handed-back draft alone.
+function aloneWhy(
+	draft: NightjarDraft,
+	place: Extract<LinePlace, { readonly kind: 'handedBack' | 'leftAlone' }>
+): string {
+	if (draft.personEngaged) return 'a person engaged with it';
+	return place.kind === 'leftAlone' ? place.why : 'a Conflict fix already handed it to a person';
 }
 
 // The drafts a Publish pass would take out of draft, oldest first, each with the Feature its body names and that Feature's title when the Tracker gives it.

@@ -250,6 +250,50 @@ describe('the Builds of a repo', () => {
 		expect(got[1]?.conflictFix).toEqual({ gaveUp: true, conflicting: ['src/a.ts'] });
 	});
 
+	it('keeps every open step on a Conflict fix that gave up while the Feature was handed back (docs/adr/1601)', () => {
+		const review = { cause: 'review' as const };
+		started('1', 0);
+		log('1', 12, { kind: 'handed', to: 'human', why: 'w', cause: 'review', steps: [review] });
+		const beside = { whileHandedBack: true, session: 'c1' };
+		session('1', 60, 'conflicts', { id: 'c1', usd: 1, took: 2 });
+		log(
+			'1',
+			61,
+			{ kind: 'conflictFix', round: 1, rounds: 6, conflicting: ['src/a.ts'], end: 'gaveUp' },
+			beside
+		);
+		const steps = [review, { cause: 'conflict' as const }];
+		log('1', 62, { kind: 'handed', to: 'human', why: 'w', cause: 'review', steps }, beside);
+		expect(of('1')).toMatchObject([
+			{ kind: 'build', handBackSteps: [review] },
+			{ kind: 'conflictFix', state: 'handedBack', handBackSteps: steps }
+		]);
+	});
+
+	it.each(['pushed', 'paused', 'stopped', 'faulted'] as const)(
+		'keeps the hand-back as the latest Build after a Conflict fix beside it %s (docs/adr/1601)',
+		(end) => {
+			const steps = [{ cause: 'tripwire' as const, tripwires: [{ file: 'a.json', content: 'x' }] }];
+			started('1', 0);
+			log('1', 12, { kind: 'handed', to: 'human', why: 'w', cause: 'tripwire', steps });
+			log(
+				'1',
+				61,
+				{ kind: 'conflictFix', round: 1, rounds: 6, conflicting: ['a.ts'], end },
+				{ whileHandedBack: true }
+			);
+			expect(of('1').map((b) => [b.kind, b.besideHandBack])).toEqual([
+				['build', undefined],
+				['conflictFix', true]
+			]);
+			const latest = () => readFactory(root, { now: () => now }).latest?.get('1');
+			expect(latest()).toMatchObject({ kind: 'build', state: 'handedBack', handBackSteps: steps });
+			// a build from a new Go is the latest again
+			started('1', 70);
+			expect(latest()).toMatchObject({ kind: 'build', startedAt: t(70) });
+		}
+	);
+
 	it('marks a Build that failed on a Passing fault, as its fault entry says, and no other', () => {
 		started('2', 0);
 		log('2', 12, {

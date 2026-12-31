@@ -4,6 +4,8 @@ ADR 0007 left one step open: merging the base into a draft that no person has en
 
 ADR 0079 amends when it runs: a repo's conflicting drafts get their Conflict fix one at a time, each at its turn in the Merge order, and none while a clean pull request can be merged.
 
+ADR 1601 amends which drafts get one: a draft that was handed back does too, and a fix that gives up adds a step to that hand-back.
+
 ## Considered Options
 
 - **Rebase onto the base.** Rejected: it rewrites the branch's commits and drops their `Factory-` trailers, which are the only record of Tickets built, Feedback answered and rounds counted, and it rewrites what a reviewer may already have read.

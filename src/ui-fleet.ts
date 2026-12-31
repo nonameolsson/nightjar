@@ -20,6 +20,7 @@ import {
 	TAKE_BACK_WORDS,
 	inSlots,
 	lineOffers,
+	newestBuilds,
 	offeredActions,
 	suggestedAction,
 	unansweredWhy,
@@ -302,7 +303,7 @@ function resultRow(s: Shelved, width: number): Html {
 	return html`<tr class="fres" data-fres="${escape(s.key)}" data-repo="${escape(s.repo.name)}" data-feature="${escape(b.feature)}" data-nth="${b.nth}" data-lstate="${b.state}"${toLookAt(s.latest) ? ' data-look' : ''} hidden><td colspan="2"></td><td colspan="${width - 2}"><span class="fresult" data-fresult role="status"></span> <button type="button" class="fdismiss" data-fresdismiss hidden>Dismiss</button></td></tr>`;
 }
 
-// One Feature in one repo: its Builds newest first, so the first is the latest, which its line speaks for and an action belongs to
+// One Feature in one repo: its Builds newest first, and the latest (`newestBuilds`), which its line speaks for and an action belongs to
 interface Shelved {
 	readonly key: string;
 	readonly repo: FleetRepo;
@@ -331,7 +332,8 @@ function shelve(lines: readonly Line[]): Shelved[] {
 	}
 	const shelved = [...by].map(([key, own]): Shelved => {
 		const newest = [...own].sort((a, b) => b.build.nth - a.build.nth);
-		const latest = newest[0];
+		const [standing] = newestBuilds(own.map((l) => l.build));
+		const latest = newest.find((l) => l.build === standing);
 		if (latest === undefined) throw new Error(`no Build for ${key}`);
 		return { key, repo: latest.repo, lines: newest, latest };
 	});
@@ -703,14 +705,14 @@ function featureLines(
 	// each Build names the newest Build that gave its reason before it, so a repeated fault is said once; a pull request is linked on the newest Build that opened it
 	const firstWith = new Map<string, number>();
 	const pulls = new Set<string>();
-	const rows = s.lines.map((l, i) => {
+	const rows = s.lines.map((l) => {
 		const reason = l.build.state === 'building' ? null : l.build.reason;
 		const sameAs = reason === null ? null : (firstWith.get(reason) ?? null);
 		if (reason !== null && sameAs === null) firstWith.set(reason, l.build.nth);
 		const url = l.build.pullUrl;
 		const pull = url !== null && !pulls.has(url);
 		if (url !== null) pulls.add(url);
-		return buildRow(l, sameAs, standing, input, { latest: i === 0, pull });
+		return buildRow(l, sameAs, standing, input, { latest: l === s.latest, pull });
 	});
 	const more = said === null ? undefined : REASON_MORE[said.because];
 	const head = joinHtml(

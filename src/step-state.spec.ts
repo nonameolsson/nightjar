@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { HandBackStep } from './cause.js';
 import type { OpenIssue } from './status-shape.js';
-import { answerKey, picksAreEnough, stepsHolding, stepStands } from './step-state.js';
+import { answerKey, picksAreEnough, stepsHolding, stepStands, tripKey } from './step-state.js';
 
 // which step holds the Go, in the words a held Go says, is ui-feature.spec.ts's (`goWaitsFor`)
 const question: OpenIssue = {
@@ -54,6 +54,20 @@ describe('where a Hand-back step stands', () => {
 
 	it('is to do for any other step, which only a build can settle', () => {
 		expect(stepStands({ cause: 'note' }, [], {})).toBe('todo');
+	});
+});
+
+describe('what a Tripwire is told apart by', () => {
+	it('is its file and the content asked about, a deleted file from any content too', () => {
+		const at = (file: string, content: string | null) => tripKey({ file, content });
+		expect(at('package.json', 'a')).toBe(at('package.json', 'a'));
+		const keys = [
+			at('package.json', 'a'),
+			at('package.json', 'b'),
+			at('package.json', null),
+			at('factory.json', 'a')
+		];
+		expect(new Set(keys).size).toBe(4);
 	});
 });
 
