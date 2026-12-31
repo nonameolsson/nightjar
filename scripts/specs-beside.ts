@@ -22,7 +22,9 @@ export const EXEMPT = /^src\/(fakes|contract)\/|\/index\.ts$|\/fake-[^/]*\.ts$/;
 // Modules with behaviour whose change needs no change to their spec, each with the reason. An entry covers only the branch that writes or rewords it (`specs-changed.ts`), so an older one can be deleted. Add one only with a reason a reviewer would accept: a module with its own spec belongs here only when a change to it cannot change what the spec holds (a reworded string, a moved constant). A file that is merely hard to test does not.
 export const NO_SPEC_CHANGE: Readonly<Record<string, string>> = {
 	'src/config.ts':
-		'#1386 only reworded the description of `conflicts`, which says when a Conflict fix runs; what the schema takes is unchanged, and src/queue.spec.ts holds the rule it describes.',
+		'#1601 only reworded the description of `conflicts`, which now says that a handed-back draft gets a Conflict fix too; what the schema takes is unchanged, and src/queue.spec.ts holds the rule it describes.',
+	'src/mcp-command.ts':
+		'#1601 only passes the recorded repos with their names, where it passed their folders alone, as the type of `McpDeps.repos` asks; src/mcp.spec.ts holds what a Take over does with the names.',
 	'src/ui-links.ts':
 		'only the optional `Links.otherRun` type, which this module never reads; src/ui.spec.ts holds what the status box says by it.'
 };

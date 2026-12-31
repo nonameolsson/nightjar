@@ -25,7 +25,9 @@ import { FakeCodeHost } from './fakes/code-host.js';
 import { memoryLogbook } from './fakes/logbook.js';
 import { FakeTestMerges } from './fakes/test-merges.js';
 import { FakeTracker, type NewItem } from './fakes/tracker.js';
+import type { Cause } from './cause.js';
 import { BuildFault, SetupFailure } from './fault.js';
+import { handedDraftOf } from './handed-draft.js';
 import { FOOTER } from './fakes/footer.js';
 import { fileLogbook, noteFor, type Decision, type Logbook, type Place } from './logbook.js';
 import { mergesPass, type MergesPass } from './merges.js';
@@ -1625,6 +1627,256 @@ describe('queue --watch with the Conflict fix pass', () => {
 		expect(await queue(w.deps, true)).toBe(0);
 		expect(c.resolved).toEqual([]);
 		expect(w.built).toEqual(['2']);
+	});
+});
+
+describe('the Conflict fix of a draft that was handed back (docs/adr/1601)', () => {
+	const steps = (...causes: readonly Cause[]): Decision[] => [
+		{
+			kind: 'handed',
+			to: 'human',
+			why: 'w',
+			cause: causes[0] ?? 'unknown',
+			steps: causes.map((cause) => ({ cause }))
+		}
+	];
+	const BUILT: Decision = {
+		kind: 'buildStarted',
+		by: 'go',
+		branch: 'factory/20-done',
+		workflow: null
+	};
+	const PUSHED: Decision & Place = {
+		kind: 'conflictFix',
+		round: 1,
+		rounds: 6,
+		conflicting: ['a.ts'],
+		end: 'pushed',
+		whileHandedBack: true
+	};
+	const setUp = () => {
+		const w = world();
+		const c = withConflicts(w);
+		const logbook = memoryLogbook();
+		w.deps = { ...w.deps, logbook };
+		// a Feature that carries `signals`, whose build here wrote `entries` before its draft came to conflict
+		const handed = (
+			id: string,
+			entries: readonly (Decision & Place)[],
+			signals: readonly Signal[] = ['human']
+		) => {
+			c.done(id, { signals });
+			for (const e of [BUILT, ...entries])
+				logbook.write({ at: '2026-12-03T14:00:00.000Z', feature: id, ...e });
+			return c.conflicting(id);
+		};
+		return { w, c, handed };
+	};
+
+	it.each(['review', 'tripwire', 'question', 'pullChecks'] as const)(
+		'fixes one handed back for the Cause %s, with no draft in line at all',
+		async (cause) => {
+			const { w, c, handed } = setUp();
+			await handed('20', steps(cause));
+			await queue(w.deps, false);
+			expect(c.resolved).toEqual(['20']);
+			expect(w.tracker.signalsOf('20')).toEqual(['human']);
+			// one draft has no order to find
+			expect(c.merges.asked).toEqual([]);
+		}
+	);
+
+	it('fixes one that waits on several steps, each of which counts, with needs info on it', async () => {
+		const { w, c, handed } = setUp();
+		await handed('20', steps('review', 'question', 'tripwire'), ['needsInfo']);
+		await queue(w.deps, false);
+		expect(c.resolved).toEqual(['20']);
+	});
+
+	const LEFT: [string, readonly (Decision & Place)[], (readonly Signal[])?][] = [
+		['a merge conflict, or a branch that moved', steps('conflict')],
+		['a failed check', steps('check')],
+		['a secret found', steps('secretFound')],
+		['a machine problem', steps('machine')],
+		['requested changes', steps('changes')],
+		['a Ticket that fails its contract', steps('contract')],
+		['its Review and a failed check together', steps('review', 'check')],
+		['nothing on record', []],
+		[
+			'a Review whose hand-back a later Pull-check fix ended',
+			[
+				...steps('review'),
+				{ kind: 'pullFix', round: 1, rounds: 2, failing: [], end: 'pushed', commit: 'c' }
+			]
+		],
+		['a build the person stopped', [{ kind: 'stopped' }]],
+		[
+			'the person who took it over while it was queued again after its Review',
+			[...steps('review'), { kind: 'takenOver', by: 'ann' }]
+		],
+		[
+			'a fault',
+			[{ kind: 'fault', place: 'in the Review', why: 'w', passing: false, cause: 'machine' }]
+		],
+		['its Review, with the Go on again', steps('review'), ['human', 'go']],
+		['its Review, with working on', steps('review'), ['human', 'working']]
+	];
+	it.each(LEFT)('leaves one alone that waits for %s', async (_what, entries, signals) => {
+		const { w, c, handed } = setUp();
+		await handed('20', entries, signals);
+		await dryRun(w.deps);
+		expect(w.lines.filter((l) => l.startsWith('would resolve conflicts'))).toEqual([]);
+		if (signals?.includes('go') !== true) await queue(w.deps, false);
+		expect(c.resolved).toEqual([]);
+		expect(c.merges.asked).toEqual([]);
+	});
+
+	it('leaves one alone that a person engaged with', async () => {
+		const { w, c, handed } = setUp();
+		c.host.engage(await handed('20', steps('review')));
+		await queue(w.deps, false);
+		expect(c.resolved).toEqual([]);
+	});
+
+	it('waits while a draft in line is clean, and says so once', async () => {
+		const { w, c, handed } = setUp();
+		const pull = await handed('20', steps('review'));
+		c.done('22');
+		const free = await c.conflicting('22', 'no');
+		await queue(w.deps, false);
+		expect(c.resolved).toEqual([]);
+		expect(w.lines.filter((l) => l.includes('Conflict fix waits'))).toEqual([
+			`#20: ${pull.url} conflicts with its base, and its Conflict fix waits until ${free.url} is merged`
+		]);
+	});
+
+	it('comes after a draft in line that can be fixed, whatever its number, and holds no draft back', async () => {
+		const { w, c, handed } = setUp();
+		await handed('20', steps('review'));
+		c.done('22');
+		const inLine = await c.conflicting('22');
+		c.resolveWith(async ({ draft, feature }) => {
+			// the fixed draft is merged at once, so the turn goes on
+			await c.host.push(`/work/${feature}`, draft.branch);
+			c.host.setConflict(draft.pull, 'no');
+			if (draft.pull.id === inLine.id) c.host.merge(inLine);
+			return {
+				kind: 'fixed',
+				pull: draft.pull,
+				round: 1,
+				summary: 'Kept both.',
+				files: ['a.ts'],
+				usd: 2
+			};
+		});
+		await queue(w.deps, false);
+		expect(c.resolved).toEqual(['22', '20']);
+	});
+
+	it('has its turn once the draft in line that conflicts cannot be fixed', async () => {
+		const { w, c, handed } = setUp();
+		await handed('20', steps('review'));
+		c.done('22');
+		await c.handOver(await c.conflicting('22'));
+		await queue(w.deps, false);
+		expect(c.resolved).toEqual(['20']);
+	});
+
+	it('takes two one at a time, in the Merge order among them', async () => {
+		const { w, c, handed } = setUp();
+		const a = await handed('20', steps('review'));
+		const b = await handed('22', steps('tripwire'));
+		const d = await handed('24', steps('question'));
+		// the oldest clashes with both others, so one of them goes first; of the two left, the lowest number does
+		c.merges.clashes.push([a.id, b.id], [a.id, d.id]);
+		await queue(w.deps, false);
+		expect(c.resolved).toEqual(['22', '20', '24']);
+	});
+
+	it('gets another once it conflicts again, as its own fix ended no hand-back', async () => {
+		const { w, c, handed } = setUp();
+		await handed('20', [...steps('review'), PUSHED]);
+		await queue(w.deps, false);
+		expect(c.resolved).toEqual(['20']);
+	});
+
+	it('hands the fix the hand-back it is to leave as it was', async () => {
+		const { w, c, handed } = setUp();
+		await handed('20', steps('review', 'tripwire'));
+		let got: ConflictingDraft | undefined;
+		c.resolveWith((taken) => {
+			got = taken;
+			return Promise.resolve({ kind: 'skipped', why: 'w' });
+		});
+		await queue(w.deps, false);
+		expect(got?.handedBack).toMatchObject({
+			signal: 'human',
+			steps: [{ cause: 'review' }, { cause: 'tripwire' }]
+		});
+	});
+
+	it('keeps its hand-back, with no new one, when its fix stops on a fault', async () => {
+		const { w, c, handed } = setUp();
+		await handed('20', steps('review'));
+		c.resolveWith(async () => {
+			await w.tracker.addSignal('20', 'working');
+			throw new Error('no space left');
+		});
+		await queue(w.deps, false);
+		expect(w.tracker.signalsOf('20')).toEqual(['human']);
+		expect(w.tracker.said('20')).toEqual([]);
+		expect(w.happened.filter((e) => e.kind === 'needs-info')).toEqual([]);
+		expect(w.lines.some((l) => l.includes('stopped on a fault: no space left'))).toBe(true);
+	});
+
+	it("goes by the Logbook of the repo its draft is in, not the run's own", async () => {
+		const { w, c, handed } = setUp();
+		// this repo's Logbook holds a hand-back that would count; the draft's own repo says it failed its check
+		await handed('20', steps('review'));
+		c.done('22', { signals: ['human'] });
+		await c.conflicting('22');
+		const own = memoryLogbook();
+		const at = '2026-12-03T14:00:00.000Z';
+		for (const [feature, cause] of [
+			['20', 'check'],
+			['22', 'review']
+		] as const)
+			for (const e of [BUILT, ...steps(cause)]) own.write({ at, feature, ...e });
+		const elsewhere = conflictsPass({ enabled: true }, c.host, c.pass.fix, {
+			name: 'o/other',
+			testMerges: c.merges.of,
+			logbook: own
+		});
+		if (elsewhere === null) throw new Error('no Conflict fix pass');
+		w.deps = { ...w.deps, conflicts: elsewhere };
+		await dryRun(w.deps);
+		expect(w.lines.filter((l) => l.includes('resolve conflicts on'))).toEqual([
+			expect.stringMatching(/^would resolve conflicts on #22 /),
+			expect.stringMatching(/^would not resolve conflicts on #20 .*Check failed$/)
+		]);
+		await queue(w.deps, false);
+		expect(c.resolved).toEqual(['22']);
+	});
+
+	it('is listed by doctor when it is its turn, or with why it waits or is left alone', async () => {
+		const { w, c, handed } = setUp();
+		const first = await handed('20', steps('review'));
+		const second = await handed('22', steps('tripwire'));
+		const both = await handed('24', steps('review', 'check'));
+		const unknown = await handed('26', []);
+		const theirs = await handed('28', steps('review'));
+		c.host.engage(theirs);
+		const gaveUp = await handed('30', steps('review'));
+		await c.handOver(gaveUp);
+		await dryRun(w.deps);
+		expect(w.lines.filter((l) => l.includes('resolve conflicts'))).toEqual([
+			`would resolve conflicts on #20 Done 20, on ${first.url}`,
+			`would wait to resolve conflicts on #22 Done 22, on ${second.url}, until ${first.url} has had its Conflict fix`,
+			`would not resolve conflicts on #24 Done 24, on ${both.url}: it was handed back for Review not satisfied and Check failed`,
+			`would not resolve conflicts on #26 Done 26, on ${unknown.url}: no hand-back on record in this machine's Logbook says why it waits`,
+			`would not resolve conflicts on #28 Done 28, on ${theirs.url}: a person engaged with it`,
+			`would not resolve conflicts on #30 Done 30, on ${gaveUp.url}: a Conflict fix already handed it to a person`
+		]);
 	});
 });
 
@@ -5620,6 +5872,40 @@ describe('the Stranded Features', () => {
 			})
 		);
 		expect(w.lines.some((l) => l.startsWith('#10: the run that took it at'))).toBe(true);
+	});
+
+	it('takes only working off a Feature whose run died in a Conflict fix made while it was handed back (docs/adr/1601)', async () => {
+		const w = await strandedWorld(['human', 'working'], {
+			note: 'waiting',
+			entries: [
+				{ kind: 'buildStarted', by: 'go', branch: 'factory/10-dropped', workflow: null },
+				{ kind: 'handed', to: 'human', why: 'w', cause: 'review', steps: [{ cause: 'review' }] },
+				{ kind: 'signal', signal: 'working', on: false },
+				{
+					kind: 'signal',
+					signal: 'working',
+					on: true,
+					pid: 4242,
+					whileHandedBack: true
+				}
+			]
+		});
+		const note = w.tracker.note('10');
+		// its run still lives
+		w.live.add(4242);
+		await queue(w.deps, true);
+		expect(w.tracker.signalsOf('10')).toEqual(['human', 'working']);
+
+		w.live.clear();
+		await queue(w.deps, true);
+		expect(w.tracker.signalsOf('10')).toEqual(['human']);
+		expect(w.tracker.note('10')).toBe(note);
+		expect(w.tracker.said('10')).toEqual([]);
+		expect(w.stranded()).toEqual([]);
+		expect(handedDraftOf(w.logbook.read('10') ?? [])).toMatchObject({
+			kind: 'fixable',
+			back: { steps: [{ cause: 'review' }] }
+		});
 	});
 
 	it('takes working off last, and logs `stranded` after it', async () => {

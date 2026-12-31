@@ -1,12 +1,16 @@
-// What the Fleet lets the person do to a Build from its row, and the Session page from its header on the Session's Build (docs/adr/0021): Stop ends a Building Build, Give the Go gives its Feature the Go again, Take over puts needs a person on it. Each is made only when they press its button. Give the Go and Take over are Signal writes in the person's own name, through the Tracker the page holds; Stop is a request to the run that holds the Build's Slot (src/stop-request.ts), which ends it and puts needs a person on. The page never assigns, comments or moves a Tracker state (docs/adr/0002).
+// What the Fleet lets the person do to a Build from its row, and the Session page from its header on the Session's Build (docs/adr/0021): Stop ends a Building Build, Give the Go gives its Feature the Go again, Take over puts needs a person on it. Each is made only when they press its button. Give the Go and Take over are Signal writes in the person's own name, through the Tracker the page holds, and Take over is recorded in the Feature's Logbook too; Stop is a request to the run that holds the Build's Slot (src/stop-request.ts), which ends it and puts needs a person on. The page never assigns, comments or moves a Tracker state (docs/adr/0002).
 import type { IncomingHttpHeaders } from 'node:http';
-import type { Build, BuildState } from './builds.js';
+import { basename } from 'node:path';
+import { standingBuild, type Build, type BuildState } from './builds.js';
 import type { Cause } from './cause.js';
+import { lastRepo, ledgerPath } from './ledger.js';
 import { fileLogbook } from './logbook.js';
+import { inProject, sameRepo } from './repo-line.js';
+import type { RecordedRepo } from './repo-record.js';
 import { readFactory } from './status-reader.js';
 import { requestStop } from './stop-request.js';
-import type { ItemId } from './tracker.js';
-import type { SignalWriter } from './ui-tracker.js';
+import type { Feature, ItemId } from './tracker.js';
+import { repoNamed, type SignalWriter } from './ui-tracker.js';
 import { buildViews, running } from './view-text.js';
 
 export const FLEET_ACTIONS = ['stop', 'giveGo', 'takeOver'] as const;
@@ -205,14 +209,13 @@ export function goOffers(
 		});
 }
 
-// The latest Build of each Feature among `builds`, those of one repo
+// The latest Build of each Feature among `builds`, those of one repo, as `standingBuild` picks it: a Conflict fix that left a hand-back as it was is passed over, so the actions of that hand-back stay offered
 export function newestBuilds(builds: readonly Build[]): Build[] {
-	const newest = new Map<ItemId, Build>();
-	for (const b of builds) {
-		const seen = newest.get(b.feature);
-		if (seen === undefined || b.nth > seen.nth) newest.set(b.feature, b);
-	}
-	return [...newest.values()];
+	const own = new Map<ItemId, Build[]>();
+	for (const b of builds) own.set(b.feature, [...(own.get(b.feature) ?? []), b]);
+	return [...own.values()].flatMap(
+		(of) => standingBuild([...of].sort((a, b) => a.nth - b.nth)) ?? []
+	);
 }
 
 // The latest Build of each Feature in each repo, as the Fleet's shelves hold them, and what the Fleet knows of the Features beside them
@@ -269,11 +272,12 @@ export function lineOffers<R extends ActionRepo>(
 	};
 }
 
-// Writes an action's Signals on a Feature, each a call a Tracker makes in the signed-in person's name. The Signal the person asked for goes on first, so a Tracker that refuses it leaves the Feature as it was; then the ones it replaces come off. Give the Go takes off needs info and needs a person, which a Build that ended leaves on its Feature, as the person would on the Tracker; Take over takes the Go off, so a Feature that waits in the Queue waits on the person instead of building. A Signal the Feature does not carry is no fault.
+// Writes an action's Signals on a Feature, each a call a Tracker makes in the signed-in person's name. The Signal the person asked for goes on first, so a Tracker that refuses it leaves the Feature as it was; then the ones it replaces come off. Give the Go takes off needs info and needs a person, which a Build that ended leaves on its Feature, as the person would on the Tracker; Take over takes the Go off, so a Feature that waits in the Queue waits on the person instead of building. A Signal the Feature does not carry is no fault. Take over is then recorded in the Feature's Logbook (`taken`); the Feature is read first, as its body may name its repo, so a Tracker that cannot be read leaves it as it was.
 export async function performAction(
 	writer: SignalWriter,
 	action: SignalAction,
-	feature: ItemId
+	feature: ItemId,
+	taken: TakeOver
 ): Promise<void> {
 	if (action === 'giveGo') {
 		await writer.addSignal(feature, 'go');
@@ -281,8 +285,10 @@ export async function performAction(
 		await writer.removeSignal(feature, 'human');
 		return;
 	}
+	const read = await writer.feature(feature);
 	await writer.addSignal(feature, 'human');
 	await writer.removeSignal(feature, 'go');
+	recordTakeOver({ ...read, id: feature }, taken);
 }
 
 // The path Take it back is posted to, which takes back a Go this page gave; a path of its own, as no Fleet line and no MCP client offers it
@@ -322,18 +328,57 @@ function holdsSlot(root: string, feature: ItemId, alive?: (pid: number) => boole
 	}
 }
 
-// The repos among `roots` whose Logbooks hold a Build of the Feature: the row Give the Go was pressed on is one of those Builds, which has ended by then, so its repo's run is the one to wake. With none that does, the first of `roots`, the Home repo.
-export function wakeRoots(roots: readonly string[], feature: ItemId): string[] {
-	const all = [...new Set(roots)];
-	const found = all.filter((root) => {
+// The repos among `roots` whose Logbooks hold the Feature
+const loggedRoots = (roots: readonly string[], feature: ItemId): string[] =>
+	[...new Set(roots)].filter((root) => {
 		try {
 			return fileLogbook(root).read(feature) !== null;
 		} catch {
 			return false;
 		}
 	});
-	const home = all[0];
-	return found.length > 0 || home === undefined ? found : [home];
+
+// The repos among `roots` whose Logbooks hold a Build of the Feature: the row Give the Go was pressed on is one of those Builds, which has ended by then, so its repo's run is the one to wake. With none that does, the first of `roots`, the Home repo.
+export function wakeRoots(roots: readonly string[], feature: ItemId): string[] {
+	const found = loggedRoots(roots, feature);
+	return found.length > 0 ? found : roots.slice(0, 1);
+}
+
+// The Home repo's name: as the runs recorded it, else as its ledger names it, else its folder's
+export const homeNameOf = (
+	root: string,
+	{ repos }: { readonly repos: readonly RecordedRepo[] }
+): string =>
+	repos.find((r) => r.root === root)?.name ?? lastRepo(ledgerPath(root)) ?? basename(root);
+
+// Who takes a Feature over and when, the Home repo's root and the repos the person's runs build in
+export interface TakeOver {
+	readonly by: string;
+	readonly at: Date;
+	readonly home: string;
+	readonly repos: readonly RecordedRepo[];
+}
+
+// The folders of the repo a Feature builds in: the one its `**Repo:**` line or its id names, else the Home repo. A repo built in from two folders has both (docs/adr/0065). Another repo may hold a Logbook by the same id, as an issue number is a repo's own.
+function ownRoots(feature: Feature, { home, repos }: TakeOver): string[] {
+	const own = homeNameOf(home, { repos });
+	const named = repoNamed(feature).repo;
+	const atHome = named === undefined || sameRepo(named, own);
+	const full = (atHome ? own : (inProject(named, own) ?? named)).toLowerCase();
+	const roots = repos.filter((r) => r.name.toLowerCase() === full).map((r) => r.root);
+	return atHome ? [home, ...roots] : roots;
+}
+
+// Writes that the person took the Feature over to its Logbook in its own repo, once the Signals are on: they alone read as the hand-back before them, and a Conflict fix would run on the draft (docs/adr/1601). A Feature with no Logbook has no hand-back to tell it from.
+function recordTakeOver(feature: Feature, taken: TakeOver): void {
+	const { by, at } = taken;
+	for (const root of loggedRoots(ownRoots(feature, taken), feature.id)) {
+		try {
+			fileLogbook(root).write({ kind: 'takenOver', by, at: at.toISOString(), feature: feature.id });
+		} catch {
+			// the Signals are on the Feature, so it was taken over all the same
+		}
+	}
 }
 
 export interface StopAnswer {

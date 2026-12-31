@@ -131,6 +131,13 @@ describe('strandedOf', () => {
 		expect(strandedOf({ lastBuild: lastBuild(unended), alive: DEAD, tracker })).not.toBeNull();
 	});
 
+	it('leaves alone one whose run died in a Conflict fix made while it was handed back, whatever Signals it shows (docs/adr/1601)', () => {
+		const died = lastBuild(log(started(), took, letGo, { ...took, whileHandedBack: true }));
+		expect(died?.whileHandedBack).toBe(true);
+		expect(strandedOf({ lastBuild: died, alive: DEAD, tracker: WORKING })).toBeNull();
+		expect(lastBuild(unended)?.whileHandedBack).toBe(false);
+	});
+
 	it('leaves a Feature with no local Build alone', () => {
 		expect(strandedOf({ lastBuild: null, alive: DEAD, tracker: WORKING })).toBeNull();
 		expect(

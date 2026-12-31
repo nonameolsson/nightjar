@@ -4,7 +4,14 @@ import type { Decision, LogbookEntry } from './logbook.js';
 import { statusNoteText } from './status-note.js';
 import type { HandBackStep, OpenIssue } from './status-shape.js';
 import { answerKey } from './step-state.js';
-import { handedSteps, noteStepsOf, openStepsOf, settledSteps, tickSteps } from './step-ticks.js';
+import {
+	handedSteps,
+	noteStepsOf,
+	openStepsOf,
+	settledSteps,
+	stepsLeft,
+	tickSteps
+} from './step-ticks.js';
 
 const PULL = 'https://github.com/o/app/pull/9';
 const OPEN: readonly OpenIssue[] = [
@@ -106,7 +113,8 @@ describe("a hand-back's steps as its Status note lists them", () => {
 				branch: () =>
 					Promise.resolve({
 						changed: [{ file: 'factory.json', content: 'b' }],
-						since: new Set(over.since)
+						since: new Set(over.since),
+						contentAt: () => Promise.resolve(null)
 					})
 			});
 		expect(await asks()).toEqual([
@@ -161,7 +169,12 @@ describe("a hand-back's steps as its Status note lists them", () => {
 			return settledSteps(handed, {
 				picked: () => Promise.resolve(new Set(picked)),
 				named: () => true,
-				branch: () => Promise.resolve({ changed: [], since: new Set<string>() })
+				branch: () =>
+					Promise.resolve({
+						changed: [],
+						since: new Set<string>(),
+						contentAt: () => Promise.resolve(null)
+					})
 			});
 		};
 		const [first, second] = OPEN;
@@ -175,6 +188,147 @@ describe("a hand-back's steps as its Status note lists them", () => {
 		});
 		expect((await settled([first, plain], [])).waiting).toEqual([STEPS[0]]);
 		expect((await settled(OPEN, ['q1', 'q2'])).done).toEqual(new Set(['review', 'tripwire']));
+	});
+
+	// docs/adr/1601
+	describe('once a Conflict fix ran while the Feature was handed back', () => {
+		const FIX: Decision = {
+			kind: 'conflictFix',
+			round: 1,
+			rounds: 6,
+			conflicting: ['package.json'],
+			end: 'pushed',
+			commit: 'fix1'
+		};
+		const fixed = { ...entry(FIX), whileHandedBack: true as const };
+		const handed = entry({
+			kind: 'handed',
+			to: 'human',
+			why: 'w',
+			steps: [...STEPS],
+			open: [...OPEN],
+			head: 'old'
+		});
+		// the content of each file: at the hand-back (`old`), before and after the fix, and now
+		type Contents = Readonly<Record<string, readonly [string, string, string, string]>>;
+		const UNTOUCHED: Contents = {
+			'README.md': ['r', 'r', 'r2', 'r2'],
+			'package.json': ['a', 'a', 'a2', 'a2'],
+			'factory.json': ['b', 'b', 'b', 'b']
+		};
+		const waitingOn = async (contents: Contents, entries = [handed, fixed]) => {
+			const steps = handedSteps(entries);
+			if (steps === null) throw new Error('no steps');
+			const at = (commit: string, side?: 'before') =>
+				commit === 'old' ? 0 : commit === 'HEAD' ? 3 : side === 'before' ? 1 : 2;
+			const { waiting } = await settledSteps(steps, {
+				picked: () => Promise.resolve(new Set()),
+				named: () => false,
+				branch: () =>
+					Promise.resolve({
+						changed: Object.entries(contents).map(([file, c]) => ({ file, content: c[3] })),
+						since: new Set(
+							Object.entries(contents).flatMap(([file, c]) => (c[0] === c[3] ? [] : [file]))
+						),
+						contentAt: (commit, file, side) =>
+							Promise.resolve(contents[file]?.[at(commit, side)] ?? null)
+					})
+			});
+			return waiting.map((s) => s.cause);
+		};
+
+		it("takes the fix's own change of a file as no step done", async () => {
+			expect(await waitingOn(UNTOUCHED)).toEqual(['review', 'tripwire']);
+		});
+
+		it('takes a change a person made as done, before the fix or after it', async () => {
+			expect(await waitingOn({ ...UNTOUCHED, 'README.md': ['r', 'p', 'p2', 'p2'] })).toEqual([
+				'tripwire'
+			]);
+			const files: Contents = {
+				...UNTOUCHED,
+				'package.json': ['a', 'a', 'a2', 'p'],
+				'factory.json': ['b', 'p', 'p', 'p']
+			};
+			expect(await waitingOn(files)).toEqual(['review']);
+		});
+
+		describe('and adds a step', () => {
+			const [review, tripwire] = STEPS;
+			const conflict: HandBackStep = { cause: 'conflict' };
+			const left = async (
+				o: { calls?: readonly string[]; picked?: readonly string[]; added?: HandBackStep } = {}
+			) => {
+				const { tracker, tick } = await noted();
+				await tick([HANDED], o.picked);
+				return stepsLeft(STEPS, {
+					added: [o.added ?? conflict],
+					entries: [HANDED, ...(o.calls ?? []).map(call)],
+					written: tracker.note('1')
+				});
+			};
+
+			it('has every step open while the person has settled none', async () => {
+				expect(await left()).toEqual({ open: STEPS, done: new Set() });
+			});
+
+			it('calls a step done that its note has ticked, or whose every file has a call', async () => {
+				expect(await left({ picked: ['q1', 'q2'] })).toEqual({
+					open: [tripwire],
+					done: new Set(['review'])
+				});
+				expect(await left({ calls: ['package.json', 'factory.json'] })).toEqual({
+					open: [review],
+					done: new Set(['tripwire'])
+				});
+			});
+
+			it('names only the files of a Tripwire with no call yet', async () => {
+				const { open, done } = await left({ calls: ['package.json'] });
+				expect(open[1]?.tripwires).toEqual([{ file: 'factory.json', content: 'b' }]);
+				expect(done).toEqual(new Set());
+			});
+
+			it('takes the tick off a Tripwire step the fix adds a file to', async () => {
+				const added: HandBackStep = {
+					cause: 'tripwire',
+					tripwires: [{ file: 'package.json', content: 'a2' }]
+				};
+				expect(await left({ calls: ['package.json', 'factory.json'], added })).toEqual({
+					open: [review],
+					done: new Set()
+				});
+			});
+		});
+
+		it('asks again about a file the fix itself trips a Tripwire on, whatever was called on it before', async () => {
+			const again = {
+				...entry({
+					kind: 'handed',
+					to: 'human',
+					why: 'w',
+					steps: [
+						...STEPS.slice(0, 1),
+						{
+							cause: 'tripwire',
+							tripwires: [
+								{ file: 'package.json', content: 'a2' },
+								{ file: 'factory.json', content: 'b' }
+							]
+						}
+					],
+					open: [...OPEN],
+					head: 'old'
+				}),
+				whileHandedBack: true as const
+			};
+			const calls = [call('package.json'), call('factory.json')];
+			expect(await waitingOn(UNTOUCHED, [handed, ...calls, fixed])).toEqual(['review']);
+			expect(await waitingOn(UNTOUCHED, [handed, ...calls, fixed, again])).toEqual([
+				'review',
+				'tripwire'
+			]);
+		});
 	});
 
 	it('loses no tick when two are made at once', async () => {

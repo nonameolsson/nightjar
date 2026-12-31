@@ -24,11 +24,15 @@ export interface PullAsk {
 	};
 	// its place in the Merge order, which says whether it waits for another to be merged first
 	readonly inOrder?: { readonly waitsFor?: number };
+	// set where Nightjar resolves its conflict, and whether its Feature was handed back
+	readonly conflictTurn?: { readonly handedBack: boolean };
 }
 
-// Whether its conflict is the person's to see to now: one that waits behind another in the Merge order is not, as that one is merged first
+// Whether its conflict is the person's to see to now: one that waits behind another in the Merge order is not, as that one is merged first, and neither is one Nightjar resolves on a handed-back draft
 const conflictAsks = (c: PullAsk): boolean =>
-	c.open?.conflict === true && c.inOrder?.waitsFor === undefined;
+	c.open?.conflict === true &&
+	c.inOrder?.waitsFor === undefined &&
+	c.conflictTurn?.handedBack !== true;
 
 // What Your move adds to Waiting on you: a pull request that asks the person for more than a review (a request for changes, a conflict at its turn, red Pull checks), one whose Feature carries needs info or needs a person, and one whose latest Build Failed
 export const asksOfYou = (c: PullAsk): boolean =>

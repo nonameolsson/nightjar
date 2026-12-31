@@ -3,6 +3,7 @@ import { reachOf, type Adapters } from './adapters.js';
 import { handBackWhy } from './claim.js';
 import { CONFIG_FILE } from './config.js';
 import { checkMachine, type CheckOptions, type Line, type Ready } from './checks.js';
+import { fileLogbook } from './logbook.js';
 import { conflictsPass, dryRun, publishPass, type TestMergesOf } from './queue.js';
 import { say, why } from './say.js';
 import { testMerges } from './test-merges.js';
@@ -43,6 +44,7 @@ export async function dryRunReady(
 		tracker,
 		codeHost,
 		person: assignee,
+		logbook: fileLogbook(ready.root),
 		...(reach === null ? {} : { reach: () => reach }),
 		handBack: (feature) =>
 			handBackWhy({ tracker, codeHost, workflows, reach: reach ?? undefined }, feature),

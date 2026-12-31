@@ -131,7 +131,7 @@ The state of a **Feature** whose pull request from Nightjar a person merged: not
 _Avoid_: done, landed, shipped, completed
 
 **Stranded**:
-A **Feature** whose latest **Build** on this machine was taken and never let go, and that no live process holds. The next run hands it back before it takes any work (ADR 0024).
+A **Feature** whose latest **Build** on this machine was taken and never let go, and that no live process holds. The next run hands it back before it takes any work (ADR 0024). One whose run died in a **Conflict fix** made while it was handed back is not Stranded: the next run only takes working off, and the hand-back stays (ADR 1601).
 _Avoid_: orphaned, lost, zombie, stale
 
 **Cause**:
@@ -325,11 +325,11 @@ A **Session** that fixes the failed **Pull checks** on Nightjar's own draft pull
 _Avoid_: CI fix, autofix, red fix
 
 **Conflict fix**:
-A **Session** that resolves the merge conflicts between Nightjar's own draft pull request and its base, landed as one merge commit. In each repo one runs at a time, on the draft whose turn it is in the **Merge order**, and none while a clean pull request is there to merge (ADR 0079). A branch that is only behind its base gets a **Base merge** instead (ADR 0011).
+A **Session** that resolves the merge conflicts between Nightjar's own draft pull request and its base, landed as one merge commit. In each repo one runs at a time, on the draft whose turn it is in the **Merge order**, and none while a clean pull request is there to merge (ADR 0079). A draft handed back for its **Review**, a **Tripwire**, a question or red **Pull checks** gets one after those, and keeps its hand-back (ADR 1601). A branch that is only behind its base gets a **Base merge** instead (ADR 0011).
 _Avoid_: rebase, sync, update branch, merge fix
 
 **Merge order**:
-The order in which Nightjar suggests a repo's open Nightjar pull requests are merged, worked out from test merges. It also says whose turn a **Conflict fix** is. It is a suggestion: Nightjar merges none of them (ADR 0079).
+The order in which Nightjar suggests a repo's open Nightjar pull requests are merged, worked out from test merges. It also says whose turn a **Conflict fix** is. A pull request whose **Feature** was handed back is not in it: its Conflict fix comes after those in the order, by the same rules (ADR 1601). It is a suggestion: Nightjar merges none of them (ADR 0079).
 _Avoid_: merge queue, merge train, merge plan
 
 **Conflict work**:

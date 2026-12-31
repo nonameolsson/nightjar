@@ -14,6 +14,8 @@ The run says once which pull request a waiting draft waits for, and `nightjar do
 
 This amends ADR 0011, where every conflicting draft was fixed as it was found. The rest of it stands: how a Conflict fix works, its limits, and that it stops once a person engages. ADR 0004, ADR 0007 and ADR 0034 stand too.
 
+ADR 1601 amends which drafts get a fix: one that was handed back gets its Conflict fix too, after those in line, and keeps its hand-back.
+
 ## Considered Options
 
 - **Fix every conflicting draft, as before.** Rejected: with several drafts open most fixes are undone by the next merge, and the person pays for each.

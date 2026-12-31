@@ -1582,6 +1582,20 @@ describe('the Fleet’s lines, as drawn', () => {
 		expect(gone).not.toContain('Merge conflict');
 	});
 
+	it('keeps the line on its hand-back after a Conflict fix left that as it was (docs/adr/1601)', () => {
+		const page = draw(
+			[
+				build('1', { state: 'handedBack', cause: 'tripwire' }),
+				build('1', { kind: 'conflictFix', state: 'draftOpened', nth: 2, besideHandBack: true })
+			],
+			'pull'
+		);
+		expect(page).toContain('data-fline="o/app 1" data-lstate="handedBack"');
+		expect(page).toContain('data-faction="giveGo" data-ftarget="1"');
+		// its history still lists the fix
+		expect(page).toContain('data-bstate="draftOpened" data-kind="conflictFix"');
+	});
+
 	it('says why where the Standing does not follow plainly from the latest Build', () => {
 		// a Handed back Build of a Stranded Feature
 		const stranded = draw([build('1', { state: 'handedBack' })], {

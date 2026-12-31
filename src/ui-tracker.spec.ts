@@ -740,6 +740,29 @@ describe('openPageTracker', () => {
 		expect(github.labelsOf(2)).toEqual(['ready-for-agent']);
 	});
 
+	it('gives a writer that reads which repo a Feature builds in, which a Take over records it in', async () => {
+		writeFileSync(
+			join(root, 'factory.json'),
+			JSON.stringify({
+				tracker: { type: 'github', repo: 'o/app' },
+				codeHost: { type: 'github', repo: 'o/app' },
+				check: 'npm test',
+				allowedCommands: ['npm test']
+			})
+		);
+		const github = new FakeGitHub('o/app', 'ann');
+		github.issue({
+			title: 'Billing export',
+			body: '**Repo:** o/other\n\nThe spec.',
+			state: 'open',
+			labels: [],
+			assignees: ['ann']
+		});
+		const { writer } = await openPageTracker(root, { XDG_CONFIG_HOME: root }, { gh: github.gh });
+		if (writer === undefined) throw new Error('no writer');
+		expect(repoNamed(await writer.feature('1'))).toEqual({ repo: 'o/other' });
+	});
+
 	it("gives a Code host that lists the open pull requests once for one poll's calls", async () => {
 		writeFileSync(
 			join(root, 'factory.json'),

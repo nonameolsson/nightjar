@@ -16,6 +16,8 @@ export interface UnendedBuild {
 	readonly pid: number | null;
 	// the branch the Build names, null when no build of the Feature began here
 	readonly branch: string | null;
+	// the run took the Feature for a Conflict fix of a draft that was handed back, so a run that died left that hand-back standing (docs/adr/1601)
+	readonly whileHandedBack: boolean;
 }
 
 // What `strandedOf` reads of the latest Build: its `pid` is the one its working Signal names, else the one the status file named when its run began; `pushed` is whether the branch's head is on the remote.
@@ -65,21 +67,22 @@ export function unendedBuildOf(
 		startedAt,
 		entries: run,
 		pid: took?.kind === 'signal' ? (took.pid ?? null) : null,
-		branch: build.branch
+		branch: build.branch,
+		whileHandedBack: took?.whileHandedBack === true
 	};
 }
 
 // The Signals a run hands a Feature to a person with: a Feature that carries one was let go.
 const HANDED_BACK: readonly Signal[] = ['needsInfo', 'human'];
 
-// Whether the Feature is Stranded, and what its repair says; null when it is not. It is when its latest local Build was taken and never let go, the process that ran it is not alive, and the Tracker shows it with working (the Go beside it counts: a Pause that died between putting the Go back and taking working off), or with no Signal and a Building or Paused note or none. A Feature with no such Build, a live run, a Signal that hands it back, the Go without working, or a note a run's end wrote, is not.
+// Whether the Feature is Stranded, and what its repair says; null when it is not. It is when its latest local Build was taken and never let go, the process that ran it is not alive, and the Tracker shows it with working (the Go beside it counts: a Pause that died between putting the Go back and taking working off), or with no Signal and a Building or Paused note or none. A Feature with no such Build, a live run, one whose run died in a Conflict fix made while it was handed back, a Signal that hands it back, the Go without working, or a note a run's end wrote, is not.
 export function strandedOf(o: {
 	readonly lastBuild: LastBuild | null;
 	readonly alive: (pid: number) => boolean;
 	readonly tracker: TrackerView;
 }): Stranded | null {
 	const { lastBuild, alive, tracker } = o;
-	if (lastBuild === null) return null;
+	if (lastBuild === null || lastBuild.whileHandedBack) return null;
 	if (lastBuild.pid !== null && alive(lastBuild.pid)) return null;
 	if (tracker.signals.some((s) => HANDED_BACK.includes(s))) return null;
 	const working = tracker.signals.includes('working');

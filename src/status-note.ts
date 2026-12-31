@@ -56,6 +56,8 @@ export interface NoteStep {
 	readonly act: string;
 	// where the Tracker or the Code host shows it
 	readonly read: readonly { readonly text: string; readonly url: string }[];
+	// a person did it before the note was written, so it is ticked from the start and the headline does not count it
+	readonly done?: true;
 }
 
 // Everything a Status note says, in the order it says it.
@@ -268,7 +270,7 @@ const stepLine = (s: NoteStep, i: number): string => {
 		`[Act on it on the page](${s.act})`,
 		...s.read.map((r) => `[${r.text}](${r.url})`)
 	].join(' · ');
-	return `${String(i + 1)}. ${OPEN_BOX} **${s.title}**: ${s.why} ${links} <!-- nightjar:step ${s.cause} -->`;
+	return `${String(i + 1)}. ${s.done === true ? DONE_BOX : OPEN_BOX} **${s.title}**: ${s.why} ${links} <!-- nightjar:step ${s.cause} -->`;
 };
 
 // A step of a step list as a view says it, without its box and links
@@ -281,12 +283,22 @@ function stepsSection(steps: readonly NoteStep[], next: NextStep | null): string
 	return `**Next step**\n\n${steps.map(stepLine).join('\n')}\n\n${after}`;
 }
 
+// The Causes of the steps a Status note has ticked
+export const tickedSteps = (body: string): ReadonlySet<Cause> =>
+	new Set(
+		body.split(/\r?\n/).flatMap((line) => {
+			const [, box, , , cause] = STEP_LINE.exec(line) ?? [];
+			return box === DONE_BOX ? [causeOf(cause)] : [];
+		})
+	);
+
 // The hidden lines a view reads a note's Next step back from, which only a Waiting on you note keeps.
 function keptLines(note: StatusNote, steps: readonly NoteStep[] | undefined): string[] {
 	if (note.state !== 'waiting') return [];
 	if (steps === undefined) return (note.next ?? []).map(nextLine);
 	const back = note.next?.findLast(handsBack);
-	return [...steps.map(stepNextLine), ...(back === undefined ? [] : [nextLine(back)])];
+	const open = steps.filter((s) => s.done !== true);
+	return [...open.map(stepNextLine), ...(back === undefined ? [] : [nextLine(back)])];
 }
 
 // the line a Waiting on you note opens with, up to its sentence; a note written before ADR 0073 has the colon outside the bold
@@ -388,7 +400,10 @@ function countLine({ tickets, pull }: StatusNote): string | null {
 export function statusNoteText(note: StatusNote, zone?: string): string {
 	const { state, until, mergedAt } = note;
 	const steps = state === 'waiting' && (note.steps?.length ?? 0) > 1 ? note.steps : undefined;
-	const shown = steps === undefined ? (note.shown ?? note.sentence) : thingsToDo(steps.length);
+	const shown =
+		steps === undefined
+			? (note.shown ?? note.sentence)
+			: thingsToDo(steps.filter((s) => s.done !== true).length);
 	// one line, so no text in it starts a line that reads as a hidden one
 	const sentence = oneLine(shown);
 	let top = sentence;

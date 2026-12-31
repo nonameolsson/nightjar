@@ -163,7 +163,8 @@ describe.each(adapters)('the %s Logbook', (_name, make) => {
 				title: 'Keep or undo `package.json`',
 				why: 'The branch changes a guarded file that no Ticket named.',
 				act: 'http://127.0.0.1:4545/features/1',
-				read: [{ text: 'Read it on the pull request', url: 'https://example.test/pull/1' }]
+				read: [{ text: 'Read it on the pull request', url: 'https://example.test/pull/1' }],
+				done: true as const
 			}
 		];
 		note({
@@ -376,6 +377,28 @@ describe('the Logbook file', () => {
 		const lines = readFileSync(path, 'utf8').split('\n');
 		expect(lines.slice(0, -1).map((l): unknown => JSON.parse(l))).toEqual([started, red]);
 		expect(lines.at(-1)).toBe('');
+	});
+
+	it('keeps the mark of an entry a Conflict fix wrote while the Feature was handed back, and reads one it cannot as without it', () => {
+		const root = join(dir, 'app');
+		const entry = {
+			at: started.at,
+			feature: started.feature,
+			kind: 'signal' as const,
+			signal: 'working' as const,
+			on: true
+		};
+		fileLogbook(root).write(entry);
+		fileLogbook(root).write({ ...entry, whileHandedBack: true });
+		appendFileSync(
+			logbookPath(root, '1'),
+			`${JSON.stringify({ ...entry, whileHandedBack: 'yes' })}\n`
+		);
+		expect(fileLogbook(root).read('1')).toEqual([
+			entry,
+			{ ...entry, whileHandedBack: true },
+			entry
+		]);
 	});
 
 	it('keeps the alreadyDone mark of a Ticket built by an empty commit, and reads an entry without it', () => {

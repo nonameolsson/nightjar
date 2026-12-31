@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SIGNAL_NAMES } from './signals.js';
 import {
-	conflictFixes,
+	conflictFixesOn,
 	endedInHtml,
 	fileDiffHref,
 	linksFor,
@@ -24,12 +24,12 @@ const inRepo = (config: unknown, origin: string | null = null) => {
 	}
 };
 
-describe('the conflicts a Conflict fix takes', () => {
-	const taken = (config: unknown) => {
+describe('whether a repo runs Conflict fixes', () => {
+	const on = (config: unknown) => {
 		const root = mkdtempSync(join(tmpdir(), 'nightjar-links-'));
 		try {
 			writeFileSync(join(root, 'factory.json'), JSON.stringify(config));
-			return conflictFixes(root, ['https://github.com/o/app/pull/7']);
+			return conflictFixesOn(root);
 		} finally {
 			rmSync(root, { recursive: true, force: true });
 		}
@@ -41,12 +41,10 @@ describe('the conflicts a Conflict fix takes', () => {
 		allowedCommands: ['npm test']
 	};
 
-	it('are the ones it may take, only where factory.json turns conflicts on', () => {
-		const on = taken({ ...config, conflicts: { enabled: true } });
-		expect(on('https://github.com/o/app/pull/7')).toBe(true);
-		expect(on('https://github.com/o/app/pull/8')).toBe(false);
+	it('is so only where factory.json turns conflicts on', () => {
+		expect(on({ ...config, conflicts: { enabled: true } })).toBe(true);
 		for (const off of [config, { ...config, conflicts: { enabled: false } }, 'not a config'])
-			expect(taken(off)('https://github.com/o/app/pull/7')).toBe(false);
+			expect(on(off)).toBe(false);
 	});
 });
 

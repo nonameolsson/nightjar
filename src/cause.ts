@@ -242,11 +242,17 @@ export const rankSteps = <T extends { readonly cause: Cause }>(steps: readonly T
 		.sort((a, b) => a.rank - b.rank || a.i - b.i)
 		.map(({ step }) => step);
 
-// The Hand-back steps a recorded hand-back asks, in order: the steps it recorded, or, for one that recorded none (written before Nightjar recorded steps, or by a hand-back that asks one move), one step of its Cause, unknown when it recorded none.
+// The Hand-back steps a recorded hand-back asks, in order: the steps it recorded, or, for one that recorded none (written before Nightjar recorded steps, or by a hand-back that asks one move), one step of its Cause, unknown when it recorded none, with the Blocking Features it named.
 export const stepsOf = (handed: {
 	readonly cause?: Cause;
 	readonly steps?: readonly HandBackStep[];
+	readonly blocking?: readonly string[];
 }): readonly HandBackStep[] =>
 	handed.steps !== undefined && handed.steps.length > 0
 		? handed.steps
-		: [{ cause: handed.cause ?? 'unknown' }];
+		: [
+				{
+					cause: handed.cause ?? 'unknown',
+					...(handed.blocking === undefined ? {} : { blocking: handed.blocking })
+				}
+			];

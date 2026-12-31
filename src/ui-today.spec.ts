@@ -628,6 +628,18 @@ describe('Today', () => {
 					conflicts: { enabled: true }
 				})
 			);
+			// with no hand-back on record in the Logbook the pass leaves it alone, so it stays the person's
+			const unrecorded = await rowsOf();
+			expect(unrecorded('33')).toContain('Resolve the conflict with the base branch');
+			expect(unrecorded('33')).not.toContain('data-alone');
+			fileLogbook(root).write({
+				at: at.toISOString(),
+				feature: '33',
+				kind: 'handed',
+				to: 'human',
+				why: 'its Review still asks for changes',
+				cause: 'review'
+			});
 			const taken = await rowsOf();
 			expect(taken('33')).toContain('Ready for the Go:');
 			expect(taken('33')).toContain('data-alone');

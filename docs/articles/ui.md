@@ -22,7 +22,7 @@ Two switches at the foot of the sidebar set how it looks in this browser:
 
 ## What the page shows
 
-The sidebar lists the views: [Today](#today), the [Board](#the-board), the [Table](#the-table), the [Overview](#the-overview), the [Fleet](#the-fleet), [Measures](#measures) and the [Survey](#survey). Below them are the pages [Workflows](#the-workflows-page), [Changelog](#changelog) and [Settings](settings-page.md). On a narrow window it is a bar at the top, and **More** opens the rest.
+The sidebar lists the views: [Today](#today), the [Board](#the-board), the [Table](#the-table), the [Overview](#the-overview), the [Fleet](#the-fleet), [Measures](#measures) and the [Survey](#survey). Below them are the pages [Workflows](#the-workflows-page), [Changelog](#changelog) and [Settings](settings-page.md). On a narrow window it is a bar at the top, and **More** opens the rest. On a phone the bar is [at the bottom](phone.md#find-your-way-around).
 
 The **?** button on every view opens **How this works**, which explains that view.
 
@@ -122,8 +122,18 @@ A conflicting pull request is still your move in these cases:
 - It is first in the Merge order.
 - No Merge order is known: only one pull request is in line, or git could not compare the branches.
 - It also has a request for changes or red Pull checks. It is listed under that Cause.
-- Its Feature was handed back to you, such as with the Cause Merge conflict.
+- Its Feature was handed back to you, and Nightjar leaves the conflict to you, as with the Cause Merge conflict.
 - Its last build failed.
+
+**When Nightjar resolves it.** A Feature can wait on you for something else, such as its Review or a Tripwire. With [`conflicts.enabled`](reference/factory-json.md#conflictsenabled) on, Nightjar may then resolve the conflict.
+
+The Feature stays in Your move for its own steps, and the conflict is not one of them. Its card and its drawer keep the conflict mark and say one of these:
+
+- `Nightjar resolves the conflict`: its turn is next.
+- `Nightjar resolves the conflict once pull request #12 is merged`: the pull requests in the Merge order go first.
+- `Nightjar resolves the conflict after that of pull request #14`: another handed-back draft goes first.
+
+[What a Conflict fix does on a Feature that waits on you](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in) says which hand-backs count. For the rest, such as a failed check, the conflict is still a step of yours.
 
 ### When a merge conflict is gone
 
@@ -206,7 +216,7 @@ The card leads with its Cause, what it stopped on and the Next step, then the bu
 
 The card shows the Feature, whether its pull request is a draft, and how old it is. If something stands in the way, such as a conflict, [a mark](#the-marks-of-a-pull-request) shows the most serious one.
 
-One whose [conflict waits its turn](#when-a-conflict-is-your-move) also names the pull request to merge first.
+One whose [conflict waits its turn](#when-a-conflict-is-your-move) also names the pull request to merge first. One handed back to you says when [Nightjar resolves its conflict](#when-a-conflict-is-your-move).
 
 ### The Merge order
 
@@ -221,6 +231,8 @@ When every one of them conflicts with your base branch, there is nothing to merg
 A line names two files at most, then "and 3 more". The Feature's drawer lists them all, under **Merge order**.
 
 **What is left out.** A Feature that was handed back to you, that is building or whose last build failed is not in the order. Nor is a pull request that Nightjar did not open. With fewer than two left, no order shows.
+
+You cannot merge a handed-back draft yet, so it is left out even when [Nightjar resolves its conflict](#when-a-conflict-is-your-move). Its card names the pull request that goes first.
 
 The order is a suggestion, and it shows whether Conflict fixes are on or not. Nightjar works it out with git once a minute, and never merges a pull request itself. For how: [A Conflict fix](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in).
 

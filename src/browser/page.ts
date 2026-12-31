@@ -3,7 +3,7 @@ const panels = document.getElementById('panels') ?? document.createElement('div'
 const live = document.getElementById('live');
 // below the reflow threshold the whole page scrolls, so the region has nothing to scroll and leaves the tab order
 const scroller = document.getElementById('scroll');
-const flow = matchMedia('(max-height: 480px), (max-width: 400px)');
+const flow = matchMedia('(max-height: 480px), (max-width: 760px)');
 const place = () => {
 	if (scroller) scroller.tabIndex = flow.matches ? -1 : 0;
 };

@@ -65,7 +65,7 @@ import {
 	type Html
 } from './html.js';
 import {
-	conflictFixes,
+	conflictFixesOn,
 	EXTERNAL,
 	endedInHtml,
 	featureHref,
@@ -97,6 +97,7 @@ import {
 	handedForConflict,
 	queuedOnly,
 	readBuilds,
+	standingBuild,
 	type Build,
 	type BuildState,
 	type FoldedBuild
@@ -135,13 +136,19 @@ import {
 	marksOf,
 	type PullMark
 } from './ui-pull-facts.js';
+import { draftPlace } from './handed-draft.js';
+import type { Signal } from './signals.js';
 import {
+	conflictTurns,
 	mergeOrderHtml,
 	mergeOrderShown,
+	resolvesWords,
 	waitsWords,
 	mergePlaceHtml,
+	type ConflictTurn,
 	type MergeOrderShown,
 	type PlacedPull,
+	type PullForTurn,
 	type PullInLine
 } from './ui-merge-order.js';
 import { copyCommandForSession } from './session-copy.js';
@@ -318,6 +325,7 @@ import {
 	newestBuilds,
 	NOT_OFFERED,
 	performAction,
+	homeNameOf,
 	ACTION_WORDS,
 	goOffers,
 	stillOffered,
@@ -490,6 +498,7 @@ import {
 	handbookPage as handbookContent,
 	howBox,
 	howButton,
+	sheetClose,
 	causeHelp,
 	type HowPlace
 } from './ui-handbook.js';
@@ -715,6 +724,9 @@ function accountsHtml(root: string, { status, pool }: FactoryView): Html {
 	return joinHtml(words.map((w) => html` <span class="account">${escape(w)}</span>`));
 }
 
+// On a phone the run header holds the view, the repo and the run's state, and this button shows the rest of it: the accounts, the next poll and when each read was made (src/browser/phone.ts, src/styles/app.css). A wide window shows them all and has no button.
+const FACTS_BUTTON = html` <button type="button" class="facts-open" aria-expanded="false"><span class="sr">Run details</span></button>`;
+
 function header(
 	root: string,
 	repo: string,
@@ -736,7 +748,7 @@ function header(
 				: pause !== null && running(view) && held === null
 					? html` <span class="pausewhy">${escape(pause.why)}</span>${pause.until === null ? html`` : html` <span>until <time datetime="${escape(pause.until)}">${escape(localTime(new Date(pause.until), now))}</time></span>`}`
 					: html``;
-	return html`<header><h1>${VIEW_HEADS}</h1> <span class="repo">${escape(repo)}</span> <span class="state"${held === null ? '' : ' data-yours'}>${runState(view)}</span>${poll}${accountsHtml(root, view)}<span class="reads">${trackerRead(tracker)}${pullsRead(code)}</span>${HOW_BUTTONS}</header>${heldHtml(held, held === 'dailyLimit' ? alsoPaused(view, now) : '')}`;
+	return html`<header><h1>${VIEW_HEADS}</h1> <span class="repo">${escape(repo)}</span> <span class="state"${held === null ? '' : ' data-yours'}>${runState(view)}</span>${FACTS_BUTTON}${poll}${accountsHtml(root, view)}<span class="reads">${trackerRead(tracker)}${pullsRead(code)}</span>${HOW_BUTTONS}</header>${heldHtml(held, held === 'dailyLimit' ? alsoPaused(view, now) : '')}`;
 }
 
 // What holds a run until the person acts: off or stopped builds nothing until they start it, and a Pause on the Daily limit starts nothing new before tomorrow unless they raise it. A Pause on a Usage limit or a Rate limit goes on by itself, so it is not theirs.
@@ -1357,16 +1369,9 @@ interface LastBuild {
 	readonly state: BuildState;
 }
 
-// The latest Build of each Feature among a repo's Builds: the one with the highest number
-function lastBuildsOf(builds: readonly Build[]): ReadonlyMap<string, LastBuild> {
-	const latest = new Map<string, LastBuild>();
-	for (const b of builds) {
-		const held = latest.get(b.feature);
-		if (held === undefined || b.nth > held.nth)
-			latest.set(b.feature, { nth: b.nth, state: b.state });
-	}
-	return latest;
-}
+// The latest Build of each Feature among a repo's Builds, the one the Fleet's line speaks for
+const lastBuildsOf = (builds: readonly Build[]): ReadonlyMap<string, LastBuild> =>
+	new Map(newestBuilds(builds).map(({ feature, nth, state }) => [feature, { nth, state }]));
 
 // Every card of `all` marked with its Feature's latest Build, so each view says it the same way; a Feature with no Build keeps its card as it is
 function withLastBuilds(all: Features, latest: ReadonlyMap<string, LastBuild>): Features {
@@ -1545,6 +1550,8 @@ interface PullCard extends FeatureCard {
 	readonly failed?: { readonly cause: Cause; readonly why: string | null };
 	// its place in the Merge order; absent for one that is not in line, and where there is no order to show
 	readonly inOrder?: PlacedPull;
+	// that Nightjar resolves its merge conflict at its turn, and what goes first; absent for a conflict that is the person's, and where `conflicts` is off
+	readonly conflictTurn?: ConflictTurn;
 }
 // A pull request's state as a card shows it: what the Code host said of it while it is open, or `unsure` while the page knows it only from a Logbook
 interface PullState {
@@ -1879,7 +1886,17 @@ interface Extras {
 	readonly totals?: ReadonlyMap<string, FeatureTotal>;
 	// the pull requests of the other repo a waiting Feature builds in; undefined for one that builds in this repo, and where the page reads none of that repo's. Left out, every Feature is this repo's
 	readonly pullsElsewhere?: (card: WaitingCard) => PullsView | undefined;
+	// whether the repo runs Conflict fixes, and a Feature's Logbook here, both read only for a conflict a fix may take. Left out, no conflict is said to be Nightjar's
+	readonly conflictFixes?: {
+		readonly on: () => boolean;
+		readonly logbook: (feature: string) => readonly LogbookEntry[];
+	};
 }
+
+const conflictFixesOf = (root: string): NonNullable<Extras['conflictFixes']> => ({
+	on: () => conflictFixesOn(root),
+	logbook: (feature) => fileLogbook(root).read(feature) ?? []
+});
 
 // The one list of Features, built from what the reader and the Tracker give.
 function features(
@@ -2367,9 +2384,50 @@ function features(
 	});
 	const order = mergeOrderShown(inLine, code?.cache?.merges);
 	const places = new Map(order?.kind === 'order' ? order.pulls.map((p) => [p.feature, p]) : []);
+	// the Signals a Feature with an open pull request carries, as the lists have them; null for one they cannot tell of: they do not say who waits though its latest Build was handed back, or it is on none of them, so it is closed or another person's
+	const signalsNow = (id: string): readonly Signal[] | null => {
+		const kind = asks.get(id);
+		const seen = lists.known ? lists.taken?.get(id) : undefined;
+		if (kind === undefined && handedBack(id)) return null;
+		if (whole && seen === undefined && !signals.has(id) && !shelfIds.has(id)) return null;
+		return [
+			...(seen?.signals ?? []),
+			...(kind === undefined ? [] : [kind === 'info' ? ('needsInfo' as const) : ('human' as const)])
+		];
+	};
+	const { conflictFixes } = extras;
+	// which conflicts Nightjar resolves, by the one rule the Conflict fix pass goes by (`draftPlace`)
+	const turnsNow = (): ReadonlyMap<string, ConflictTurn> => {
+		const cache = code?.cache;
+		if (cache?.open.some((o) => o.fixable === true) !== true) return new Map();
+		if (conflictFixes?.on() !== true) return new Map();
+		const counted = pulls.flatMap((c): PullForTurn[] => {
+			const open = cache.open.find((o) => o.url === c.url);
+			const carries = open === undefined ? null : signalsNow(c.id);
+			if (open === undefined || carries === null) return [];
+			const { kind } = draftPlace(carries, () => conflictFixes.logbook(c.id));
+			if (kind !== 'inLine' && kind !== 'handedBack') return [];
+			return [
+				{
+					number: open.id,
+					conflicting: open.conflict === true,
+					url: c.url,
+					place: kind,
+					fixable: open.fixable === true
+				}
+			];
+		});
+		return conflictTurns(counted, cache.merges);
+	};
+	const turns = turnsNow();
 	const withPlace = (c: PullCard): PullCard => {
 		const inOrder = places.get(c.id);
-		return inOrder === undefined ? c : { ...c, inOrder };
+		const conflictTurn = turns.get(c.url);
+		return {
+			...c,
+			...(inOrder === undefined ? {} : { inOrder }),
+			...(conflictTurn === undefined ? {} : { conflictTurn })
+		};
 	};
 	// the Tracker counts its Shelf, which held those the rule moved off it, and lists at most SHELF_MAX of it
 	const total = shelved?.total ?? 0;
@@ -2545,13 +2603,11 @@ function reviewLeaves(card: WaitingCard | PullCard, links: Links): ReviewLeaves 
 	const [step, ...more] = cardSteps(back);
 	if (step === undefined || more.length > 0 || !isSessions(step, back.handBack?.open ?? []))
 		return undefined;
-	const { url, read } =
+	const conflict =
 		card.state === 'pull'
-			? { url: card.url, read: card.open }
-			: { url: card.pull?.url, read: card.pullState?.open };
-	return read?.conflict === true && url !== undefined && links.fixesConflict?.(url) !== true
-		? 'conflict'
-		: 'go';
+			? card.open?.conflict === true && card.conflictTurn === undefined
+			: card.pull !== undefined && card.pullState?.open?.conflict === true;
+	return conflict ? 'conflict' : 'go';
 }
 
 const LEAVES_WORDS: Readonly<Record<ReviewLeaves, string>> = {
@@ -3123,7 +3179,7 @@ const unrecordedName = (u: Unblock | null): string =>
 			? 'Answer what it asked'
 			: 'Do what only a person can';
 
-// The box of a Feature that waits on the person, on a hand-back (`back`) or for what the Code host says of its pull request: each Hand-back step in the order and the words of its row, a conflict where no step says it, then Give the Go, last. It is a short version of the box at the top of the Feature page, which it links to. A Review that left only what a Session can fix is no step, as it asks nothing, and in the drawer neither is a conflict a Conflict fix may take: the Go says what becomes of each. `here` settles each step in the box itself, as the factory does.
+// The box of a Feature that waits on the person, on a hand-back (`back`) or for what the Code host says of its pull request: each Hand-back step in the order and the words of its row, a conflict where no step says it, then Give the Go, last. It is a short version of the box at the top of the Feature page, which it links to. A Review that left only what a Session can fix is no step, as it asks nothing: the Go says what becomes of it. Neither is a conflict Nightjar resolves, which a line over the steps says. `here` settles each step in the box itself, as the factory does.
 function askedMove(
 	card: WaitingCard | PullCard,
 	links: Links,
@@ -3233,15 +3289,8 @@ function askedMove(
 		read?.conflict === true && (card.state !== 'pull' || card.inOrder?.waitsFor === undefined);
 	const unsaid = conflicts && !asked.some((s) => s.cause === 'conflict');
 	const builds = !asked.every((s) => endsWithoutGo(s.cause));
-	const taken =
-		unsaid &&
-		builds &&
-		here === undefined &&
-		pull !== undefined &&
-		links.fixesConflict?.(pull) === true
-			? conflictTaken(pull)
-			: null;
-	const extra = unsaid && taken === null ? [conflictStep(pull, read.branch)] : [];
+	const turn = card.state === 'pull' ? card.conflictTurn : undefined;
+	const extra = unsaid && turn === undefined ? [conflictStep(pull, read.branch)] : [];
 	const before = [...steps, ...extra];
 	const gives = extra.length > 0 || builds;
 	const waits = blocked === null ? goWaitsFor(asked, open, back?.settled) : null;
@@ -3287,7 +3336,7 @@ function askedMove(
 					: {
 							before: html`${asked[0] === sessions[0] ? reason : ''}<p class="dline">The Review left ${escape(issues)} a Session can fix.${sentences.length > 0 ? '' : ` There is nothing for you to settle in ${allSessions === 1 ? 'it' : 'them'}.`}</p>${linesHtml(sentences)}`
 						}),
-		after: html`${taken ?? ''}${notRunning(halt)}`
+		after: notRunning(halt)
 	});
 	return {
 		who: 'you',
@@ -3302,6 +3351,7 @@ function askedMove(
 			handed,
 			here === undefined ? undefined : `${FACTORY_PATH}?feature=${encodeURIComponent(card.id)}`
 		),
+		...(unsaid && turn !== undefined ? { body: conflictTaken(resolvesWords(turn), pull) } : {}),
 		steps: gives ? [...before, go] : before,
 		...(here === undefined
 			? {}
@@ -3677,6 +3727,16 @@ function pullAskHtml(cause: Cause): Html {
 	return html`<p class="causelabel"><i class="ask-mark" aria-hidden="true"></i>${escape(words.label)}</p><p class="cause">${escape(words.move)}</p>`;
 }
 
+// The one line a pull request's row says of a conflict that is not the person's to see to now, and the pull request that goes first: one in line that waits its turn to be merged, or one on a handed-back draft, which Nightjar resolves; null for any other
+function conflictWaits(card: PullCard): { words: string; first: number | undefined } | null {
+	const first = card.inOrder?.waitsFor;
+	if (first !== undefined) return { words: waitsWords(first), first };
+	const turn = card.conflictTurn;
+	return turn?.handedBack === true
+		? { words: resolvesWords(turn), first: turn.waitsFor?.number }
+		: null;
+}
+
 // A Feature whose pull request is open, as a Board row and a Done row: its title, then one line of the worst fact and how long ago it opened, then its one action. A Feature handed back with it open leads with its Cause, and Answer comes first. Its runs, time and cost, Tickets and Steps bar are in the drawer.
 function pullRequestCard(card: PullCard, links: Links, lead: Html | '' = '', done = false): Html {
 	const back = card.back;
@@ -3684,11 +3744,10 @@ function pullRequestCard(card: PullCard, links: Links, lead: Html | '' = '', don
 	const inline = done
 		? html`<p class="merged-pr">${pullLinkHtml(card.url, pullNumberHtml(card.url))}</p>`
 		: html``;
-	const first = card.inOrder?.waitsFor;
+	const waits = conflictWaits(card);
+	const waitsFor = waits?.first === undefined ? html`` : html` data-waits-for="${waits.first}"`;
 	const turn =
-		first === undefined
-			? html``
-			: html`<p class="meta" data-waits-for="${first}">${escape(waitsWords(first))}</p>`;
+		waits === null ? html`` : html`<p class="meta"${waitsFor}>${escape(waits.words)}</p>`;
 	const now = html`<p class="label">${escape(STANDING_WORDS.pull)}</p>${inline}${pullStatusHtml(card)}${turn}`;
 	// its link stands before the Go, which is last on every row
 	const leaves = reviewLeaves(card, links);
@@ -4677,8 +4736,7 @@ function table(all: Features, lists: Lists, links: Links): Html {
 		});
 	}
 	for (const card of all.pull) {
-		const first = card.inOrder?.waitsFor;
-		const turn = first === undefined ? '' : waitsWords(first);
+		const turn = conflictWaits(card)?.words ?? '';
 		const said = [pullSaid(card), turn, ...notesOf(card)].filter((s) => s !== '').join(', ');
 		const runs = card.runs === undefined ? html`` : html` <small>${runsText(card.runs)}</small>`;
 		// each fact by its mark, so a conflict or red Pull checks stand out from green ones without reading; what the page cannot tell stays words
@@ -4909,10 +4967,6 @@ function endedInEvery(root: string, repos: readonly RecordedRepo[]): ItemId[] {
 	return [...ended];
 }
 
-// The Home repo's name: as the runs recorded it, else as its ledger names it, else its folder's
-const homeNameOf = (root: string, fleet: FleetOptions): string =>
-	fleet.repos.find((r) => r.root === root)?.name ?? lastRepo(ledgerPath(root)) ?? basename(root);
-
 // The repos the Fleet lists (docs/adr/0022): the Home repo, whose `view` and `all` are the page's own, each other repo the person's runs have built in, read through its own .factory/ and the Tracker the Home repo reads, and each repo that only a Queued Feature names, which the run has not fetched yet. A Feature of the Queue goes to the repo its `**Repo:**` line names, else to the Home repo. A repo whose folder is gone, or whose .factory/ cannot be read, lists the Queued Builds the Tracker names and says why it lists no more.
 function fleetRepos(
 	root: string,
@@ -5064,19 +5118,20 @@ function placedFeatures(
 			if (named === null || sameRepo(named, home)) return undefined;
 			const other = fleet.repos.find((r) => r.root !== root && namesRepo(named, r.name));
 			return other === undefined ? undefined : fleet.pullsOf?.(other.root, other.name);
-		}
+		},
+		conflictFixes: conflictFixesOf(root)
 	});
 	return { lists, all: withSettled(root, home, code, all) };
 }
 
-// The replies the page posted on a Feature's Open issues that still answer its last hand-back
+// The replies the page posted on a Feature's Open issues that still answer its last hand-back. One a Conflict fix wrote while the Feature was handed back holds the same Review's issues, so the answers before it stand (docs/adr/1601).
 const repliesNow = (root: string, id: string) =>
 	sentReplies(
 		root,
 		id,
 		() =>
 			(fileLogbook(root).read(id) ?? []).findLast(
-				(e) => e.kind === 'handed' && e.ticket === undefined
+				(e) => e.kind === 'handed' && e.ticket === undefined && e.whileHandedBack !== true
 			)?.at
 	);
 
@@ -5126,9 +5181,24 @@ function fleetNow(
 	};
 }
 
-// Which pull requests' conflicts a Conflict fix takes, by the Code host's last read
-const conflictsTaken = (root: string, code: PullsView | undefined) =>
-	conflictFixes(root, code?.cache?.open.flatMap((p) => (p.fixable === true ? [p.url] : [])) ?? []);
+// Which pull requests' conflicts Nightjar resolves, by url, as the cards of `features` say it; worked out once, when a page first asks
+export function conflictsTaken(
+	root: string,
+	view: () => FactoryView,
+	tracker: TrackerLists | undefined,
+	code: PullsView | undefined
+): (url: string) => boolean {
+	let taken: ReadonlySet<string> | undefined;
+	return (url) => {
+		if (code?.cache?.open.some((o) => o.url === url && o.fixable === true) !== true) return false;
+		taken ??= new Set(
+			features(view(), listsOf(view(), tracker, false), code, {
+				conflictFixes: conflictFixesOf(root)
+			}).pull.flatMap((c) => (c.conflictTurn === undefined ? [] : [c.url]))
+		);
+		return taken.has(url);
+	};
+}
 
 // What every drawing of the page starts from: the Features, each marked with its latest Build, the Fleet's repos, the Features that carry the Go, and the links with what the page may press on each
 function drawnFrom(
@@ -5147,19 +5217,15 @@ function drawnFrom(
 	const all = withLastBuilds(placed, lastBuildsOf(repos.find((r) => r.home)?.builds ?? []));
 	// the Features with the Go are those the Queue holds, as the page knows it
 	const goes = new Set((all.queue ?? []).map((c) => c.id));
-	const known: Links = {
-		...given,
-		fixesConflict: conflictsTaken(root, code)
-	};
 	const links: Links =
 		fleet.actions === true
 			? {
-					...known,
+					...given,
 					canGo: goOffers(repos, goes),
 					canCall: true,
 					canTakeBack: (id: string) => goes.has(id) && fleet.given?.has(id) === true
 				}
-			: known;
+			: given;
 	return { lists, all, repos, goes, links };
 }
 
@@ -5543,7 +5609,7 @@ function sidebar(links: Links, place: Place, counts: SideCounts): Html {
 	]);
 	const factory = html`<ul aria-label="To try"><li><a class="side-factory" href="${FACTORY_PATH}">Try the factory</a></li></ul>`;
 	const foot = html`<div class="side-foot">${factory}${out === '' ? html`` : html`<ul aria-label="Elsewhere">${out}</ul>`}${SWITCHES}${runSlot(counts)}</div>`;
-	return html`<nav class="side" aria-label="Views and pages"><p class="mark">nightjar</p><ul class="side-quick" aria-label="Main views">${joinHtml(views)}</ul>${repos.pick}<button type="button" class="side-menu" popovertarget="side-in">More</button><div class="side-in" id="side-in" popover><ul id="views" aria-label="Views">${joinHtml(views)}</ul>${repos.list}<ul class="side-pages" aria-label="Pages"><li><a href="${WORKFLOWS_PATH}"${place === 'workflows' ? ' aria-current="page"' : ''}>Workflows</a></li><li><a href="${CHANGELOG_PATH}" data-running="${escape(RUNNING)}"${place === 'changelog' ? ' aria-current="page"' : ''}>Changelog${NEW_MARK}</a></li><li><a href="${SETTINGS_PATH}"${place === 'settings' ? ' aria-current="page"' : ''}>Settings</a></li></ul>${foot}</div></nav>`;
+	return html`<nav class="side" aria-label="Views and pages"><p class="mark">nightjar</p><ul class="side-quick" aria-label="Main views">${joinHtml(views)}</ul>${repos.pick}<button type="button" class="side-menu" popovertarget="side-in">More</button><div class="side-in" id="side-in" popover>${sheetClose('side-in')}<p class="sheet-title">More</p><ul id="views" aria-label="Views">${joinHtml(views)}</ul>${repos.list}<ul class="side-pages" aria-label="Pages"><li><a href="${WORKFLOWS_PATH}"${place === 'workflows' ? ' aria-current="page"' : ''}>Workflows</a></li><li><a href="${CHANGELOG_PATH}" data-running="${escape(RUNNING)}"${place === 'changelog' ? ' aria-current="page"' : ''}>Changelog${NEW_MARK}</a></li><li><a href="${SETTINGS_PATH}"${place === 'settings' ? ' aria-current="page"' : ''}>Settings</a></li></ul>${foot}</div></nav>`;
 }
 
 // Each view's name in the run header, its icon on a wash of its hue, as the sidebar's current entry is; the page shows the open view's (src/ui-style.ts), which is then the page's one heading, with the repo beside it
@@ -5568,7 +5634,7 @@ const PAGE = (panels: Html, links: Links, counts: SideCounts) => {
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 ${APP_HEAD}
 <title>nightjar</title>
 ${PAGE_STYLE_LINK}
@@ -5588,6 +5654,7 @@ ${scriptElement(FEATURE_SCRIPT)}
 ${scriptElement(GLANCE_SCRIPT)}
 ${scriptElement(WHATS_NEW_SCRIPT)}
 ${scriptElement(SCROLLERS_SCRIPT)}
+${scriptElement(PHONE_SCRIPT)}
 </body>
 </html>
 `;
@@ -5645,8 +5712,10 @@ export const WHATS_NEW_SCRIPT = joinScripts(
 	serverValues(VERSION_FUNCTIONS),
 	browserScript('whats-new')
 );
+// What makes a phone's page feel like an app: sheets a swipe puts away, tabs that keep their place, and the run header's details (src/browser/phone.ts)
+const PHONE_SCRIPT = browserScript('phone');
 // Every page of its own runs this first: its region leaves the tab order when the whole page scrolls, a copy button copies, and What's new marks the Changelog.
-const SHELL_SCRIPT = joinScripts(browserScript('shell'), WHATS_NEW_SCRIPT);
+const SHELL_SCRIPT = joinScripts(browserScript('shell'), WHATS_NEW_SCRIPT, PHONE_SCRIPT);
 // the Handbook's sidebar: its Contents as a sheet on a narrow window, the open Article and the section being read marked, and its filter (src/browser/handbook.ts)
 const HANDBOOK_SCRIPT = browserScript('handbook');
 // a term's definition beside the word, where an Article links one (src/browser/term-popover.ts, ADR 0053)
@@ -5697,7 +5766,7 @@ function shell(
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 ${APP_HEAD}
 <title>${escape(title)}</title>
 ${PAGE_STYLE_LINK}
@@ -6480,7 +6549,8 @@ export function logbookMain(
 	);
 	const doing = liveBuild(view, book.feature);
 	const folded = buildsIn(book, doing === null ? null : aliveOf(doing));
-	const red = redCheckOf(folded.at(-1));
+	const last = standingBuild(folded);
+	const red = redCheckOf(last);
 	// only the Entries tab holds the anchors, as a part's entries show the same decisions again
 	const itemHtml = (item: LogbookView['items'][number], key: string, anchored = false) => {
 		if (item.kind === 'session')
@@ -6570,7 +6640,6 @@ export function logbookMain(
 		latest !== undefined &&
 		handedForConflict(latest) &&
 		mergesSince(read, code, latest.endedAt);
-	const last = folded.at(-1);
 	const placed = features(view, listsOf(view, tracker, false), code);
 	const card = placed.waiting.find((c) => c.id === book.feature);
 	const boardHas = standsOf(book.feature, placed);
@@ -7327,7 +7396,12 @@ export function startUi(o: UiOptions): Promise<Ui> {
 		code: PullsView | undefined
 	): Links => ({
 		...fromView(links, from),
-		fixesConflict: conflictsTaken(root, code),
+		fixesConflict: conflictsTaken(
+			root,
+			() => (root === o.root ? factoryNow() : factoryAt(root)),
+			tracker?.lists(),
+			code
+		),
 		// a run writes how it stands in the Home repo alone, and only the Home repo's page keeps the Go it gave
 		...(root === o.root
 			? { canTakeBack: (id: string) => given.has(id) && featureGo(id) }
@@ -7602,18 +7676,17 @@ export function startUi(o: UiOptions): Promise<Ui> {
 				.flatMap((w): HandedSignal[] =>
 					w.why === NEEDS_INFO ? ['needsInfo'] : w.why === NEEDS_A_PERSON ? ['human'] : []
 				);
+			const repos = o.repos?.() ?? [];
+			const taken = { by: caller(), at: clockNow(), home: o.root, repos };
 			void o
 				.signals()
-				.then((writer) => performAction(writer, action, id))
+				.then((writer) => performAction(writer, action, id, taken))
 				.then(
 					() => {
 						// the run that builds in the row's repo looks for work now, not on its next poll; a wake that fails is no fault, as the run finds the Go then
 						if (action === 'giveGo') {
 							given.set(id, carried);
-							for (const root of wakeRoots(
-								[o.root, ...(o.repos?.() ?? []).map((r) => r.root)],
-								id
-							)) {
+							for (const root of wakeRoots([o.root, ...repos.map((r) => r.root)], id)) {
 								try {
 									requestWake(root);
 								} catch {

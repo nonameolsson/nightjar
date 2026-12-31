@@ -68,12 +68,18 @@ Do them in that order, with **Give the Go** last. While a Review question or a T
 
 ## What Nightjar does without you
 
-The drawer counts only the steps you must do. It says two other things under **Give the Go**, as Nightjar can do them:
+The drawer counts only the steps you must do. It also says two things that Nightjar can do:
 
-- **Open issues that a Session can fix.** The next build fixes them, then the Review runs again.
-- **A merge conflict**, where a [Conflict fix](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in) may take it. If the build leaves nothing for you, [`nightjar --watch`](reference/cli.md#nightjar-build) resolves the conflict when the draft's turn comes.
+- **Open issues that a Session can fix**, under **Give the Go**. The next build fixes them, then the Review runs again.
+- **A merge conflict**, over the steps, where a [Conflict fix](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in) takes it. [`nightjar --watch`](reference/cli.md#nightjar-build) resolves it when its turn comes, also while the Feature waits on you.
 
-The conflict is still a step of yours when [`conflicts.enabled`](reference/factory-json.md#conflictsenabled) is off, when a person has engaged with the pull request, or when a Conflict fix gave up on it.
+The line about the conflict [names the pull request that goes first](ui.md#when-a-conflict-is-your-move).
+
+The conflict is still a step of yours in these cases:
+
+- [`conflicts.enabled`](reference/factory-json.md#conflictsenabled) is off.
+- A person has engaged with the pull request, or a Conflict fix gave up on it.
+- The Feature was handed back for [a Cause that Nightjar leaves alone](learn/talk-back.md#a-conflict-fix-nightjar-merges-your-base-in), such as a failed check.
 
 ## Failed Pull checks
 

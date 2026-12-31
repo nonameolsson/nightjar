@@ -1,7 +1,7 @@
 // Where each Hand-back step stands (GLOSSARY.md), by what the page knows a person did since the hand-back, and which of them hold Give the Go (docs/adr/0066). The cards, the drawer, the Feature page's To settle tab and its status all ask here, so none of them counts a step another calls done. It draws nothing.
 import { createHash } from 'node:crypto';
 import type { HandBackStep } from './cause.js';
-import type { OpenIssue, ReviewRounds } from './status-shape.js';
+import type { OpenIssue, ReviewRounds, SteppedTripwire } from './status-shape.js';
 import { personsOf, stepFiles, stepName } from './step-words.js';
 import type { TripwireCall } from './tripwires.js';
 
@@ -39,6 +39,9 @@ export function stepStands(
 	const person = personsOf(step, open);
 	return person.length > 0 && person.every((i) => isPicked(i, picked)) ? 'done' : 'todo';
 }
+
+// A Tripwire by its file and the content a person is asked about: a file whose content changed since is asked about anew
+export const tripKey = (t: SteppedTripwire): string => `${t.file}\n${String(t.content)}`;
 
 // What starts the key of an answer to an issue the Code host names no question for
 export const WORDS_KEY = 'issue:';

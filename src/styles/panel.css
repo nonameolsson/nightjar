@@ -9,6 +9,8 @@
 .how-open:hover { border-color: var(--muted); color: var(--ink); }
 .how-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .how-open[data-how] { display: none; }
+/* the run header's details show whole on a wide window; a phone has a button for them (app.css) */
+.facts-open, .sheet-close, .sheet-title { display: none; }
 body:has(#panels[data-view="today"]) .how-open[data-how="today"], body:has(#panels[data-view="board"]) .how-open[data-how="board"], body:has(#panels[data-view="table"]) .how-open[data-how="table"], body:has(#panels[data-view="overview"]) .how-open[data-how="overview"], body:has(#panels[data-view="fleet"]) .how-open[data-how="fleet"], body:has(#panels[data-view="measures"]) .how-open[data-how="measures"], body:has(#panels[data-view="survey"]) .how-open[data-how="survey"] { display: inline-flex; }
 /* pinned to the header's first line, so a long fault beside it wraps under itself and never pushes the button to another place */
 #top header { padding-right: var(--space-10); position: relative; }

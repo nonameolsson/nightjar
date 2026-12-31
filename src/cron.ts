@@ -107,8 +107,8 @@ export function parseCron(expression: string): Cron {
 	return cron;
 }
 
-// how far ahead a time is looked for: enough for 29 February to come round, twice
-const HORIZON_DAYS = 366 * 8;
+// how far ahead a time is looked for. The days a cron time names are never more than 40 years apart: that far is 29 February on one weekday, across a century year with no leap day.
+const HORIZON_DAYS = 366 * 40;
 
 function dayMatches(cron: Cron, day: Date): boolean {
 	if (!cron.months.has(day.getMonth() + 1)) return false;
@@ -117,7 +117,7 @@ function dayMatches(cron: Cron, day: Date): boolean {
 	return cron.anyDay || cron.anyWeekday ? ofMonth && ofWeek : ofMonth || ofWeek;
 }
 
-// The first time after `after`, on the machine's local clock, that the cron time names; null when there is none in the next eight years.
+// The first time after `after`, on the machine's local clock, that the cron time names; null only when it never comes, such as 30 February. It looks 40 years ahead, which reaches every time that does.
 export function nextDue(cron: Cron, after: Date): Date | null {
 	const hours = [...cron.hours].sort((a, b) => a - b);
 	const minutes = [...cron.minutes].sort((a, b) => a - b);

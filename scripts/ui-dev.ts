@@ -45,6 +45,7 @@ import {
 } from '../src/hand-back.js';
 import { DEFAULT_SIGNAL_NAMES } from '../src/signals.js';
 import type { Cause, HandBackStep } from '../src/cause.js';
+import type { OpenIssue } from '../src/status-shape.js';
 import { statusNoteText } from '../src/status-note.js';
 import { startUi, UI_PORT } from '../src/ui.js';
 import { FakeGitHub } from '../src/github/fake-github.js';
@@ -188,7 +189,9 @@ writeFileSync(
 			research: { output: 'note', prompt: 'Write what you find as a note.' },
 			bug
 		},
-		defaultWorkflow: 'design'
+		defaultWorkflow: 'design',
+		// in `merge-order` Nightjar resolves the conflicts of its drafts, those handed back included
+		...(scenario === 'merge-order' ? { conflicts: { enabled: true } } : {})
 	})
 );
 
@@ -2708,7 +2711,7 @@ if (scenario === 'blocked') {
 // what git's test merges would say of the mock pull requests, as the mock repos have no branches to merge: #269's draft conflicts with main, in this file
 const testMerges = new FakeTestMerges();
 testMerges.conflicts.set(303, ['src/alerts/send.ts']);
-// `merge-order`: five pull requests in line for the Board's Merge order. #271's can go in any order, #570's and #571's clash with each other in three files, and #269's and #572's conflict with main, and with each other. #264's and #275's are open too and not in line, as one was handed back and the other has the Go.
+// `merge-order`: five pull requests in line for the Board's Merge order. #271's can go in any order, #570's and #571's clash with each other in three files, and #269's and #572's conflict with main, and with each other. #264's and #275's are open too and not in line, as one was handed back and the other has the Go. Neither are #573's and #574's, two handed-back drafts that conflict: Nightjar resolves #573's, which its Review handed back, once #271's is merged, and leaves #574's, whose check failed, to the person.
 if (scenario === 'merge-order') {
 	for (const [id, title, number, minutes] of [
 		['570', 'Reports by month', 350, 90],
@@ -2723,6 +2726,39 @@ if (scenario === 'merge-order') {
 	testMerges.clashFiles
 		.set('350-351', ['docs/architecture.md', 'src/reports/list.ts', 'src/reports/query.ts'])
 		.set('303-352', ['src/alerts/rules.ts']);
+	const handedBack = async (
+		id: string,
+		title: string,
+		number: number,
+		minutes: number,
+		back: { readonly cause: Cause; readonly why: string; readonly open?: OpenIssue[] }
+	) => {
+		tracker.add({ id, title, assignees: ['ann'], signals: ['human'] });
+		await pull(id, title, number, minutes, { conflict: true });
+		testMerges.conflicts.set(number, ['src/notes/editor.ts']);
+		const url = `https://github.com/o/app/pull/${String(number)}`;
+		entry(id, minutes + 30, {
+			kind: 'buildStarted',
+			by: 'go',
+			branch: `factory/${id}`,
+			base: 'main',
+			workflow: null
+		});
+		entry(id, minutes, { kind: 'pullOpened', url, created: true });
+		entry(id, minutes, { kind: 'handed', to: 'human', ...back });
+		file.happened({ kind: 'needs-info', feature: id, ticket: null, ...back });
+	};
+	await handedBack('573', 'Shared notes', 353, 40, {
+		cause: 'review',
+		why: 'its Review still asks for changes',
+		open: [
+			{ text: 'Should a note keep its author when it is shared?', fix: 'person', axis: 'spec' }
+		]
+	});
+	await handedBack('574', 'Pinned notes', 354, 30, {
+		cause: 'check',
+		why: 'the check failed after 3 fix rounds'
+	});
 }
 // `wall`: its open drafts, and the Features merged over the last days, each with the Logbook line that names its pull request
 if (scenario === 'wall') {

@@ -1,9 +1,10 @@
 // The Merge order on the Board and in the drawer, drawn from a look at a fake Code host with git's test merges kept in memory; no server.
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { featureMarker } from './build.js';
+import type { Cause } from './cause.js';
 import type { Pull } from './code-host.js';
 import { FakeCodeHost } from './fakes/code-host.js';
 import { ownLogin } from './fakes/login.js';
@@ -11,10 +12,17 @@ import { statusFile } from './fakes/status.js';
 import { FakeTestMerges } from './fakes/test-merges.js';
 import { FakeTracker } from './fakes/tracker.js';
 import { fileLogbook } from './logbook.js';
+import { fileSpend, ledgerPath } from './ledger.js';
 import { readFactory } from './status-reader.js';
+import { StatusFile, statusPath } from './status.js';
 import type { TestMergeAnswer } from './test-merges.js';
 import { NO_LINKS } from './ui-links.js';
-import { mergeOrderHtml, mergeOrderShown, mergePlaceHtml } from './ui-merge-order.js';
+import {
+	conflictTurns,
+	mergeOrderHtml,
+	mergeOrderShown,
+	mergePlaceHtml
+} from './ui-merge-order.js';
 import { pullsView, watchPulls } from './ui-pulls.js';
 import { readUpcoming } from './ui-tracker.js';
 import { renderPanels } from './ui.js';
@@ -290,6 +298,169 @@ describe('the Merge order over the Board’s Pull request cards', () => {
 		expect(over(await page())).toMatch(
 			/<p class="mo-why"><span class="cf"><svg class="fm"[^]*?<\/svg><\/span> conflicts with the base/
 		);
+	});
+});
+
+describe('a conflict on a draft handed back', () => {
+	type Causes = readonly [Cause, ...Cause[]];
+
+	const conflictsSetTo = (enabled: boolean) => {
+		writeFileSync(
+			join(root, 'factory.json'),
+			JSON.stringify({
+				tracker: { type: 'github', repo: 'o/app' },
+				codeHost: { type: 'github', repo: 'o/app' },
+				check: 'npm test',
+				allowedCommands: ['npm test'],
+				conflicts: { enabled }
+			})
+		);
+	};
+
+	// A draft handed back with a step for each of `causes`, which conflicts with the base
+	async function handedBack(feature: string, title: string, causes: Causes): Promise<Pull> {
+		const pull = await drafted(feature, title, ['human']);
+		conflict(pull, ['src/a.ts']);
+		const back = {
+			why: 'it stopped',
+			cause: causes[0],
+			...(causes.length === 1 ? {} : { steps: causes.map((cause) => ({ cause })) })
+		};
+		const entry = { at: at.toISOString(), feature };
+		const book = fileLogbook(root);
+		book.write({ ...entry, kind: 'buildStarted', by: 'go', branch: 'x', workflow: null });
+		book.write({ ...entry, kind: 'pullOpened', url: pull.url, created: true });
+		book.write({ ...entry, kind: 'handed', to: 'human', ...back });
+		new StatusFile({
+			path: statusPath(root),
+			spend: fileSpend(ledgerPath(root)),
+			now: () => at,
+			pid: 42,
+			dailyUsd: 8
+		}).happened({ kind: 'needs-info', feature, ticket: null, ...back });
+		return pull;
+	}
+
+	const cardOf = (html: string, title: string) => cards(html).find((c) => c.includes(title)) ?? '';
+	const steps = (html: string, id: string) =>
+		[...drawer(html, id).matchAll(/<p class="dname">([^]*?)<\/p>/g)].map((m) =>
+			words(m[1] ?? '').join(' ')
+		);
+	const THEIRS = 'Merge the base branch in conflict';
+	const RESOLVES = 'Nightjar resolves the conflict';
+
+	it('is Nightjar’s to resolve once the one in line is merged, and no step of its own steps', async () => {
+		conflictsSetTo(true);
+		const free = await drafted('1', 'Alpha');
+		await handedBack('2', 'Handed', ['tripwire']);
+		const html = await page();
+		const line = `${RESOLVES} once pull request #${String(free.id)} is merged`;
+		const card = cardOf(html, 'Handed');
+		expect(words(card)).toContain(line);
+		expect(card).toContain(`data-waits-for="${String(free.id)}"`);
+		// the conflict's own mark stays, on the card and among the drawer's facts
+		expect(card).toContain('conflict</span>');
+		expect(drawer(html, '2').split('<ol class="dsteps"')[0]).toContain('conflict</span>');
+		expect(words(drawer(html, '2')).join('\n')).toContain(line);
+		expect(drawer(html, '2')).toContain('Your move:');
+		expect(steps(html, '2')).not.toContain(THEIRS);
+		expect(steps(html, '2').at(-1)).toBe('Give the Go');
+	});
+
+	it('takes the handed-back ones one at a time where none in line comes first', async () => {
+		conflictsSetTo(true);
+		const first = await handedBack('1', 'First', ['pullChecks']);
+		await handedBack('2', 'Second', ['question', 'review']);
+		const html = await page();
+		expect(words(cardOf(html, 'First'))).toContain(RESOLVES);
+		expect(cardOf(html, 'First')).not.toContain('data-waits-for');
+		const line = `${RESOLVES} after that of pull request #${String(first.id)}`;
+		expect(words(cardOf(html, 'Second'))).toContain(line);
+		expect(words(drawer(html, '2')).join('\n')).toContain(line);
+	});
+
+	it('is not in the Merge order, whoever resolves it', async () => {
+		conflictsSetTo(true);
+		await drafted('1', 'Alpha');
+		await drafted('2', 'Bravo');
+		await handedBack('3', 'Handed', ['review']);
+		const html = await page();
+		expect(over(html)).toContain('Bravo');
+		expect(over(html)).not.toContain('Handed');
+		expect(place(html, '3')).toEqual([]);
+	});
+
+	it.each<{ causes: Causes }>([
+		{ causes: ['conflict'] },
+		{ causes: ['check'] },
+		{ causes: ['review', 'check'] },
+		{ causes: ['machine'] },
+		{ causes: ['changes'] },
+		{ causes: ['secretFound'] }
+	])('is the person’s after a hand-back for $causes', async ({ causes }) => {
+		conflictsSetTo(true);
+		await handedBack('1', 'Handed', causes);
+		const html = await page();
+		expect(html).not.toContain(RESOLVES);
+		expect(steps(html, '1').filter((s) => s.endsWith('conflict'))).toHaveLength(1);
+	});
+
+	it('is the person’s where no hand-back is on record here, and with conflicts off', async () => {
+		conflictsSetTo(true);
+		conflict(await drafted('1', 'Unrecorded', ['human']), ['src/a.ts']);
+		const unrecorded = await page();
+		expect(unrecorded).not.toContain(RESOLVES);
+		expect(steps(unrecorded, '1').filter((s) => s.endsWith('conflict'))).toHaveLength(1);
+		conflictsSetTo(false);
+		await handedBack('2', 'Handed', ['review']);
+		const off = await page();
+		expect(off).not.toContain(RESOLVES);
+		expect(steps(off, '2')).toContain(THEIRS);
+	});
+});
+
+describe('conflictTurns', () => {
+	const pull = (
+		number: number,
+		place: 'inLine' | 'handedBack',
+		more: { conflicting?: boolean; fixable?: boolean } = {}
+	) => ({
+		number,
+		url: `u${String(number)}`,
+		place,
+		conflicting: true,
+		fixable: true,
+		...more
+	});
+	const waits = (pulls: Parameters<typeof conflictTurns>[0], answer?: TestMergeAnswer) =>
+		Object.fromEntries(
+			[...conflictTurns(pulls, answer)].map(([url, t]) => [url, t.waitsFor?.number ?? null])
+		);
+
+	it('puts one in line that can be fixed before every handed-back one, and passes over one that cannot', () => {
+		expect(waits([pull(1, 'handedBack'), pull(2, 'inLine')])).toEqual({ u1: 2, u2: null });
+		const stuck = pull(2, 'inLine', { fixable: false });
+		expect(waits([pull(1, 'handedBack'), stuck])).toEqual({ u1: null });
+	});
+
+	it('orders the handed-back ones by their clashes among themselves alone', () => {
+		const answer: TestMergeAnswer = {
+			kind: 'merges',
+			tips: { base: 'b', branches: {} },
+			pulls: [],
+			clashes: [
+				{ pulls: [1, 2], files: ['a.ts'] },
+				{ pulls: [1, 3], files: ['a.ts'] },
+				{ pulls: [2, 9], files: ['a.ts'] }
+			],
+			unread: []
+		};
+		const three = [pull(1, 'handedBack'), pull(2, 'handedBack'), pull(3, 'handedBack')];
+		expect(waits([...three, pull(9, 'inLine', { fixable: false })], answer)).toEqual({
+			u1: 2,
+			u2: null,
+			u3: 2
+		});
 	});
 });
 

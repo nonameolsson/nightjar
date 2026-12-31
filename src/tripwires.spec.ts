@@ -453,6 +453,17 @@ describe('the Tripwires a round adds to a draft body', () => {
 		expect(again).not.toContain('- `package.json`');
 	});
 
+	it('adds to the section a body holds when its own Tripwires still wait on a person (docs/adr/1601)', () => {
+		const held = withTripwires(body, found);
+		const more = tripwires(branch(['factory.json']));
+		const both = withTripwires(held, more, true);
+		expect(both.match(/## Tripwires/g)).toHaveLength(1);
+		expect(both).toMatch(/- `package\.json`: [^\n]*\n- `factory\.json`: [^\n]*\n\n## Cost/);
+		// one the section lists already is not listed twice
+		expect(withTripwires(held, [...found, ...more], true)).toBe(both);
+		expect(withTripwires(body, found, true)).toBe(withTripwires(body, found));
+	});
+
 	it('replaces the section a body holds, and an old two-field mark gains the field', () => {
 		const again = withTripwires(
 			withTripwires(body, found).replace(' tripwire=yes', ''),

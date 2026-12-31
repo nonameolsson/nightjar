@@ -12,6 +12,8 @@ interface Crumb {
 	readonly href?: Html;
 	// the place the part opens, whose icon and hue lead it (src/ui-style.ts, `a[data-place]`)
 	readonly place?: View | 'workflows';
+	// the page one step up, which a phone's bar shows alone as its way back (src/styles/app.css)
+	readonly up?: true;
 }
 
 // A labelled `nav`: each part but the last a link, the last the page itself with `aria-current`, so a screen reader hears where it is
@@ -19,9 +21,7 @@ function trail(parts: readonly Crumb[]): Html {
 	const items = parts.map((part) =>
 		part.href === undefined
 			? html`<li><span aria-current="page">${escape(part.text)}</span></li>`
-			: part.place === undefined
-				? html`<li><a href="${part.href}">${escape(part.text)}</a></li>`
-				: html`<li><a href="${part.href}" data-place="${part.place}">${escape(part.text)}</a></li>`
+			: html`<li${part.up === true ? html` data-up` : ''}><a href="${part.href}"${part.place === undefined ? '' : html` data-place="${part.place}"`}>${escape(part.text)}</a></li>`
 	);
 	return html`<nav class="trail" aria-label="Breadcrumb"><ol>${joinHtml(items)}</ol></nav>`;
 }
@@ -31,6 +31,8 @@ const start = (from: View | undefined): Crumb => {
 	const view = from ?? TRAIL_START;
 	return { text: viewWord(view), href: html`/#${view}`, place: view };
 };
+
+const up = (crumb: Crumb): Crumb => ({ ...crumb, up: true });
 
 // The Feature, by its id and its title where the page knows one
 const featureText = (feature: string, title: string | undefined, links: Links) =>
@@ -46,7 +48,7 @@ export function logbookTrail(
 	// `back` is the way back to a page that is no view, which stands where the view would
 	const { from, back } = links;
 	return trail([
-		back === undefined ? start(from) : { text: back.text, href: escape(back.href) },
+		up(back === undefined ? start(from) : { text: back.text, href: escape(back.href) }),
 		{ text: featureText(feature, title, links), href: featureHref(feature, repo, from) },
 		{ text: 'Logbook' }
 	]);
@@ -60,11 +62,11 @@ export function sessionTrail(
 ): Html {
 	const { from } = links;
 	const feature = where?.feature ?? null;
-	if (feature === null) return trail([start(from), { text: 'Session' }]);
+	if (feature === null) return trail([up(start(from)), { text: 'Session' }]);
 	return trail([
 		start(from),
 		{ text: featureText(feature, title, links), href: sessionFeatureLink(feature, where, from) },
-		{ text: 'Logbook', href: sessionLogbookLink(feature, where, from) },
+		up({ text: 'Logbook', href: sessionLogbookLink(feature, where, from) }),
 		{ text: 'Session' }
 	]);
 }
@@ -78,7 +80,7 @@ export function compareTrail(
 ): Html {
 	const { from } = links;
 	const feature = where?.feature ?? null;
-	const own = { text: 'Session', href: sessionHref(session, from) };
+	const own = up({ text: 'Session', href: sessionHref(session, from) });
 	if (feature === null) return trail([start(from), own, { text: 'Compare' }]);
 	return trail([
 		start(from),
@@ -91,12 +93,15 @@ export function compareTrail(
 
 // One Workflow's page: `Workflows › design-review`
 export const workflowTrail = (name: string): Html =>
-	trail([{ text: 'Workflows', href: escape(WORKFLOWS_PATH), place: 'workflows' }, { text: name }]);
+	trail([
+		up({ text: 'Workflows', href: escape(WORKFLOWS_PATH), place: 'workflows' }),
+		{ text: name }
+	]);
 
 // A shipped Workflow template's page: `Workflows › Templates › qa`
 export const templateTrail = (name: string): Html =>
 	trail([
 		{ text: 'Workflows', href: escape(WORKFLOWS_PATH), place: 'workflows' },
-		{ text: 'Templates', href: escape(TEMPLATES_HREF) },
+		up({ text: 'Templates', href: escape(TEMPLATES_HREF) }),
 		{ text: name }
 	]);

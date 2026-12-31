@@ -15,6 +15,7 @@
 		"tripwire.ts",
 		"feature.ts",
 		"glance.ts",
-		"scrollers.ts"
+		"scrollers.ts",
+		"phone.ts"
 	]
 }

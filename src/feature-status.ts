@@ -1,5 +1,5 @@
 // How a whole Feature stands and what the person does next: the summary's own answer (src/feature-summary.ts), so the Logbook page's status box and the rows of its Summary never disagree. A headline, one sentence that says why, the first move still open and what comes after it, and how many steps wait in the To settle tab. It takes how the last Build ended from the one fold (docs/adr/0030), and what only a page knows (the Go, the picks and calls made since, the draft as the Code host has it) from the page. It reads no file and draws nothing; `src/ui-logbook-status.ts` draws it.
-import type { FoldedBuild } from './builds.js';
+import { standingBuild, type FoldedBuild } from './builds.js';
 import { causeMove, causeWords, type Cause, type HandBackStep } from './cause.js';
 import type { Figures, SmoothRow, StoryRow } from './feature-summary.js';
 import type { LogbookEntry } from './logbook.js';
@@ -84,7 +84,7 @@ export interface PageKnows {
 				readonly closed?: boolean | undefined;
 				readonly published?: boolean | undefined;
 				readonly conflict?: boolean | undefined;
-				// a Conflict fix takes that conflict once the Feature waits on nobody, so it is not the person's
+				// a Conflict fix takes that conflict at its turn, so it is not the person's
 				readonly fixesConflict?: boolean | undefined;
 				readonly red?: boolean | undefined;
 				readonly changes?: boolean | undefined;
@@ -470,7 +470,7 @@ function reviewed(
 		};
 	const later =
 		page.pull?.conflict === true
-			? ' The conflict with the base branch can wait: `nightjar --watch` resolves it when its turn comes, if the build leaves nothing for you.'
+			? ' The conflict with the base branch can wait: `nightjar --watch` resolves it when its turn comes.'
 			: '';
 	if (person.length > 0) {
 		const also =
@@ -707,7 +707,7 @@ function unbuilt(o: StatusInput, lost: <T extends { readonly headline: string }>
 // How the Feature stands; null where nothing is known of it but its id
 export function statusOf(o: StatusInput): FeatureStatus | null {
 	const { builds, merged, page, where } = o;
-	const last = builds.at(-1);
+	const last = standingBuild(builds);
 	const at = where === undefined ? '' : ` ${where}`;
 	const none = { toSettle: 0, answers: 0 };
 	// a lost run's headline says where it ended, in place of the plain wait

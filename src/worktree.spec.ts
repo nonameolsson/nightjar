@@ -1158,6 +1158,30 @@ describe.each(adapters)('the %s worktree', (_name, make) => {
 		expect(world.has(tree, 'base.txt')).toBe(true);
 	});
 
+	// docs/adr/1601: what tells a Conflict fix's change of a file from a person's
+	it("reads a file's content as a merge commit left it, and as the branch had it before the merge", async () => {
+		const { world, reopen, moveBase } = await forked();
+		moveBase('base.txt', 'from the base\n');
+		moveBase('shared.txt', 'from the base\n');
+		const tree = await reopen();
+		const ours = await tree.contentAt('HEAD', 'shared.txt');
+		await tree.mergeBase();
+		world.write(tree, 'shared.txt', 'both\n');
+		await tree.commitConflictFix(1, 'Kept both.', 's5');
+
+		const fix = await tree.head();
+		expect(ours).toEqual(expect.any(String));
+		expect(await tree.contentAt(fix, 'shared.txt', 'before')).toBe(ours);
+		const both = await tree.contentAt(fix, 'shared.txt');
+		expect(both).not.toBe(ours);
+		expect(await tree.contentAt('HEAD', 'shared.txt')).toBe(both);
+		const { changed } = await tree.branchChanges();
+		expect(changed.find((c) => c.file === 'shared.txt')?.content).toBe(both);
+		// a file only the base wrote was not there before the merge
+		expect(await tree.contentAt(fix, 'base.txt', 'before')).toBeNull();
+		expect(await tree.contentAt(fix, 'base.txt')).toEqual(expect.any(String));
+	});
+
 	it('commits a resolved merge as one commit with its round and Session, and keeps every earlier commit', async () => {
 		const { world, reopen, moveBase } = await forked();
 		moveBase('base.txt', 'from the base\n');

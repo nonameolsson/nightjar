@@ -332,16 +332,14 @@ export const conflictStep = (pull: string | undefined, branch: string | undefine
 	acts: conflictAct(pull)
 });
 
-// What the Go's step says of a conflict a Conflict fix may take, in place of a step: it asks nothing of the person, who can still settle it first
-export const conflictTaken = (pull: string): Html => {
+// The line over the steps of a conflict Nightjar resolves, in place of a step: `words` say so and what goes first (`resolvesWords`, src/ui-merge-order.ts). It asks nothing of the person, who can still settle it first
+export const conflictTaken = (words: string, pull: string | undefined): Html => {
 	const act = conflictLink(pull);
 	const own =
 		act === null
 			? html``
 			: html` You can also <a class="ext" href="${escape(act.href)}" ${EXTERNAL} data-place="pull">${escape(act.also)}</a>`;
-	return line(
-		html`The pull request conflicts with its base. If the build leaves nothing for you, <code>nightjar --watch</code> resolves that when its turn comes.${own}`
-	);
+	return line(html`${escape(words)}, while <code>nightjar --watch</code> runs.${own}`);
 };
 
 // Where a conflict is settled: GitHub's own page for it, else the pull request, which lists the files; nothing with no pull request known

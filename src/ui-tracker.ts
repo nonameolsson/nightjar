@@ -62,8 +62,8 @@ export type ReadingTracker = Lists &
 // The reads the Feature detail panel makes of one Feature, when it opens.
 export type FeatureReader = Pick<Tracker, 'feature' | 'tickets' | 'reference'>;
 
-// The one write the page makes of the Tracker (docs/adr/0021): a Signal put on or taken off a Feature, in the name of the person signed in, when they press Retry or Hand back on the Fleet. It assigns no one, comments nothing and moves no Tracker state (docs/adr/0002).
-export type SignalWriter = Pick<Tracker, 'addSignal' | 'removeSignal'>;
+// The one write the page makes of the Tracker (docs/adr/0021): a Signal put on or taken off a Feature, in the name of the person signed in, when they press Retry or Hand back on the Fleet. It assigns no one, comments nothing and moves no Tracker state (docs/adr/0002). `feature` is read to tell which repo a Feature the person takes over builds in.
+export type SignalWriter = Pick<Tracker, 'addSignal' | 'removeSignal' | 'feature'>;
 
 // The Code host as the page holds it, read-only: Nightjar's open pull requests, read to count the Tickets their branches built and to stand a Feature in Pull request; which of them are drafts, how their Pull checks stand, and whether they conflict; whether a pull request merged, for Merged and the Measures; and the picks on the Home repo's Reviews, which free the Go (docs/adr/0066).
 export type PullReader = Pick<

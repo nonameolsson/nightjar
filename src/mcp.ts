@@ -7,6 +7,7 @@ import type { CodeHost } from './code-host.js';
 import type { Env } from './git.js';
 import { readLogbook, readSession } from './logbook-reader.js';
 import { FEATURE_ID, logbookLines, sessionPrint } from './logbook-command.js';
+import type { RecordedRepo } from './repo-record.js';
 import { why } from './say.js';
 import { readFactory, type FactoryView } from './status-reader.js';
 import type { ItemId, Tracker } from './tracker.js';
@@ -23,6 +24,7 @@ import {
 } from './ui-fleet-actions.js';
 import { BUILD_STATE_WORDS } from './ui-fleet.js';
 import { linksFor } from './ui-links.js';
+import { caller } from './ui-tripwire.js';
 import { requestWake } from './stop-request.js';
 import { dollars, idText, runState } from './view-text.js';
 
@@ -40,7 +42,7 @@ export interface McpDeps {
 	// the Tracker and the Code host, opened on the first tool that needs them; why there are none, where they cannot be made
 	readonly remote: () => Promise<Remote>;
 	// the other repos the person's runs build in, whose runs a Stop may reach
-	readonly repos: () => readonly string[];
+	readonly repos: () => readonly RecordedRepo[];
 	readonly alive?: (pid: number) => boolean;
 	// how long a Stop waits for the run to answer; the page's own wait unless a spec passes one
 	readonly stopWaitMs?: number;
@@ -50,6 +52,11 @@ export interface McpDeps {
 }
 
 const failure = (text: string): ToolAnswer => ({ text, isError: true });
+
+// The folder of this repo and of each other repo the person's runs build in, each once
+const rootsOf = (deps: McpDeps): string[] => [
+	...new Set([deps.root, ...deps.repos().map((r) => r.root)])
+];
 
 // A Feature id as a client gives it, `#` and all, or null where it is none
 export function featureOf(given: string): ItemId | null {
@@ -191,7 +198,7 @@ async function actionRepos(
 	const signals = linksFor(deps.root, null).signals;
 	const queued: ItemId[] = [];
 	const repos: ActionRepo[] = [];
-	for (const at of [...new Set([deps.root, ...deps.repos()])]) {
+	for (const at of rootsOf(deps)) {
 		if (!existsSync(at)) continue;
 		let builds: Build[];
 		try {
@@ -253,13 +260,18 @@ export async function signalAction(
 		);
 	}
 	try {
-		await performAction(tracker, action, feature);
+		await performAction(tracker, action, feature, {
+			by: caller(deps.env),
+			at: deps.now?.() ?? new Date(),
+			home: deps.root,
+			repos: deps.repos()
+		});
 	} catch (fault) {
 		return failure(`${ACTION_WORDS[action].failed}: ${why(fault)}`);
 	}
 	if (action === 'giveGo') {
 		// the run that builds the Feature looks for work now, not on its next poll; a wake that fails is no fault, as the run finds the Go then
-		for (const root of wakeRoots([deps.root, ...deps.repos()], feature)) {
+		for (const root of wakeRoots(rootsOf(deps), feature)) {
 			try {
 				(deps.wake ?? requestWake)(root);
 			} catch {
@@ -277,7 +289,7 @@ export async function signalAction(
 export async function stop(deps: McpDeps, given: string): Promise<ToolAnswer> {
 	const feature = featureOf(given);
 	if (feature === null) return failure(NOT_AN_ID(given));
-	const answer = await stopBuild([deps.root, ...deps.repos()], feature, {
+	const answer = await stopBuild(rootsOf(deps), feature, {
 		...(deps.alive === undefined ? {} : { alive: deps.alive }),
 		...(deps.stopWaitMs === undefined ? {} : { waitMs: deps.stopWaitMs })
 	});

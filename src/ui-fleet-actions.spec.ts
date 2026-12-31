@@ -19,7 +19,9 @@ import { FLEET_SCRIPT } from './ui-fleet.js';
 import {
 	fromAnotherSite,
 	lineOffers,
+	newestBuilds,
 	NOT_OFFERED,
+	performAction,
 	ACTION_WORDS,
 	STOP_ENDED,
 	stillOffered,
@@ -348,6 +350,18 @@ describe('the Fleet’s Give the Go and Take over', () => {
 		expect(mine.signalsOf('1')).toEqual(['human']);
 	});
 
+	it('records a Take over in the Logbook of the Feature, and none for a Feature never built', async () => {
+		world();
+		await open(tracker());
+		expect((await post('/fleet/takeOver?feature=2')).status).toBe(200);
+		expect((await post('/fleet/takeOver?feature=6')).status).toBe(200);
+		expect(fileLogbook(root).read('2')?.at(-1)).toMatchObject({
+			kind: 'takenOver',
+			at: at.toISOString()
+		});
+		expect(fileLogbook(root).read('6')).toBeNull();
+	});
+
 	it('assigns no one, comments nothing and moves no state: the Feature is the person’s, open and uncommented', async () => {
 		world();
 		const mine = tracker();
@@ -430,6 +444,7 @@ describe('the Fleet’s Give the Go and Take over', () => {
 		world();
 		const mine = tracker();
 		const refusing: SignalWriter = {
+			feature: (id) => mine.feature(id),
 			removeSignal: (id, signal) => mine.removeSignal(id, signal),
 			addSignal: () => Promise.reject(new Error('403 Forbidden: no write access to #3'))
 		};
@@ -509,6 +524,7 @@ describe('the Fleet’s Give the Go and Take over', () => {
 		world();
 		const mine = tracker();
 		const refusing: SignalWriter = {
+			feature: (id) => mine.feature(id),
 			removeSignal: (id, signal) => mine.removeSignal(id, signal),
 			addSignal: () => Promise.reject(new Error('403 Forbidden: no write access to #3'))
 		};
@@ -548,6 +564,7 @@ describe('the Fleet’s Give the Go and Take over', () => {
 	const recording = (mine: FakeTracker) => {
 		const calls: string[] = [];
 		const writer: SignalWriter = {
+			feature: (id) => mine.feature(id),
 			addSignal: (id, signal) => {
 				calls.push(`add ${signal} ${id}`);
 				return mine.addSignal(id, signal);
@@ -1268,6 +1285,76 @@ describe('what the Fleet offers past a line’s own buttons', () => {
 		const gone = { ...repo, conflictGone: () => true };
 		expect(stillOffered('giveGo', '8', [gone], new Set())).toBe(false);
 		expect(stillOffered('takeOver', '8', [gone], new Set())).toBe(true);
+	});
+
+	it('records a Take over in the Feature’s own repo alone, by its Repo line or its id, in each folder of it with its Logbook', async () => {
+		const folder = () => mkdtempSync(join(tmpdir(), 'nightjar-fleet-taken-'));
+		const [again, other, unbuilt] = [folder(), folder(), folder()];
+		const repos = [
+			{ name: 'o/app', root },
+			{ name: 'o/app', root: again },
+			{ name: 'o/other', root: other },
+			{ name: 'o/other', root: unbuilt }
+		];
+		const taken = { by: 'ann', at, home: root, repos };
+		const holding = (id: string) =>
+			repos.flatMap((r) =>
+				fileLogbook(r.root)
+					.read(id)
+					?.some((e) => e.kind === 'takenOver') === true
+					? [r.root]
+					: []
+			);
+		try {
+			const ids = ['8', '9', 'o/other#8'];
+			for (const at of [root, again, other])
+				for (const feature of ids)
+					fileLogbook(at).write({ at: t(0), feature, kind: 'ticketBuilt', commit: 'abc1234' });
+			const mine = new FakeTracker('ann', () => at)
+				.add({ id: '8', title: 'Eight' })
+				.add({ id: '9', title: 'Nine', body: '**Repo:** other\n\nThe spec.' })
+				.add({ id: 'o/other#8', title: 'Their eight' });
+			for (const id of ids) await performAction(mine, 'takeOver', id, taken);
+			// the other repo's Logbook of its own #8 is another Feature's
+			expect(holding('8')).toEqual([root, again]);
+			expect(holding('9')).toEqual([other]);
+			expect(holding('o/other#8')).toEqual([other]);
+			expect(fileLogbook(root).read('8')?.at(-1)).toEqual({
+				kind: 'takenOver',
+				by: 'ann',
+				at: at.toISOString(),
+				feature: '8'
+			});
+		} finally {
+			for (const dir of [again, other, unbuilt]) rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	it('leaves the Feature as it was when the Tracker cannot say which repo it builds in', async () => {
+		const mine = tracker();
+		const unread: SignalWriter = {
+			addSignal: (id, signal) => mine.addSignal(id, signal),
+			removeSignal: (id, signal) => mine.removeSignal(id, signal),
+			feature: () => Promise.reject(new Error('502 Bad Gateway'))
+		};
+		await expect(
+			performAction(unread, 'takeOver', '6', { by: 'ann', at, home: root, repos: [] })
+		).rejects.toThrow('502 Bad Gateway');
+		expect(mine.signalsOf('6')).toEqual(['go']);
+	});
+
+	it('offers what a hand-back asks after a Conflict fix left it as it was (docs/adr/1601)', () => {
+		const handed: Build = { ...failed('8'), state: 'handedBack' };
+		const fix: Build = { ...failed('8'), kind: 'conflictFix', state: 'draftOpened', nth: 2 };
+		const repo = (build: Build) => ({
+			builds: [handed, build],
+			standingOf: () => ({ standing: 'pull' })
+		});
+		const beside = repo({ ...fix, besideHandBack: true });
+		expect(newestBuilds(beside.builds)).toEqual([handed]);
+		expect(stillOffered('giveGo', '8', [beside], new Set())).toBe(true);
+		// one on a draft in line is the latest, as before
+		expect(stillOffered('giveGo', '8', [repo(fix)], new Set())).toBe(false);
 	});
 
 	it('takes the notice’s Give the Go on a Feature a Take over took off the Fleet: no Build, waiting on the person, no Go', () => {

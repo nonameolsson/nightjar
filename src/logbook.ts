@@ -76,7 +76,8 @@ const OwedNote = z.object({
 				why: z.string(),
 				said: z.string().optional(),
 				act: z.string(),
-				read: z.array(z.object({ text: z.string(), url: z.string() })).readonly()
+				read: z.array(z.object({ text: z.string(), url: z.string() })).readonly(),
+				done: z.literal(true).optional()
 			})
 		)
 		.readonly()
@@ -430,6 +431,8 @@ const DecisionSchema = z.discriminatedUnion('kind', [
 		call: z.enum(TRIPWIRE_CALLS),
 		by: z.string()
 	}),
+	// a person, `by`, took the Feature over with Take over in `nightjar ui` or over `nightjar mcp`: needs a person on, the Go off. It holds until the next `buildStarted`, whatever a build that still ran then handed back for (docs/adr/1601). One taken over by hand on the Tracker writes none.
+	z.object({ kind: z.literal('takenOver'), by: z.string() }),
 	// the build reverted `file` to its base on the branch, as a person's call to undo it asked, before anything else it did: `commit` is the short id of the commit that did it, left out where the file already stood as its base
 	z.object({
 		kind: z.literal('tripwireUndone'),
@@ -483,6 +486,8 @@ export type Decision = z.infer<typeof DecisionSchema>;
 export interface Place {
 	readonly ticket?: ItemId;
 	readonly session?: string;
+	// written by a Conflict fix of a draft whose Feature was handed back (docs/adr/1601), so it is no end of that hand-back
+	readonly whileHandedBack?: true;
 }
 
 // One line of a Feature's Logbook file.
@@ -494,7 +499,8 @@ const EntrySchema = DecisionSchema.and(
 		// a number in a hand-written line
 		feature: z.union([z.string(), z.int()]).transform(String),
 		ticket: z.union([z.string(), z.int()]).transform(String).optional(),
-		session: z.string().optional()
+		session: z.string().optional(),
+		whileHandedBack: z.literal(true).optional().catch(undefined)
 	})
 );
 
