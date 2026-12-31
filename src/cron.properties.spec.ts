@@ -78,6 +78,88 @@ describe('nextDue, for any cron time and any moment', () => {
 	});
 });
 
+// A date that must also fall on a weekday: the rare ones, years apart. One of the two day fields has to start with `*` for that, so `*/31` (the 1st) and `*/7` (Sunday) lead a list, or stand alone.
+const listed = (of: fc.Arbitrary<number>) => fc.uniqueArray(of, { minLength: 1, maxLength: 3 });
+const starred = (star: string, star1: number, of: fc.Arbitrary<number>) =>
+	fc.oneof(
+		listed(of).map((list) => ({ text: list.join(','), values: list })),
+		fc
+			.uniqueArray(of, { maxLength: 2 })
+			.map((list) => ({ text: [star, ...list].join(','), values: [star1, ...list] }))
+	);
+const rareDate = fc
+	.record({
+		day: starred('*/31', 1, fc.oneof(fc.constantFrom(29, 30, 31), fc.integer({ min: 1, max: 31 }))),
+		months: listed(fc.oneof(fc.constant(2), fc.integer({ min: 1, max: 12 }))),
+		weekday: starred('*/7', 0, fc.integer({ min: 0, max: 7 }))
+	})
+	.filter(({ day, weekday }) => day.text.startsWith('*') || weekday.text.startsWith('*'))
+	.map(({ day, months, weekday }) => ({
+		// noon, which no clock skips
+		text: `0 12 ${day.text} ${months.join(',')} ${weekday.text}`,
+		days: day.values,
+		months,
+		weekdays: weekday.values.map((n) => n % 7)
+	}));
+// across 2100, 2200 and 2300, which have no 29 February
+const year = fc.oneof(
+	fc.integer({ min: 2026, max: 2430 }),
+	fc.constantFrom(2088, 2096, 2099, 2100, 2196, 2296)
+);
+// any moment, or one on a date the time names, just before noon, at it or just after
+const momentFor = (days: number[], months: number[]) =>
+	fc.oneof(
+		fc.date({ min: new Date(2026, 0, 1), max: new Date(2430, 0, 1), noInvalidDate: true }),
+		fc
+			.tuple(year, fc.constantFrom(...months), fc.constantFrom(...days), fc.constantFrom(-1, 0, 1))
+			.map(([y, month, day, ms]) => new Date(y, month - 1, day, 12, 0, 0, ms))
+	);
+// the most days each month ever has
+const LONGEST = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+const exists = (days: number[], months: number[]) =>
+	months.some((month) => days.some((day) => day <= (LONGEST[month - 1] ?? 0)));
+
+describe('a date that must fall on a weekday, however rare', () => {
+	it('is refused exactly when no year has the date', async () => {
+		await holds(
+			fc.property(rareDate, ({ text, days, months }) => {
+				const fault = cronFault(text);
+				if (exists(days, months)) expect(fault).toBeNull();
+				else expect(fault).toMatch(/never comes due/);
+			}),
+			2_000
+		);
+	});
+
+	it('comes due next on the first such date of the calendar after any moment', async () => {
+		await holds(
+			fc.property(
+				rareDate
+					.filter(({ days, months }) => exists(days, months))
+					.chain((time) => fc.tuple(fc.constant(time), momentFor(time.days, time.months))),
+				([{ text, days, months, weekdays }, after]) => {
+					// year by year rather than day by day: each named date of a year, where the year has it
+					const inYear = (y: number) =>
+						months
+							.flatMap((month) => days.map((day) => ({ month, at: [y, month - 1, day] as const })))
+							.map(({ month, at }) => ({ month, at: new Date(...at, 12, 0) }))
+							.filter(({ month, at }) => at.getMonth() === month - 1)
+							.map(({ at }) => at)
+							.filter((at) => weekdays.includes(at.getDay()) && at.getTime() > after.getTime())
+							.sort((a, b) => a.getTime() - b.getTime());
+					let first: Date | undefined;
+					for (let y = after.getFullYear(); first === undefined && y < 2500; y += 1) {
+						first = inYear(y)[0];
+					}
+					expect(first).toBeDefined();
+					expect(nextDue(parseCron(text), after)).toEqual(first);
+				}
+			),
+			2_000
+		);
+	});
+});
+
 describe('cronFault, for any text', () => {
 	it('names a fault or finds none, and never throws', async () => {
 		const characters = fc.constantFrom(...Array.from('0123456789*/,-@ a\té'));
